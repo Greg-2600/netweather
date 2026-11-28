@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -17,7 +18,7 @@
     <a class="nav" href="/incidents">Incidents</a>
   </header>
 
-  <main>
+  <main id="main">
     <article class="card target-card" data-testid="incident-detail">
       <h1>{{.Headline}}</h1>
       <p class="mono muted">
@@ -31,7 +32,7 @@
       <ol class="incident-timeline" data-testid="incident-timeline">
         {{range .Timeline}}
         <li class="incident-timeline-{{.State}}">
-          <time class="mono">{{.Time}}</time>
+          <time class="mono" datetime="{{.DateTime}}">{{.Time}}</time>
           <span>{{.Text}}</span>
         </li>
         {{end}}
@@ -41,7 +42,7 @@
       {{if .Attribution}}
       <table class="probes" data-testid="attribution">
         <thead>
-          <tr><th>#</th><th>Kind</th><th>Value</th><th>Failing</th><th>Share</th><th>Score</th></tr>
+          <tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Value</th><th scope="col">Failing</th><th scope="col">Share</th><th scope="col">Score</th></tr>
         </thead>
         <tbody>
           {{range .Attribution}}
@@ -73,7 +74,7 @@
       {{if .Corroboration}}
       <table class="probes" data-testid="incident-corroboration">
         <thead>
-          <tr><th>Feed</th><th>Evidence</th><th>Kind</th><th>Place</th><th>Severity</th><th>Started</th><th>Ended</th></tr>
+          <tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr>
         </thead>
         <tbody>
           {{range .Corroboration}}
@@ -97,7 +98,7 @@
       {{if .Archive}}
       <table class="probes" data-testid="incident-probes">
         <thead>
-          <tr><th>Time</th><th>State</th><th>Stage</th><th>Class</th><th>Latency</th><th>Detail</th></tr>
+          <tr><th scope="col">Time</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Class</th><th scope="col">Latency</th><th scope="col">Detail</th></tr>
         </thead>
         <tbody>
           {{range .Archive}}

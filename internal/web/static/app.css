@@ -1290,6 +1290,15 @@ tr.small-coverage { color: var(--muted); }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
+.skip-link {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.skip-link:focus {
+  position: fixed; top: 0; left: 0; z-index: 10; width: auto; height: auto;
+  margin: 0; padding: 0.5rem 0.75rem; overflow: visible; clip: auto;
+  white-space: normal; background: #fff; color: #000; outline: 2px solid var(--accent);
+}
 .nav.current { border-bottom: 2px solid var(--accent); color: #fff; }
 
 .atlas-bar { flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center; }

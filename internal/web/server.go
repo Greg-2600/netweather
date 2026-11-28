@@ -2207,9 +2207,10 @@ type incidentDetailView struct {
 }
 
 type incidentTimelineView struct {
-	Time  string
-	State string
-	Text  string
+	Time     string
+	DateTime string
+	State    string
+	Text     string
 }
 
 // corroborationView is one external event that overlapped the incident.
@@ -2337,13 +2338,15 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		Targets: targets,
 	}
 	view.Timeline = append(view.Timeline, incidentTimelineView{
-		Time: view.OpenedAt, State: "open", Text: "Incident opened",
+		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
+		State: "open", Text: "Incident opened",
 	})
 	if !inc.ClosedAt.IsZero() {
 		view.ClosedAt = inc.ClosedAt.UTC().Format("2006-01-02 15:04")
 		view.ClosedReason = inc.ClosedReason
 		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.ClosedAt, State: "closed", Text: "Incident closed",
+			Time: view.ClosedAt, DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
+			State: "closed", Text: "Incident closed",
 		})
 	}
 	for _, a := range attrs {
@@ -2418,7 +2421,8 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	if !inc.AnnotatedAt.IsZero() {
 		view.AnnotatedAt = inc.AnnotatedAt.UTC().Format("2006-01-02 15:04")
 		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.AnnotatedAt, State: "annotation", Text: "Operator annotation recorded",
+			Time: view.AnnotatedAt, DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
+			State: "annotation", Text: "Operator annotation recorded",
 		})
 	}
 	csrf, _ := s.auth.csrfFrom(r)
