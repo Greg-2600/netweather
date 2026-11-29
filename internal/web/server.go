@@ -2151,12 +2151,20 @@ type incidentRow struct {
 	ClosedReason string
 }
 
+type maintenanceRow struct {
+	Window     string
+	Components string
+	Reason     string
+	State      string
+}
+
 type incidentListView struct {
 	// Insecure marks a plaintext browser connection so the page can say so
 	// (NETWORKING.md 7.1, THREAT_MODEL.md T8).
-	Insecure  bool
-	NoAuth    bool
-	Incidents []incidentRow
+	Insecure           bool
+	NoAuth             bool
+	Incidents          []incidentRow
+	MaintenanceWindows []maintenanceRow
 }
 
 type attributionView struct {
@@ -2199,9 +2207,10 @@ type incidentDetailView struct {
 }
 
 type incidentTimelineView struct {
-	Time  string
-	State string
-	Text  string
+	Time     string
+	DateTime string
+	State    string
+	Text     string
 }
 
 // corroborationView is one external event that overlapped the incident.
@@ -2238,6 +2247,28 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 			row.ClosedReason = inc.ClosedReason
 		}
 		view.Incidents = append(view.Incidents, row)
+	}
+
+	// Planned work is context, not a second detector. A failed read is surfaced
+	// rather than showing an incident list that looks complete without it.
+	if s.deps.Maintenance != nil {
+		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 8)
+		if err != nil {
+			return incidentListView{}, err
+		}
+		for _, w := range windows {
+			row := maintenanceRow{
+				Window: w.StartsAt.UTC().Format("2006-01-02 15:04") + " – " +
+					w.EndsAt.UTC().Format("2006-01-02 15:04"),
+				Components: w.Components,
+				Reason:     w.Reason,
+				State:      "planned",
+			}
+			if !w.CompletedAt.IsZero() {
+				row.State = "completed"
+			}
+			view.MaintenanceWindows = append(view.MaintenanceWindows, row)
+		}
 	}
 	return view, nil
 }
@@ -2307,13 +2338,15 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		Targets: targets,
 	}
 	view.Timeline = append(view.Timeline, incidentTimelineView{
-		Time: view.OpenedAt, State: "open", Text: "Incident opened",
+		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
+		State: "open", Text: "Incident opened",
 	})
 	if !inc.ClosedAt.IsZero() {
 		view.ClosedAt = inc.ClosedAt.UTC().Format("2006-01-02 15:04")
 		view.ClosedReason = inc.ClosedReason
 		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.ClosedAt, State: "closed", Text: "Incident closed",
+			Time: view.ClosedAt, DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
+			State: "closed", Text: "Incident closed",
 		})
 	}
 	for _, a := range attrs {
@@ -2388,7 +2421,8 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	if !inc.AnnotatedAt.IsZero() {
 		view.AnnotatedAt = inc.AnnotatedAt.UTC().Format("2006-01-02 15:04")
 		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.AnnotatedAt, State: "annotation", Text: "Operator annotation recorded",
+			Time: view.AnnotatedAt, DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
+			State: "annotation", Text: "Operator annotation recorded",
 		})
 	}
 	csrf, _ := s.auth.csrfFrom(r)
