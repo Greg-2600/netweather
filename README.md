@@ -278,7 +278,7 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_ENRICH` | on | `false` disables ASN, prefix, and CDN learning |
 | `NETWEATHER_PEERINGDB` / `NETWEATHER_PEERINGDB_URL` | on | exchange-membership labels; `_URL` points at a mirror |
 | `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `ris-live`/`ris` |
-| `NETWEATHER_WEBHOOK_URL` / `NETWEATHER_WEBHOOK_SECRET` | none | incident open/close POST + optional `X-Netweather-Secret` |
+| `NETWEATHER_WEBHOOK_URL` / `NETWEATHER_WEBHOOK_SECRET` | none | incident open/close POST + optional `X-Netweather-Secret`; per-subscriber webhooks are managed through `/api/v1/subscriptions` |
 | `NETWEATHER_VANTAGE_SIGNING_SECRET` | none | HMAC-SHA256 `X-Netweather-Signature` on vantage ingest |
 | `NETWEATHER_VANTAGE_CLIENT_CA` | none | client CA for mTLS on the ingest path |
 | `NETWEATHER_AGENT_SIGNING_SECRET` | none | agent-side shared secret (must match primary's) |
