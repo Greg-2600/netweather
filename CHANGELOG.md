@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- An offline accessibility rules pass covers the board, login, and incident
+  detail pages on every change: one heading, a skip link to the main landmark,
+  scoped table headers, labelled controls, and machine-readable timeline times.
+  The pages gained the markup needed to satisfy those rules; no dependency or
+  browser requirement was added.
 - Operators can declare maintenance windows through `POST /api/v1/maintenance`
   and see them, with affected components and planned/completed state, on the
   incidents page alongside real incidents. A window is context only: it never

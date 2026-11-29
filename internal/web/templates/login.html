@@ -8,8 +8,9 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="auth">
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
-  <main class="card">
+  <main class="card" id="main">
     <h1 class="brand">netweather</h1>
     <p class="muted">This instance requires an access token.</p>
 
