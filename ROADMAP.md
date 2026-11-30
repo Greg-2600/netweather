@@ -255,14 +255,15 @@ record without a separate status-page service or schema migration.
 
 | Item | Status |
 |---|---|
-| Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
+| Incident subscriptions | **Implemented:** webhook opt-in through `POST /api/v1/subscriptions`, token-based unsubscribe, and delivery suppression for a repeated event (migration `0027`) |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`) |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
 
-OIDC and subscriptions are not present merely because public incident detail
-pages exist. Public incident timeline records, bounded historical uptime, and
-operator-declared maintenance windows are implemented; the remaining
-status-page capabilities need separate data and delivery boundaries.
+OIDC is not present merely because public incident detail pages exist. Public
+incident timeline records, bounded historical uptime, operator-declared
+maintenance windows, and opt-in incident webhook subscriptions are implemented;
+the remaining status-page capability is multi-user auth, which needs its own
+external identity boundary.
 
 ---
 
@@ -274,7 +275,7 @@ status-page capabilities need separate data and delivery boundaries.
 | DoT (853) | **Implemented:** `internal/probe/dot.go` (DNS over TLS), port 853 allowlisted |
 | `macvlan` profile | **Implemented:** `compose.macvlan.yaml` override profile |
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
-| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close |
+| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close. Per-subscriber webhooks with token unsubscribe and duplicate suppression are in §4 |
 | mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); client-certificate loading on the agent and verification on the ingest path when TLS is enabled |
 | Accessibility rules pass | **Implemented:** an offline DOM rules test covers the board, login, and incident detail pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 

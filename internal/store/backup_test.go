@@ -40,8 +40,8 @@ func TestBackupWritesAConsistentCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 26 {
-		t.Fatalf("backup schema version = %d, want 26", version)
+	if version != 27 {
+		t.Fatalf("backup schema version = %d, want 27", version)
 	}
 	ids, err := copied.TargetIDs(ctx)
 	if err != nil {

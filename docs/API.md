@@ -29,6 +29,8 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
+| `GET /api/v1/subscriptions`, `POST /api/v1/subscriptions` | **implemented** - opt-in incident webhook subscribers (§6.8.3) |
+| `POST /api/v1/subscriptions/{token}/unsubscribe` | **implemented** - revoke one incident webhook subscriber (§6.8.3) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /metrics` | **implemented** - aggregate Prometheus text; off unless `NETWEATHER_METRICS=true`; bearer auth when a token is set |
@@ -207,7 +209,7 @@ Auth: bearer.
     "auth": "bearer",
     "schema_version": 23,
     "egress": {"used_bytes": 1048576, "limit_bytes": 2147483648, "exhausted": false},
-    "capabilities": ["health", "meta", "logs", "board", "targets", "control", "probes", "series", "incidents", "annotations", "maintenance_windows", "scopes", "anomalies", "coverage", "selfcheck", "export", "events", "feeds", "debug", "coverage_history", "trace", "corridors", "ihi", "target_control"],
+    "capabilities": ["health", "meta", "logs", "board", "targets", "control", "probes", "series", "incidents", "annotations", "maintenance_windows", "subscriptions", "scopes", "anomalies", "coverage", "selfcheck", "export", "events", "feeds", "debug", "coverage_history", "trace", "corridors", "ihi", "target_control"],
     "ring": {"records": 128, "capacity": 2000}
   },
   "meta": {"request_id": "9f2c1a7b4e8d0356"}
@@ -440,6 +442,44 @@ server's current UTC time. Completion is idempotent; an unknown id is `404`.
 Both actions are logged with `maintenance_window_created` /
 `maintenance_window_completed` events. The incidents page shows the same rows
 with their derived `planned`/`completed` state.
+
+### 6.8.3 Incident subscriptions — stable
+
+Auth: bearer. An operator can register a webhook that receives incident
+open/close events, list subscribers, and revoke one with its token. Delivery is
+best-effort like the single-URL `NETWEATHER_WEBHOOK_URL`: a failed or slow POST
+is logged and never blocks detection. The subscriber list is capped at 200.
+
+`POST /api/v1/subscriptions` takes a JSON body with an absolute `url`:
+
+```json
+{"url": "https://ops.example.com/netweather"}
+```
+
+`url` must be `http` or `https`, without userinfo or a fragment, and at most
+2048 characters. The response carries the generated unsubscribe token:
+
+```json
+{
+  "data": {
+    "id": 1,
+    "token": "…64 hex characters…",
+    "url": "https://ops.example.com/netweather",
+    "created_at": "2026-11-28T12:00:00Z",
+    "state": "active"
+  }
+}
+```
+
+`GET /api/v1/subscriptions?limit=50` (1-200) returns newest-first subscribers,
+active and unsubscribed together. `POST /api/v1/subscriptions/{token}/unsubscribe`
+marks one unsubscribed with the server's current UTC time. Unsubscribing is
+idempotent; an unknown token is `404`.
+
+Each delivery uses the same payload as the single-URL webhook plus
+`unsubscribe_token`. A repeated event for the same incident to the same
+subscriber is suppressed by the store, so a retry does not deliver it twice.
+The receiver can revoke itself by posting that token to the unsubscribe route.
 
 ### 6.9 `GET /api/v1/targets` — stable
 
@@ -929,7 +969,7 @@ Concurrent streams are capped at 64 total and 8 per peer address (`THREAT_MODEL.
 
 ### 7.3 Actions (POST)
 
-All action endpoints are **implemented**: the debug scopes in §6.19, the traceroute in §6.21, the incident annotation in §6.8.1, and the maintenance-window actions in §6.8.2.
+All action endpoints are **implemented**: the debug scopes in §6.19, the traceroute in §6.21, the incident annotation in §6.8.1, the maintenance-window actions in §6.8.2, and the subscription create/unsubscribe actions in §6.8.3.
 
 `Idempotency-Key` is honored on every mutating request: a repeated key with the same method and path replays the original response (status, headers, body) with `Idempotent-Replayed: true`, instead of acting twice. This matters for `pause` behind a retrying proxy and for a client that retries a scope creation after a timeout.
 
