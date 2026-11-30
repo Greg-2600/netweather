@@ -3,7 +3,7 @@
 # Build stage: Chainguard's Go image, static binary, version stamped at build.
 # Pinned by digest (THREAT_MODEL.md T61/T63); Dependabot opens a weekly PR with
 # the new digest, and the comment keeps the upstream tag readable.
-FROM cgr.dev/chainguard/go:latest@sha256:aef3819582d3638863f214540c076b312542c48588b59841290ea74b1743d5ac AS build
+FROM cgr.dev/chainguard/go:latest@sha256:21829afc023818562ed6eb50ece3f6f0e38f81a2a80bd6bd8c229251af6fb93d AS build
 
 WORKDIR /src
 
@@ -29,7 +29,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # tools an operator needs on a remote instance. It is deliberately a second tag,
 # never the default: the release image has no shell. Pinned by digest like the
 # other stages.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:28c39be5a5e1e9b85081c10740e8495f6518a865b23bc6a486637c4b21e74b43 AS debug
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7 AS debug
 
 # Wolfi's own repository carries the debugging tools; the base image points at
 # Chainguard's package repo, which does not carry them. `traceroute` is not a
