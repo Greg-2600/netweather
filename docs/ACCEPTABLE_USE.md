@@ -109,7 +109,7 @@ Bandwidth is dominated by TLS handshakes, not by bodies:
 | HTTP/TLS probes (~165k × ~6 KB) | ~1.0 GB/day |
 | **Total at full scale** | **~1.1 GB/day ≈ 32 GB/month** |
 
-At the shipped 14 targets this is roughly 50 MB/day, dominated by the 30-second reference target and the three criticals; the rest of the list is on the 300-second tier. The fleet number is the honest cost of 1000 independent measurements and is worth knowing before seeding a metered VPS.
+The default install now runs this full fleet, so roughly 1.1 GB/day is the default volume. A small custom list of 14 targets costs roughly 50 MB/day, dominated by the 30-second reference target and the three criticals; the rest of that list is on the 300-second tier. The fleet number is the honest cost of 1000 independent measurements and is worth knowing before running it on a metered VPS.
 
 Two mitigations are built in:
 

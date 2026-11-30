@@ -1,8 +1,8 @@
 # netweather target configuration
 #
-# Point NETWEATHER_CONFIG at this file (or your own copy) to replace the shipped
-# seed list. Validation is strict: an unknown field, a bad port, or a 10s
-# interval is a startup error, not a probe.
+# Point NETWEATHER_CONFIG at this file (or your own copy) to replace the
+# embedded field-trial fleet. Validation is strict: an unknown field, a bad
+# port, or a 10s interval is a startup error, not a probe.
 #
 # Outbound ports: 80, 443, 53, 123, 853. Service targets must be hostnames;
 # country and network anchors may be IP literals. The 30s interval floor is
