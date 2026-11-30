@@ -3,11 +3,14 @@ package probe_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Greg-2600/netweather/internal/probe"
 )
@@ -138,5 +141,86 @@ func TestDoHReportsABodyReadFailure(t *testing.T) {
 	got := doh.Do(t.Context(), "https://example.test/dns-query", "example.com")
 	if got.ErrorClass != "doh_error" || got.Err == nil {
 		t.Fatalf("result = %+v", got)
+	}
+}
+
+// silentEchoTransport records requests and never replies, so a ping run takes
+// its documented full count without a socket.
+type silentEchoTransport struct {
+	sent   int
+	closed bool
+}
+
+func (f *silentEchoTransport) SendEcho(netip.Addr, int, int) error {
+	f.sent++
+	return nil
+}
+
+func (f *silentEchoTransport) Recv(time.Time) (netip.Addr, probe.TraceMessage, error) {
+	return netip.Addr{}, probe.TraceMessage{}, errors.New("no reply")
+}
+
+func (f *silentEchoTransport) Close() error {
+	f.closed = true
+	return nil
+}
+
+func TestICMPCountZeroSendsTheDocumentedFiveEchoes(t *testing.T) {
+	t.Parallel()
+
+	fake := &silentEchoTransport{}
+	p := &probe.ICMP{
+		Open: func() (probe.EchoTransport, error) { return fake, nil },
+		Resolve: func(context.Context, string) (netip.Addr, error) {
+			return netip.MustParseAddr("192.0.2.9"), nil
+		},
+		Timeout: time.Millisecond,
+	}
+
+	got := p.Do(t.Context(), "anchor.example")
+	if fake.sent != probe.DefaultPingCount {
+		t.Fatalf("echoes sent = %d, want %d", fake.sent, probe.DefaultPingCount)
+	}
+	if got.ErrorClass != "icmp_timeout" || got.Err == nil {
+		t.Fatalf("result = %+v", got)
+	}
+	if !fake.closed {
+		t.Fatal("ping transport was not closed")
+	}
+}
+
+// wireReadFails answers the JSON query with 400, then returns an unreadable
+// body for the RFC 8484 retry.
+type wireReadFails struct{ calls int }
+
+func (s *wireReadFails) RoundTrip(req *http.Request) (*http.Response, error) {
+	s.calls++
+	if s.calls == 1 {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader("no 'dns' query parameter found")),
+			Request:    req,
+		}, nil
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       failingBody{},
+		Request:    req,
+	}, nil
+}
+
+func TestDoHWireBodyReadFailureIsReported(t *testing.T) {
+	t.Parallel()
+
+	rt := &wireReadFails{}
+	doh := probe.NewDoHWithClient(&http.Client{Transport: rt})
+	got := doh.Do(t.Context(), "https://dns.example/dns-query", "example.com")
+	if got.ErrorClass != "doh_error" || got.Err == nil {
+		t.Fatalf("result = %+v", got)
+	}
+	if rt.calls != 2 {
+		t.Fatalf("requests = %d, want 2 (JSON then wire)", rt.calls)
 	}
 }
