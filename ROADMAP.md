@@ -155,12 +155,14 @@ repository, and a broken build never replaces a working one.
   primary registers the vantage ids in `NETWEATHER_REMOTE_VANTAGES` and records
   the batch under that vantage, so REGIONAL detection compares the two paths.
   Only the primary may declare DOWN; remote vantages are corroborating.
-- Transport is HTTPS + bearer token today; mTLS and signed batches are a
-  hardening item (tracked under Later).
+- Transport is HTTPS + bearer token; batches can be signed with HMAC-SHA256 and
+  the agent can present a client certificate when TLS terminates in front of
+  the ingest path (`docs/API.md`).
 - Acceptance met: unit tests for the ingest endpoint (auth, empty batch,
-  mismatched vantage, malformed body, recorder error, disabled) and for the
-  agent's remote sink (posting, server-error surfacing). The two-container
-  compose scenario is the next increment.
+  mismatched vantage, malformed body, recorder error, disabled, batch
+  signature, required client certificate) and for the agent's remote sink
+  (posting, server-error surfacing, batch signing, client-certificate loading).
+  The two-container compose scenario is covered too.
 
 ### 3.2 RIS Live feed plugin (BGP) — **Implemented (poller + opt-in stream)**
 
@@ -275,7 +277,7 @@ status-page capabilities need separate data and delivery boundaries.
 | `macvlan` profile | **Implemented:** `compose.macvlan.yaml` override profile |
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
 | Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close |
-| mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); client-certificate loading on the agent and verification on the ingest path when TLS is enabled |
+| mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); the agent loads a client certificate pair and the ingest path requires a presented client certificate when `NETWEATHER_VANTAGE_CLIENT_CA` is set and the request arrives over TLS. Offline tests cover both sides (`internal/api/vantage_report_test.go`, `cmd/netweather/agent_test.go`) |
 | Accessibility rules pass | **Implemented:** an offline DOM rules test covers the board, login, and incident detail pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 
 ---
