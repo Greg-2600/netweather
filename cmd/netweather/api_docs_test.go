@@ -82,3 +82,93 @@ func hasRoute(path string, routes []string) bool {
 	}
 	return false
 }
+
+// TestCLICommandsAreDocumented keeps §9 of docs/API.md complete. The document
+// claims to list the commands the binary accepts, so a command added to the
+// dispatcher without a contract entry is a feature an operator cannot discover.
+func TestCLICommandsAreDocumented(t *testing.T) {
+	t.Parallel()
+
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "cmd", "netweather", "main.go")) // #nosec G304 -- repo file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	const runStart = "func run(args []string, stdout io.Writer) error {"
+	start := strings.Index(string(raw), runStart)
+	if start < 0 {
+		t.Fatal("the command dispatcher was not found; the scan pattern is wrong")
+	}
+	rest := string(raw)[start:]
+	end := strings.Index(rest, "\n}\n")
+	if end < 0 {
+		t.Fatal("the end of run was not found; the scan pattern is wrong")
+	}
+	// Only the top-level switch in run dispatches commands; nested switches
+	// are indented further and the aliases start with a dash.
+	commandRE := regexp.MustCompile(`(?m)^\tcase "([a-z][a-z-]*)"`)
+	var commands []string
+	for _, match := range commandRE.FindAllStringSubmatch(rest[:end], -1) {
+		commands = append(commands, match[1])
+	}
+	if len(commands) == 0 {
+		t.Fatal("the dispatcher scan found no commands; the pattern is wrong")
+	}
+
+	docs, err := os.ReadFile(filepath.Join(root, "docs", "API.md")) // #nosec G304 -- repo file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, command := range commands {
+		if !strings.Contains(string(docs), "netweather "+command) {
+			missing = append(missing, command)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Fatalf("commands with no CLI contract in docs/API.md: %s", strings.Join(missing, ", "))
+	}
+}
+
+// TestAgentFlagsAreDocumented keeps the remote-agent setup table in step with
+// cmd/netweather/agent.go. A renamed or new flag otherwise leaves an operator
+// guessing at the agent's actual interface.
+func TestAgentFlagsAreDocumented(t *testing.T) {
+	t.Parallel()
+
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "cmd", "netweather", "agent.go")) // #nosec G304 -- repo file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagRE := regexp.MustCompile(`fs\.(?:String|Duration|Bool)\("([a-z-]+)"`)
+	var flags []string
+	for _, match := range flagRE.FindAllStringSubmatch(string(raw), -1) {
+		flags = append(flags, match[1])
+	}
+	if len(flags) == 0 {
+		t.Fatal("the flag scan found nothing; the pattern is wrong")
+	}
+
+	docs, err := os.ReadFile(filepath.Join(root, "docs", "API.md")) // #nosec G304 -- repo file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, flag := range flags {
+		if !strings.Contains(string(docs), "--"+flag) {
+			missing = append(missing, "--"+flag)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Fatalf("agent flags with no documentation in docs/API.md: %s", strings.Join(missing, ", "))
+	}
+}
