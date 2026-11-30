@@ -25,6 +25,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
 | `GET /api/v1/control`, `POST /api/v1/pause`, `POST /api/v1/resume` | **implemented** - the probe kill switch |
 | `GET /api/v1/targets/{id}/probes` | **implemented** - recent raw observations for one target |
+| `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
@@ -982,10 +983,32 @@ The binary is also scriptable, and its contract matters as much as HTTP:
 | `netweather debug bundle -o FILE` | 0 success, 1 error | one summary line, or an envelope with `-json` |
 | `netweather doctor` | 0 all fatal checks pass, 1 a fatal check failed | capability table |
 | `netweather backup -o FILE` | 0 success, 1 error | one line with the destination and size; refuses an existing file and writes the copy 0600 |
+| `netweather agent [flags]` | 0 after `--once`, otherwise runs until stopped; 1 flag or config error | no stdout; step errors on stderr |
 
-Commands that exist in the binary today: `serve`, `version`, `healthcheck`, `seed`, `export`, `debug`, `disable`, `doctor`, `backup`. Pause/resume remain HTTP-only (`POST /api/v1/pause`, `POST /api/v1/resume`).
+Commands that exist in the binary today: `serve`, `version`, `healthcheck`, `seed`, `export`, `debug`, `disable`, `doctor`, `backup`, `agent`. Pause/resume remain HTTP-only (`POST /api/v1/pause`, `POST /api/v1/resume`).
 
 `netweather doctor` reports which instruments work on this host: data-directory writability, resolver, TCP egress, TLS, HTTP, NTP offset, and whether raw ICMP/traceroute sockets can be opened. Missing optional capabilities are a warning, not a startup failure (`DESIGN.md` §5.5).
+
+### Remote vantage agents
+
+`netweather agent` runs the same instruments and classifier as the server from a second location and posts each pass to the primary's `POST /api/v1/vantages/{id}/reports`. The reports are corroboration: only the primary vantage may declare `DOWN` (`DESIGN.md` §7.1).
+
+On the primary, list each agent id in `NETWEATHER_REMOTE_VANTAGES` (comma-separated). The primary registers those ids at startup; a report under an unregistered id is rejected rather than creating a vantage. On the agent host, the flags and their environment fallbacks are:
+
+| Flag | Environment variable | Meaning |
+|---|---|---|
+| `--server` | `NETWEATHER_SERVER_URL` | primary base URL (required) |
+| `--vantage` | `NETWEATHER_VANTAGE` | id to report under; must be registered on the primary (required) |
+| `--token` | `NETWEATHER_AGENT_TOKEN` | bearer token accepted by the primary's auth |
+| `--signing-secret` | `NETWEATHER_AGENT_SIGNING_SECRET` | HMAC-SHA256 secret for the batch signature |
+| `--client-cert`, `--client-key` | `NETWEATHER_AGENT_CLIENT_CERT`, `NETWEATHER_AGENT_CLIENT_KEY` | optional client certificate pair for the agent's HTTPS requests |
+| `--config` | `NETWEATHER_CONFIG` | target file; without one the agent has no targets |
+| `--interval` | — | reporting cadence, default `30s` |
+| `--once` | — | probe every target once, then exit |
+
+The agent POSTs `{"probes":[…]}` to `<server>/api/v1/vantages/<vantage>/reports` on each tick. The batch must be non-empty and at most 4 MiB; a probe's `vantage_id` must be empty or equal to the id in the path, and every probe needs a `target_id`. A successful POST answers `200` with `data.vantage` and `data.recorded`. A step error is written to stderr and the loop continues, so a bad target does not stop the agent.
+
+When `--signing-secret` is set, the agent signs the raw request body as hex HMAC-SHA256 in `X-Netweather-Signature`; the primary must set `NETWEATHER_VANTAGE_SIGNING_SECRET` to the same value or it rejects the batch. `--client-cert`/`--client-key` load the pair for the agent's HTTPS client; on the primary, `NETWEATHER_VANTAGE_CLIENT_CA` makes the ingest handler require a presented client certificate when the request arrives over TLS. `--once` skips cold-start jitter so every configured target is due on the first pass; use it for a smoke test before leaving the agent running.
 
 Rules:
 
