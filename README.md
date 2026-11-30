@@ -243,13 +243,13 @@ Container networking is not an afterthought here: Docker's bridge defaults, embe
 
 ## ⚙️ Configuration
 
-The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1000 targets); a bare binary with the variable unset uses fourteen shipped defaults. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
+The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1000 targets); a bare binary with the variable unset uses the same 1000-target field-trial fleet embedded in the binary. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
 
 Every environment variable the binary reads, including the ones that exist for a mirror or a test:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NETWEATHER_CONFIG` | shipped seed list | target file |
+| `NETWEATHER_CONFIG` | builtin full fleet | target file |
 | `NETWEATHER_ROOT_ZONE_URL` | IANA root zone | endpoint override for `seed --country-anchors`; point it at a mirror |
 | `NETWEATHER_CALENDAR` | `calendar.yaml` beside the target config | atypical-day calendar (`dates:` with `date:` and optional `regions:`; a listed day is excluded from baseline samples, a malformed file refuses startup) |
 | `NETWEATHER_SEED` | `default` | `none` starts with an empty board |
