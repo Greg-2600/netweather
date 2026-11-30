@@ -269,7 +269,10 @@ func TestCIImagePublishRules(t *testing.T) {
 	}
 
 	type step struct {
+		Name string         `yaml:"name"`
+		Id   string         `yaml:"id"`
 		Uses string         `yaml:"uses"`
+		Run  string         `yaml:"run"`
 		With map[string]any `yaml:"with"`
 	}
 	var ci struct {
@@ -321,6 +324,34 @@ func TestCIImagePublishRules(t *testing.T) {
 			}
 		}
 	}
+	// Both CI image jobs build the same multi-arch manifest list as the
+	// release, so an arm64 node can run the convenience image too.
+	hasArm64 := func(name string, s step) {
+		t.Helper()
+		platforms := fmt.Sprint(s.With["platforms"])
+		for _, want := range []string{"linux/amd64", "linux/arm64"} {
+			if !strings.Contains(platforms, want) {
+				t.Errorf("%s platforms = %q, missing %s", name, platforms, want)
+			}
+		}
+	}
+	usesQEMU := func(name string, steps []step) {
+		t.Helper()
+		for _, s := range steps {
+			if strings.Contains(s.Uses, "docker/setup-qemu-action@") {
+				return
+			}
+		}
+		t.Errorf("%s does not set up QEMU for the arm64 build", name)
+	}
+	findStep := func(steps []step, id string) (step, bool) {
+		for _, s := range steps {
+			if s.Id == id {
+				return s, true
+			}
+		}
+		return step{}, false
+	}
 
 	// The CI image is an unsigned convenience build (IMAGE.md §6.1). A public
 	// repository gets provenance by default when build-push-action pushes, so
@@ -346,6 +377,8 @@ func TestCIImagePublishRules(t *testing.T) {
 	if fmt.Sprint(prStep.With["push"]) != "false" {
 		t.Errorf("image-build push = %v; a pull request must not push", prStep.With["push"])
 	}
+	hasArm64("image-build", prStep)
+	usesQEMU("image-build", pr.Steps)
 	noAttestations("image-build", prStep)
 	if args := fmt.Sprint(prStep.With["build-args"]); !strings.Contains(args, "COMMIT=${{ github.event.pull_request.head.sha") {
 		t.Errorf("image-build COMMIT should be the pull request head, not the merge commit: %q", args)
@@ -369,15 +402,37 @@ func TestCIImagePublishRules(t *testing.T) {
 	if fmt.Sprint(s.With["push"]) != "true" {
 		t.Errorf("image-publish push = %v, want true", s.With["push"])
 	}
+	hasArm64("image-publish", s)
+	usesQEMU("image-publish", pub.Steps)
 	noAttestations("image-publish", s)
-	tags := fmt.Sprint(s.With["tags"])
-	for _, want := range []string{":sha-${{ github.sha }}", ":main"} {
-		if !strings.Contains(tags, want) {
-			t.Errorf("image-publish tags %q are missing %q", tags, want)
-		}
+
+	// A re-run of an older commit must keep its immutable sha tag but must not
+	// move the moving :main tag backwards (IMAGE.md §6.1).
+	guard, ok := findStep(pub.Steps, "latest")
+	if !ok {
+		t.Fatal("image-publish has no newest-commit guard step (id: latest)")
 	}
-	if strings.Contains(tags, ":latest") {
+	if !strings.Contains(guard.Run, "is_latest") {
+		t.Errorf("newest-commit guard does not set is_latest: %q", guard.Run)
+	}
+	if !strings.Contains(guard.Run, "ls-remote") && !strings.Contains(guard.Run, "commits/main") {
+		t.Errorf("newest-commit guard does not check the current head of main: %q", guard.Run)
+	}
+	tagsStep, ok := findStep(pub.Steps, "tags")
+	if !ok {
+		t.Fatal("image-publish has no tag computation step (id: tags)")
+	}
+	if !strings.Contains(tagsStep.Run, "sha-${GITHUB_SHA}") {
+		t.Errorf("tag computation does not always publish the immutable sha tag: %q", tagsStep.Run)
+	}
+	if !strings.Contains(tagsStep.Run, ":main") || !strings.Contains(tagsStep.Run, "IS_LATEST") {
+		t.Errorf("tag computation does not make :main conditional on the newest-commit guard: %q", tagsStep.Run)
+	}
+	if strings.Contains(tagsStep.Run, ":latest") {
 		t.Error("image-publish pushes :latest; that tag belongs to the signed release")
+	}
+	if tags := fmt.Sprint(s.With["tags"]); !strings.Contains(tags, "steps.tags.outputs.tags") {
+		t.Errorf("image-publish tags = %q, want the computed tags output", tags)
 	}
 	args := fmt.Sprint(s.With["build-args"])
 	for _, want := range []string{"VERSION=", "COMMIT=", "DATE="} {
