@@ -253,8 +253,9 @@ func TestTorSidecarIsBakedIn(t *testing.T) {
 
 // TestCIImagePublishRules keeps issue #8 and IMAGE.md §6.1 honest: pull
 // requests build the CI image and never push, only a push to main publishes,
-// only the publishing job can write a package, and GITHUB_TOKEN is the only
-// credential the workflow uses.
+// only the publishing job can write a package, neither job attaches
+// provenance or an SBOM, and GITHUB_TOKEN is the only credential the
+// workflow uses.
 func TestCIImagePublishRules(t *testing.T) {
 	t.Parallel()
 
@@ -321,6 +322,18 @@ func TestCIImagePublishRules(t *testing.T) {
 		}
 	}
 
+	// The CI image is an unsigned convenience build (IMAGE.md §6.1). A public
+	// repository gets provenance by default when build-push-action pushes, so
+	// both jobs opt out explicitly; release.yml is the attested path.
+	noAttestations := func(name string, s step) {
+		t.Helper()
+		for _, key := range []string{"provenance", "sbom"} {
+			if got := fmt.Sprint(s.With[key]); got != "false" {
+				t.Errorf("%s %s = %q, want false", name, key, got)
+			}
+		}
+	}
+
 	pr, ok := ci.Jobs["image-build"]
 	if !ok {
 		t.Fatal("ci.yml has no image-build job")
@@ -329,8 +342,13 @@ func TestCIImagePublishRules(t *testing.T) {
 		t.Errorf("image-build if = %q, want pull requests only", pr.If)
 	}
 	needsGates("image-build", pr.Needs)
-	if s := buildPush(pr.Steps); fmt.Sprint(s.With["push"]) != "false" {
-		t.Errorf("image-build push = %v; a pull request must not push", s.With["push"])
+	prStep := buildPush(pr.Steps)
+	if fmt.Sprint(prStep.With["push"]) != "false" {
+		t.Errorf("image-build push = %v; a pull request must not push", prStep.With["push"])
+	}
+	noAttestations("image-build", prStep)
+	if args := fmt.Sprint(prStep.With["build-args"]); !strings.Contains(args, "COMMIT=${{ github.event.pull_request.head.sha") {
+		t.Errorf("image-build COMMIT should be the pull request head, not the merge commit: %q", args)
 	}
 
 	pub, ok := ci.Jobs["image-publish"]
@@ -351,6 +369,7 @@ func TestCIImagePublishRules(t *testing.T) {
 	if fmt.Sprint(s.With["push"]) != "true" {
 		t.Errorf("image-publish push = %v, want true", s.With["push"])
 	}
+	noAttestations("image-publish", s)
 	tags := fmt.Sprint(s.With["tags"])
 	for _, want := range []string{":sha-${{ github.sha }}", ":main"} {
 		if !strings.Contains(tags, want) {

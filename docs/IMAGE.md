@@ -13,7 +13,7 @@
 | `cgr.dev/chainguard/static` | **Release base.** No shell, no package manager, no libc tooling. CA certs + tzdata only. |
 | `ghcr.io/<owner>/netweather:<version>` | **Release image**, built from `cgr.dev/chainguard/static`. The default a deployment should run. |
 | `ghcr.io/<owner>/netweather:<version>-debug` | **Debug variant**, built from `cgr.dev/chainguard/wolfi-base`: glibc, `apk`, a shell, and network tools for troubleshooting. Same binary, different base and tag; never the default. **Published and signed** by the release job. |
-| `ghcr.io/<owner>/netweather:main` and `:sha-<commit>` | **CI image** from the newest commit on `main`, built by the `image-publish` job in `.github/workflows/ci.yml`. `linux/amd64`, not signed, no SBOM. For the k3s path that needs a fresh build; see §6.1. A user who wants a verified image runs a release tag. |
+| `ghcr.io/<owner>/netweather:main` and `:sha-<commit>` | **CI image** from the newest commit on `main`, built by the `image-publish` job in `.github/workflows/ci.yml`. `linux/amd64`, not signed, no SBOM or provenance attestation. For the k3s path that needs a fresh build; see §6.1. A user who wants a verified image runs a release tag. |
 | `ghcr.io/<owner>/netweather-tor` | **Tor sidecar.** Built on Alpine, not Wolfi: Chainguard's Wolfi base does not package `tor`. Alpine 3.20 packages it, is small, and keeps the `torrc` baked in and the rebuild cadence ours. **Published and signed** by the release job; `compose.yaml` builds the same Dockerfile locally by default. |
 
 Why Wolfi rather than a pentest distro:
@@ -239,7 +239,9 @@ Tag rules:
 
 Permissions: only `image-publish` has `packages: write`, together with `contents: read`, and it logs in with the automatic `GITHUB_TOKEN`. No personal access token or other secret is used. `TestCIImagePublishRules` in `cmd/netweather/workflow_test.go` fails if a pull request job could push, if another job gains `packages`, or if the workflow reads any secret other than `GITHUB_TOKEN`. A concurrency group (`ghcr-main-image`) queues two `main` runs instead of letting them race on the `main` tag.
 
-The published package appears under the repository's **Packages** sidebar. The `org.opencontainers.image.source` label links it to this repository. The CI image is a convenience build, not a release: it is unsigned and single-architecture, so pin its digest and use a release tag for anything you need to verify.
+The published package appears under the repository's **Packages** sidebar. The `org.opencontainers.image.source` label links it to this repository. The CI image is a convenience build, not a release: it is unsigned and single-architecture, and both image jobs set `provenance: false` and `sbom: false`, so no build attestation or SBOM is attached next to the signed releases. `release.yml` is the path that opts into provenance, SBOM, and signing. Pin the CI image's digest (from the job summary), and use a release tag for anything you need to verify.
+
+On pull requests, `COMMIT` is the branch head (`github.event.pull_request.head.sha`) rather than GitHub's temporary merge commit, so `netweather version` in a PR build names a commit the reviewer can find. On `main` it is `github.sha`.
 
 ---
 

@@ -269,10 +269,15 @@ jobs:
           platforms: linux/amd64
           push: false
           tags: netweather:pr-${{ github.event.pull_request.number }}
+          # On a pull request github.sha is the temporary merge commit; the
+          # branch head is the commit a reviewer can find.
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
             DATE=${{ steps.meta.outputs.date }}
+          # Same settings as image-publish, so the two builds match.
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -331,6 +336,10 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+          # An unsigned convenience build (IMAGE.md §6.1): no default
+          # attestations next to the signed releases. release.yml opts in.
+          provenance: false
+          sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
