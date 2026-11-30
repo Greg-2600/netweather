@@ -3,11 +3,17 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -196,5 +202,105 @@ func TestVantageReportRecorderError(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rr.Code)
+	}
+}
+
+func TestVantageReportVerifiesBatchSignature(t *testing.T) {
+	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", "")
+	const secret = "test-signing-secret"
+	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", secret)
+
+	rec := &fakeProbeRecorder{}
+	h := newVantageHandler(t, rec)
+
+	probe := store.Probe{TargetID: "t1", VantageID: "remote", TS: time.Now(), State: state.Up}
+	body, _ := json.Marshal(map[string]any{"probes": []store.Probe{probe}})
+
+	sign := func(b []byte) string {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(b)
+		return hex.EncodeToString(mac.Sum(nil))
+	}
+
+	cases := []struct {
+		name       string
+		signature  string
+		wantStatus int
+	}{
+		{"missing signature", "", http.StatusUnauthorized},
+		{"wrong signature", "deadbeef", http.StatusUnauthorized},
+		{"valid signature", sign(body), http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			if tc.signature != "" {
+				req.Header.Set("X-Netweather-Signature", tc.signature)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rr.Code, tc.wantStatus, rr.Body.String())
+			}
+		})
+	}
+	if len(rec.got) != 1 || rec.got[0].TargetID != "t1" {
+		t.Fatalf("recorder got %+v, want the one signed batch", rec.got)
+	}
+}
+
+func TestVantageReportRequiresClientCertificateOverTLS(t *testing.T) {
+	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", "")
+	caFile := filepath.Join(t.TempDir(), "client-ca.pem")
+	if err := os.WriteFile(caFile, []byte("test CA placeholder\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", caFile)
+
+	rec := &fakeProbeRecorder{}
+	h := newVantageHandler(t, rec)
+
+	srv := httptest.NewUnstartedServer(h)
+	srv.TLS = &tls.Config{ClientAuth: tls.RequestClientCert}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	body := []byte(`{"probes":[{"TargetID":"t1","VantageID":"remote","State":"up"}]}`)
+	newRequest := func() *http.Request {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/vantages/remote/reports", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}
+
+	resp, err := srv.Client().Do(newRequest())
+	if err != nil {
+		t.Fatalf("request without a client certificate: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status without a client certificate = %d, want 401", resp.StatusCode)
+	}
+
+	client := srv.Client()
+	transport := client.Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+	transport.TLSClientConfig.Certificates = []tls.Certificate{srv.TLS.Certificates[0]}
+	client.Transport = transport
+
+	resp, err = client.Do(newRequest())
+	if err != nil {
+		t.Fatalf("request with a client certificate: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status with a client certificate = %d, want 200", resp.StatusCode)
+	}
+	if len(rec.got) != 1 {
+		t.Fatalf("recorder got %+v, want one batch", rec.got)
 	}
 }
