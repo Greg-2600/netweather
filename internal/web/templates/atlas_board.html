@@ -11,7 +11,7 @@
   </p>
   {{end}}
 
-  <main>
+  <div>
     {{if .Fleet.OK}}
     <p class="fleet" data-testid="fleet-health">
       Health <b class="mono">{{.Fleet.Health}}</b>
@@ -193,7 +193,7 @@
       </details>
       {{end}}
     </section>
-  </main>
+  </div>
 
   <p class="conn" data-testid="connection" data-state="connecting" aria-live="polite">Connecting…</p>
   <p class="muted small footer-nav" data-testid="diagnostics-link">
