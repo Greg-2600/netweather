@@ -28,6 +28,7 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	incTS := newServerWithAccessibilityIncident(t)
 	incClient, _ := newClient(t)
 	login(t, incTS, incClient, testToken)
+	incidentsPage := accessibilityPage(t, incClient, incTS.URL+"/incidents")
 	incidentPage := accessibilityPage(t, incClient, incTS.URL+"/incidents/inc-open")
 
 	cases := []struct {
@@ -37,6 +38,7 @@ func TestAccessibilityRulesPass(t *testing.T) {
 		{name: "board", page: boardPage},
 		{name: "atlas", page: atlasPage},
 		{name: "login", page: loginPage},
+		{name: "incidents list", page: incidentsPage},
 		{name: "incident detail", page: incidentPage},
 	}
 	for _, tc := range cases {
