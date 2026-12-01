@@ -278,7 +278,7 @@ status-page capabilities need separate data and delivery boundaries.
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
 | Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close |
 | mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); the agent loads a client certificate pair and the ingest path requires a presented client certificate when `NETWEATHER_VANTAGE_CLIENT_CA` is set and the request arrives over TLS. Offline tests cover both sides (`internal/api/vantage_report_test.go`, `cmd/netweather/agent_test.go`) |
-| Accessibility rules pass | **Implemented:** an offline DOM rules test covers the board, login, and incident detail pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
+| Accessibility rules pass | **Implemented:** an offline DOM rules test covers the Atlas, board, login, and incident detail pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 
 ---
 
