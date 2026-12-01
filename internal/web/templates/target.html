@@ -8,13 +8,14 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
     <a class="nav" href="/atlas">Atlas</a>
   </header>
 
-  <main>
+  <main id="main">
     <article class="card target-card" data-testid="target-detail">
       <h1>{{.Tile.Name}}</h1>
       <p class="mono muted">{{.Tile.Host}}</p>
@@ -47,7 +48,7 @@
       <h2 class="section-title">Historical uptime</h2>
       {{if .Uptime}}
       <table class="probes" data-testid="target-uptime">
-        <thead><tr><th>Window</th><th>Uptime</th><th>Judged observations</th></tr></thead>
+        <thead><tr><th scope="col">Window</th><th scope="col">Uptime</th><th scope="col">Judged observations</th></tr></thead>
         <tbody>
           {{range .Uptime}}
           <tr data-testid="uptime-row" data-window="{{.Label}}"{{if .Known}} data-uptime="{{.Percent}}"{{end}}>
@@ -69,7 +70,7 @@
       <h2 class="section-title">State changes</h2>
       {{if .Changes}}
       <table class="probes" data-testid="state-changes">
-        <thead><tr><th>Time</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
+        <thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Reason</th></tr></thead>
         <tbody>
           {{range .Changes}}
           <tr data-testid="change-row">
@@ -88,7 +89,7 @@
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}
       <table class="probes" data-testid="target-corroboration">
-        <thead><tr><th>Feed</th><th>Evidence</th><th>Kind</th><th>Place</th><th>Severity</th><th>Started</th><th>Ended</th></tr></thead>
+        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr></thead>
         <tbody>
           {{range .Corroboration}}
           <tr data-testid="target-corroboration-row">
@@ -116,7 +117,7 @@
       <p class="muted small">Declared page: <span class="mono">{{.StatusURL}}</span></p>
       {{if .Provider}}
       <table class="probes" data-testid="provider-corroboration">
-        <thead><tr><th>Feed</th><th>Evidence</th><th>Kind</th><th>Place</th><th>Severity</th><th>Started</th><th>Ended</th></tr></thead>
+        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr></thead>
         <tbody>
           {{range .Provider}}
           <tr data-testid="provider-corroboration-row">
@@ -145,7 +146,7 @@
         produced it. A target is untrusted input; this is how a bad list is traced.</p>
       {{if .Sources}}
       <table class="probes" data-testid="target-sources">
-        <thead><tr><th>Source</th><th>Loaded</th><th>SHA-256</th></tr></thead>
+        <thead><tr><th scope="col">Source</th><th scope="col">Loaded</th><th scope="col">SHA-256</th></tr></thead>
         <tbody>
           {{range .Sources}}
           <tr data-testid="target-source">
@@ -177,7 +178,7 @@
       {{if .Probes}}
       <table class="probes" data-testid="probe-history">
         <thead>
-          <tr><th>Time</th><th>State</th><th>Stage</th><th>Class</th><th>Latency</th><th>Detail</th></tr>
+          <tr><th scope="col">Time</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Class</th><th scope="col">Latency</th><th scope="col">Detail</th></tr>
         </thead>
         <tbody>
           {{range .Probes}}
@@ -201,7 +202,7 @@
       <h2 class="section-title">Vantages</h2>
       {{if .Vantages}}
       <table class="probes" data-testid="target-vantages">
-        <thead><tr><th>Vantage</th><th>Origin</th><th>Role</th><th>State</th><th>Since</th></tr></thead>
+        <thead><tr><th scope="col">Vantage</th><th scope="col">Origin</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Since</th></tr></thead>
         <tbody>
           {{range .Vantages}}
           <tr data-testid="target-vantage-row" data-vantage="{{.ID}}" data-state="{{.State}}" data-continent="{{.Continent}}">
@@ -232,7 +233,7 @@
       <h2 class="section-title">Why?</h2>
       {{if .Why}}
       <table class="probes log-table" data-testid="target-why">
-        <thead><tr><th>Time</th><th>Level</th><th>Message</th><th>Attributes</th></tr></thead>
+        <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th><th scope="col">Attributes</th></tr></thead>
         <tbody>
           {{range .Why}}
           <tr data-testid="target-why-row" data-level="{{.Level}}">
