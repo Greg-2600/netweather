@@ -1133,7 +1133,7 @@ Measurable:    99.5% (995/1000)    ✓
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.
 
-**Implemented:** every state has a distinct ring style in `app.css` — solid 1px for `UP` and `UP_REACHABILITY`, dashed for `DEGRADED` and `UNKNOWN`, solid 2px for `DOWN`, dotted for `BLOCKED` and `UNMEASURABLE`, double for `CONFIG_ERROR` — and compact density adds a diagonal fill pattern to `DOWN` and `BLOCKED`. The state glyph and text remain inside every tile, and the tile's `aria-label` carries the state text, so colour is never the only carrier. A Playwright test reads the computed ring style and width for three states and fails if they are identical, and checks the compact pattern is present.
+**Implemented:** every state has a distinct ring style in `app.css` — solid 1px for `UP` and `UP_REACHABILITY`, dashed for `DEGRADED` and `UNKNOWN`, solid 2px for `DOWN`, dotted for `BLOCKED` and `UNMEASURABLE`, double for `CONFIG_ERROR` — and compact density adds a diagonal fill pattern to `DOWN` and `BLOCKED`. The state glyph and text remain inside every tile, and the tile's `aria-label` carries the state text, so colour is never the only carrier. A Playwright test reads the computed ring style and width for three states and fails if they are identical, and checks the compact pattern is present. An offline DOM rules pass in `internal/web/accessibility_test.go` checks Atlas, the board, login, and incident detail for a skip link, one `h1`, scoped table headers, labelled controls, and machine-readable timeline times.
 
 ### 10.8 Live updates
 

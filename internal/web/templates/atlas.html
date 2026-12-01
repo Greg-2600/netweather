@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar atlas-bar">
     <a class="brand" href="/">netweather</a>
@@ -23,7 +24,7 @@
       <a href="#atlas-diagnostics">Diagnostics</a>
     </nav>
     <span class="live-pill" data-testid="atlas-live" data-state="connecting">CONNECTING</span>
-    <label class="atlas-search">
+    <label class="atlas-search" for="atlas-filter">
       <span class="sr-only">Filter Atlas</span>
       <input type="search" id="atlas-filter" data-testid="atlas-search"
              placeholder="Filter groups, countries, targets, feeds…" autocomplete="off">
@@ -57,7 +58,7 @@
     {{end}}
   </header>
 
-  <main data-testid="atlas">
+  <main id="main" data-testid="atlas">
     <div class="atlas-hero">
       <div class="atlas-hero-copy">
         <p class="eyebrow">LIVE INTERNET WEATHER · ONE VIEW</p>
@@ -240,7 +241,7 @@
       </nav>
       {{if .Board.Groups}}
       <table class="probes" data-testid="atlas-groups">
-        <thead><tr><th>Group</th><th>Targets</th><th>Worst</th><th>Link</th></tr></thead>
+        <thead><tr><th scope="col">Group</th><th scope="col">Targets</th><th scope="col">Worst</th><th scope="col">Link</th></tr></thead>
         <tbody>
           {{range .Board.Groups}}
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
@@ -408,8 +409,8 @@
       </p>
       {{if .Corridors.Rows}}
       <table class="probes" data-testid="atlas-corridor-table">
-        <thead><tr><th>Corridor</th><th>Path</th><th>RTT</th><th>Baseline</th>
-          <th>Loss</th><th>State</th><th>Since</th><th>Detail</th></tr></thead>
+        <thead><tr><th scope="col">Corridor</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
+          <th scope="col">Loss</th><th scope="col">State</th><th scope="col">Since</th><th scope="col">Detail</th></tr></thead>
         <tbody>
           {{range .Corridors.Rows}}
           <tr data-testid="corridor-row" data-corridor="{{.ID}}" data-state="{{.State}}">
@@ -471,7 +472,7 @@
       </p>
       {{if .Coverage.Sectors}}
       <table class="probes" data-testid="atlas-coverage-sectors">
-        <thead><tr><th>Sector</th><th>Measured</th><th>Coverage</th></tr></thead>
+        <thead><tr><th scope="col">Sector</th><th scope="col">Measured</th><th scope="col">Coverage</th></tr></thead>
         <tbody>
           {{range .Coverage.Sectors}}
           <tr data-testid="atlas-coverage-row" data-value="{{.Value}}">
@@ -504,7 +505,7 @@
       <p class="muted" data-testid="atlas-incidents-note">{{.IncidentsNote}}</p>
       {{else if .Incidents.Incidents}}
       <table class="probes">
-        <thead><tr><th>Opened</th><th>Scope</th><th>Headline</th><th>Confidence</th><th>State</th></tr></thead>
+        <thead><tr><th scope="col">Opened</th><th scope="col">Scope</th><th scope="col">Headline</th><th scope="col">Confidence</th><th scope="col">State</th></tr></thead>
         <tbody>
           {{range .Incidents.Incidents}}
           <tr data-testid="atlas-incident" data-incident="{{.ID}}">
@@ -524,7 +525,7 @@
       <h3>Planned maintenance</h3>
       <p class="muted">Declared work is context, not an outage verdict.</p>
       <table class="probes" data-testid="atlas-maintenance-list">
-        <thead><tr><th>Window (UTC)</th><th>Components</th><th>Reason</th><th>State</th></tr></thead>
+        <thead><tr><th scope="col">Window (UTC)</th><th scope="col">Components</th><th scope="col">Reason</th><th scope="col">State</th></tr></thead>
         <tbody>
           {{range .Incidents.MaintenanceWindows}}
           <tr data-testid="atlas-maintenance-row">
@@ -556,7 +557,7 @@
       {{end}}
       {{if .Feeds.Events}}
       <table class="probes" data-testid="atlas-feed-events">
-        <thead><tr><th>Feed</th><th>Evidence</th><th>Kind</th><th>Country</th><th>Observed</th></tr></thead>
+        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Country</th><th scope="col">Observed</th></tr></thead>
         <tbody>
           {{range .Feeds.Events}}
           <tr data-testid="atlas-feed-event"><td>{{.Feed}}</td><td>{{.Evidence}}</td><td>{{.Kind}}</td>
@@ -581,7 +582,7 @@
       <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100</p>
       {{if .IHI.Health.Parts}}
       <table class="probes">
-        <thead><tr><th>Component</th><th>Score</th><th>Weight</th><th>At</th></tr></thead>
+        <thead><tr><th scope="col">Component</th><th scope="col">Score</th><th scope="col">Weight</th><th scope="col">At</th></tr></thead>
         <tbody>
           {{range .IHI.Health.Parts}}
           <tr data-testid="atlas-ihi-part"><td>{{.Name}}</td><td class="mono">{{.Score}}</td>

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -21,7 +22,7 @@
     <a class="nav" href="/map">Map</a>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">Incidents</h1>
 
     {{if .MaintenanceWindows}}
@@ -30,7 +31,7 @@
       <p class="muted">Declared work is context, not an outage verdict.</p>
       <table class="probes">
         <thead>
-          <tr><th>Window (UTC)</th><th>Components</th><th>Reason</th><th>State</th></tr>
+          <tr><th scope="col">Window (UTC)</th><th scope="col">Components</th><th scope="col">Reason</th><th scope="col">State</th></tr>
         </thead>
         <tbody>
           {{range .MaintenanceWindows}}
@@ -49,7 +50,7 @@
     {{if .Incidents}}
     <table class="probes" data-testid="incident-list">
       <thead>
-        <tr><th>Opened</th><th>Scope</th><th>Headline</th><th>Confidence</th><th>Status</th></tr>
+        <tr><th scope="col">Opened</th><th scope="col">Scope</th><th scope="col">Headline</th><th scope="col">Confidence</th><th scope="col">Status</th></tr>
       </thead>
       <tbody>
         {{range .Incidents}}
