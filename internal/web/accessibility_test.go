@@ -24,6 +24,7 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	login(t, ts, client, testToken)
 	boardPage := accessibilityPage(t, client, ts.URL+"/board")
 	atlasPage := accessibilityPage(t, client, ts.URL+"/atlas")
+	targetPage := accessibilityPage(t, client, ts.URL+"/targets/2")
 
 	incTS := newServerWithAccessibilityIncident(t)
 	incClient, _ := newClient(t)
@@ -38,6 +39,7 @@ func TestAccessibilityRulesPass(t *testing.T) {
 		{name: "board", page: boardPage},
 		{name: "atlas", page: atlasPage},
 		{name: "login", page: loginPage},
+		{name: "target detail", page: targetPage},
 		{name: "incidents list", page: incidentsPage},
 		{name: "incident detail", page: incidentPage},
 	}
