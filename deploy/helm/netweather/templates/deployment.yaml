@@ -2,29 +2,32 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}
+  labels:
+    app.kubernetes.io/name: netweather
+    app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
-      app: {{ .Release.Name }}
+      app.kubernetes.io/name: netweather
+      app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app: {{ .Release.Name }}
+        app.kubernetes.io/name: netweather
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
-        seccompProfile:
-          type: RuntimeDefault
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: netweather
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
-            - containerPort: 2600
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+              protocol: TCP
           env:
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}
@@ -36,18 +39,40 @@ spec:
             - name: NETWEATHER_TOR_SOCKS
               value: "127.0.0.1:9050"
             {{- end }}
+            - name: NETWEATHER_UI_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret }}
+                  key: {{ .Values.auth.secretKey }}
           volumeMounts:
             - name: data
               mountPath: /data
             - name: tmp
               mountPath: /tmp
           resources: {{ toYaml .Values.resources | nindent 12 }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          securityContext: {{ toYaml .Values.containerSecurityContext | nindent 12 }}
         {{- if .Values.tor.enabled }}
         - name: tor
           image: "{{ .Values.tor.image.repository | default (printf "%s-tor" .Values.image.repository) }}:{{ .Values.tor.image.tag | default .Values.image.tag }}"

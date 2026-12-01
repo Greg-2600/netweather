@@ -10,6 +10,10 @@ changed between two images without it.
 
 ### Added
 
+- The reference Helm chart now matches the canonical `deploy/k8s` manifests:
+  named `http` port, the same startup/readiness/liveness probes and security
+  contexts, and a Secret-backed `NETWEATHER_UI_TOKEN`, with CI lint/render
+  checks and tests (#9).
 - The Helm chart and the raw Kubernetes manifest now carry the feed environment
   variables: `NETWEATHER_FEEDS`, the per-feed interval and timeout overrides,
   the IODA lookback and level limit, provider endpoint overrides, and the
