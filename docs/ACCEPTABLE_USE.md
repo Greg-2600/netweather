@@ -44,6 +44,7 @@ Every instrument is a single request/response exchange with a fixed shape. There
 | `tcpping` | TCP handshake, measure time to SYN-ACK, close | 80/443 | ~100 |
 | `tls` | TCP + TLS handshake, read the certificate, close. No application data | 443/853 | ~4 KB |
 | `http` | `GET` or `HEAD` on one fixed path, read at most 32 KB, close | 80/443 | ~5–7 KB with handshake |
+| `logo` | One background `GET` of the target's own `/favicon.ico`, up to 2 same-origin redirects, at most 64 KB, declared image type and sniffed image format both allowed, cached | 80/443 | ~2–10 KB |
 | `icmp` | One echo request | — | ~100 |
 | `ntp` | One client-mode request to a fixed pool server | 123/udp | ~100 |
 | `trace` | TTL-limited probes, on demand only, ≤10/hour globally | — | ~30 KB/run |
@@ -53,9 +54,9 @@ Properties that hold for all of them:
 
 - **Methods:** `GET` and `HEAD` only. Never `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `TRACE`.
 - **Paths:** a fixed path from config (`/`, `/robots.txt`, `/.well-known/security.txt`, a status JSON). Never crawled, never enumerated, never derived from page content.
-- **Redirects:** followed up to 5 hops, and each hop is re-validated (scheme, host, resolved address, port). Never to a private address.
+- **Redirects:** probes follow up to 5 hops, and each hop is re-validated (scheme, host, resolved address, port). Never to a private address. The logo fetch is stricter: at most 2 hops, and every hop must keep the exact scheme, host, and effective port of the target.
 - **No auth:** no credentials, cookies, API keys, or session tokens are ever sent to a probed target.
-- **No bodies stored:** the response body is read to a 32 KB cap, matched against signatures, and discarded. One 200-byte summary line is kept.
+- **No bodies stored, with one bounded exception:** probe response bodies are read to a 32 KB cap, matched against signatures, and discarded; one 200-byte summary line is kept. The logo fetch stores the sniffed image bytes, at most 64 KB, in the local cache so a visitor's browser never contacts the target. That cache is the only stored response body, it is replaced on refresh, and it is removed with the target.
 - **No JS:** nothing is executed. A JS shell is classified `BLOCKED`, not rendered.
 - **TLS:** verified. Certificate errors are recorded, not bypassed.
 
@@ -74,8 +75,9 @@ These are the limits a reviewer should check first. Each is enforced at the stat
 | Inbound ports | 2600 only | Single listener; startup assertion |
 | Methods | GET, HEAD | Request builder; no generic method parameter |
 | Max targets | 2000 | Config/seed validation, reject not truncate |
-| Max redirects | 5 | Redirect policy |
-| Max body read | 32 KB | `io.LimitReader` + decompression cap |
+| Max redirects | 5 (logo: 2, same origin only) | Redirect policy |
+| Max body read | 32 KB (logo cache: 64 KB) | `io.LimitReader` + decompression cap; the logo fetcher requires an allowed declared image type and a matching allowed image magic-byte format before storing, and records the sniffed format's canonical type |
+| Target logos | one fetch chain per target per 30 days, at least 20s between targets, enabled `http` targets only | Logo loop and fetcher |
 | Per-stage deadline | DNS 5s total, TCP connect 5s, TLS handshake 5s, TTFB 14s, total 15s | Instrument contexts and transport timeouts. One DNS timeout retry is enabled by default inside the same 5s window (`NETWEATHER_DNS_RETRIES`, 0–2; `NETWEATHER_DNS_RETRY_DELAY_MS`, 0–200). Only a timeout is retried — negative answers, policy blocks, and malformed replies are final — so lost UDP datagrams do not flip a healthy anchor while request volume stays bounded |
 | Traceroute | ≤10 runs/hour, on demand only | Rate limiter, no scheduler path |
 | Tor vantages | ≤25 targets and ≥2s spacing per exit, daily MB budget per exit | Vantage policy |
@@ -258,7 +260,7 @@ Changes are judged against this document, not only against the tests.
 - Anything that increases request volume without a measurement justification
 - New outbound ports, new HTTP methods, or a generic "send this request" escape hatch
 - Scraping, crawling, or proxy-list discovery
-- Anything that stores a response body
+- Anything that stores a response body outside the bounded logo cache described in §2
 
 **Required with any change to limits:**
 

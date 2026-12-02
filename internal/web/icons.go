@@ -6,15 +6,17 @@ import (
 	"html"
 	"net/http"
 	"strings"
+
+	"github.com/Greg-2600/netweather/internal/board"
 )
 
 // handleIcon serves a generated square icon for one target.
 //
-// It is deliberately generated rather than fetched: pulling /favicon.ico from
-// every target would add a request per site that has no measurement
-// justification, which ACCEPTABLE_USE.md forbids. The icon carries the site's
-// initial and a stable colour derived from its host, so the board reads as a
-// grid of distinct marks without touching the targets.
+// It is the neutral fallback. A target with a cached, verified favicon uses
+// /logo/{id} instead; the generated icon carries the site's initial and a
+// stable colour derived from its host, so a target without a usable logo still
+// reads as a distinct mark. The favicon fetch itself is server side and never
+// happens because a browser asked for this page.
 func (s *server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -41,21 +43,24 @@ func (s *server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, t := range targets {
-		if t.ID != id {
-			continue
+		if t.ID == id {
+			serveTargetIcon(w, t)
+			return
 		}
-
-		icon := renderIcon(t.Name, t.Host)
-		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-		// The icon is stable for a target's lifetime; caching keeps the board
-		// from re-fetching a screen of them on every navigation.
-		w.Header().Set("Cache-Control", "private, max-age=86400")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = w.Write([]byte(icon))
-		return
 	}
 
 	http.Error(w, "not found", http.StatusNotFound)
+}
+
+// serveTargetIcon writes the generated mark for one target. The icon is stable
+// for a target's lifetime, so caching keeps the board from re-fetching a screen
+// of them on every navigation.
+func serveTargetIcon(w http.ResponseWriter, t board.Target) {
+	icon := renderIcon(t.Name, t.Host)
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write([]byte(icon))
 }
 
 // renderIcon builds the SVG. The hue is stable per host and the initial comes
@@ -84,4 +89,10 @@ func renderIcon(name, host string) string {
 // and the route cannot disagree about the suffix.
 func iconURL(id string) string {
 	return "/icon/" + id + ".svg"
+}
+
+// logoURL is the cached favicon path. The route serves the generated icon when
+// no successful image is stored.
+func logoURL(id string) string {
+	return "/logo/" + id
 }

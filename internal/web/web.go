@@ -83,6 +83,9 @@ type Deps struct {
 	// seed or config payload that produced it (THREAT_MODEL.md T35). Nil omits
 	// the panel rather than implying the target has no source.
 	Provenance ProvenanceReader
+	// Logos serves a cached target favicon from this instance. Nil falls back
+	// to the generated icon for every target.
+	Logos LogoReader
 	// Fleet supplies the overview line's judged health and learned band. Nil
 	// omits the line rather than inventing a band.
 	Fleet FleetReader
@@ -282,6 +285,13 @@ type VantageStates interface {
 // T35). Nil omits the panel.
 type ProvenanceReader interface {
 	TargetSources(ctx context.Context, targetID string) ([]store.TargetSource, error)
+}
+
+// LogoReader supplies a cached, verified favicon. The bool is false when no
+// successful image is stored, which makes the route fall back to the generated
+// icon.
+type LogoReader interface {
+	CachedLogo(ctx context.Context, targetID string) (contentType string, data []byte, ok bool, err error)
 }
 
 // TargetControl stops probing one target at runtime. probe netx/agent satisfy

@@ -111,6 +111,7 @@ func New(deps Deps) (http.Handler, error) {
 		mux.HandleFunc(path, legacyPage(http.HandlerFunc(handler)))
 	}
 	mux.HandleFunc("/icon/", s.requireSession(http.HandlerFunc(s.handleIcon)).ServeHTTP)
+	mux.HandleFunc("/logo/", s.requireSession(http.HandlerFunc(s.handleLogo)).ServeHTTP)
 	mux.Handle("/", s.requireSession(http.HandlerFunc(s.handleAtlas)))
 	// /flag/ is public static artwork, like /static: it carries no target or
 	// operator data, so it does not need the session. Dispatch it before mux
@@ -123,7 +124,7 @@ func New(deps Deps) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(root))), nil
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(rejectUnsafeLogoPath(root)))), nil
 }
 
 // --- login -----------------------------------------------------------------
@@ -1393,6 +1394,13 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	_ = s.tmpl.ExecuteTemplate(w, "board.html", view)
 }
 
+func tileIcon(t board.Target) string {
+	if t.HasLogo {
+		return logoURL(t.ID)
+	}
+	return iconURL(t.ID)
+}
+
 func toTile(t board.Target) tileView {
 	since := ""
 	if !t.Since.IsZero() {
@@ -1425,7 +1433,7 @@ func toTile(t board.Target) tileView {
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagCode(t.Country),
-		Badge: badge, BadgeTitle: badgeTitle, Icon: iconURL(t.ID),
+		Badge: badge, BadgeTitle: badgeTitle, Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
 		ASCountry: t.ASCountry, ASName: t.ASName, IXNames: t.IXNames,

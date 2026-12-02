@@ -58,6 +58,7 @@ func (s *StoreSource) Snapshot(ctx context.Context) ([]Target, error) {
 			DNSConfidence:        r.DNSConfidence,
 			DNSDetail:            r.DNSDetail,
 			DNSAt:                r.DNSAt,
+			HasLogo:              r.HasLogo,
 		})
 	}
 	return out, nil

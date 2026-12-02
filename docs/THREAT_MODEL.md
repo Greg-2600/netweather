@@ -183,6 +183,7 @@ This is the highest-severity area, because a mistake here turns the operator's I
 | T30 | Proxy chaining hides the source of abuse | Never chain proxies; a target has exactly one vantage; SOCKS5 is `socks5h` only, so DNS happens at the proxy | Enforced |
 | T31 | Environment proxy vars reroute traffic | `http.Transport.Proxy = nil` explicitly; `HTTP_PROXY` is not honored | Enforced |
 | T32 | Feed URL as an SSRF vector | Feed endpoints are compiled-in constants; a user-supplied feed URL is opt-in, must be HTTPS, and goes through the same dialer. A plaintext URL is dropped (or an override ignored) with `event=feed_url_insecure`, and every redirect is re-checked so a chain cannot downgrade to HTTP. | Enforced |
+| T71 | Target logo fetch is steered to an internal host or a second origin | The loop builds only `scheme://target-host[:port]/favicon.ico` from an enabled `http` target, never from a stored URL, path, or page content. The request uses the same `netx` dialer and probe User-Agent as an HTTP probe, and redirects are capped at 2 and must keep the exact scheme, host, and effective port. The private-range and blocked-port checks therefore run after every hop. A cross-origin, private-address, or over-limit hop is recorded as `redirect` and no second request is made. | Enforced |
 
 Residual: a public host that later *becomes* a private address after the operator's DNS is compromised is caught at dial time, not before. A target that is genuinely public but hostile can still return 32 KB of garbage — that is bounded, not prevented.
 
@@ -274,6 +275,7 @@ These are the properties the security model reduces to. They are listed as testa
 13. The release image has no shell: `docker run --rm image sh` fails.
 14. `probe.detail` is truncated at 200 bytes and control characters are stripped.
 15. A 10 MB decompression bomb is cut at 32 KB decompressed.
+16. The logo fetcher requests only the target's own origin, rejects a cross-host or private-address redirect, and stores only an image at or below 64 KB whose declared type is an allowed image type and whose bytes sniff as an allowed image format, recording the sniffed format's canonical type. The `/logo/{id}` route is session-protected, validates the id, and falls back to the generated icon instead of proxying.
 
 ---
 

@@ -76,6 +76,9 @@ type Target struct {
 	DNSConfidence string
 	DNSDetail     string
 	DNSAt         time.Time
+	// HasLogo reports a cached, verified favicon. The tile then uses /logo/{id}
+	// instead of the generated /icon/{id}.svg fallback.
+	HasLogo bool
 }
 
 // Source returns the current board. It must be safe for concurrent use.

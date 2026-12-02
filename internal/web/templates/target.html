@@ -17,7 +17,7 @@
 
   <main id="main">
     <article class="card target-card" data-testid="target-detail">
-      <h1>{{.Tile.Name}}</h1>
+      <h1>{{if .Tile.Icon}}<img class="detail-favicon" src="{{.Tile.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">{{end}}{{.Tile.Name}}</h1>
       <p class="mono muted">{{if .Tile.Flag}}<span data-testid="target-flag"><img class="flag" src="{{flagURL .Tile.Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span> {{end}}{{.Tile.Host}}</p>
       <p class="detail-state {{.Tile.Class}}">
         <span class="glyph" aria-hidden="true">{{.Tile.Glyph}}</span>

@@ -666,7 +666,8 @@ body.auth {
   );
 }
 
-.tile .favicon { width: 2rem; height: 2rem; border-radius: 7px; display: block; }
+.tile .favicon { width: 2rem; height: 2rem; border-radius: 7px; display: block; object-fit: contain; background: rgba(255, 255, 255, 0.06); }
+.detail-favicon { width: 2rem; height: 2rem; border-radius: 7px; vertical-align: middle; margin-right: 0.45rem; object-fit: contain; background: rgba(255, 255, 255, 0.06); }
 .tile .glyph { font-size: 0.85rem; line-height: 1; }
 .tile .name { font-weight: 600; overflow-wrap: anywhere; }
 .tile .host { color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
