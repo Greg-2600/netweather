@@ -849,9 +849,8 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 	if err := expect.Locator(h.page.Locator("h1")).ToHaveText("Atlas"); err != nil {
 		t.Fatalf("heading = %v", err)
 	}
-	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-subtitle"]`)).
-		ToHaveText("Everything, all tabs"); err != nil {
-		t.Fatalf("subtitle = %v", err)
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-subtitle"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("atlas subtitle must be gone: %v", err)
 	}
 	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-projection"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("atlas projection not visible: %v", err)
