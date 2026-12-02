@@ -107,8 +107,18 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 	}
 	page := body(t, resp)
 
-	if !strings.Contains(page, "Everything, all tabs") {
-		t.Error("atlas subtitle missing")
+	for _, gone := range []string{
+		"Everything, all tabs",
+		"One map, every view",
+		"A single, honest read of the network",
+		"never a location claim",
+		"One page, every signal",
+		"Atlas is the whole application",
+		`aria-label="Jump to a section"`,
+	} {
+		if strings.Contains(page, gone) {
+			t.Errorf("atlas intro text %q must not be rendered", gone)
+		}
 	}
 	hero := strings.Index(page, `data-testid="atlas-projection"`)
 	groups := strings.Index(page, `data-testid="atlas-groups"`)

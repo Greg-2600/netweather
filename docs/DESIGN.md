@@ -1058,7 +1058,7 @@ there is no script, third-party map service, or runtime data fetch.
 
 ### 10.4a Atlas (all tabs, map first)
 
-`/` (and `/atlas`) is the single reading surface: **"Everything, all tabs"** on
+`/` (and `/atlas`) is the single reading surface: every tab combined on
 one page. It is not a second data source. `buildAtlasView` calls the same shared
 builders as the individual views (`buildBoardView`, `buildMapData`,
 `buildWorldData`, `buildHubsData`, `buildCorridorsData`, `buildCoverageData`,

@@ -231,6 +231,9 @@ changed between two images without it.
 - A DNS target's identity now includes its `qname` (migration 0024), so one
   authoritative nameserver can serve many country anchors without collapsing
   them into a single target.
+- The Atlas page no longer shows its intro text ("Everything, all tabs", the
+  explanatory paragraph, and the "One map, every view" heading). The page
+  heading stays in the document as visually hidden text for screen readers.
 
 ### Fixed
 

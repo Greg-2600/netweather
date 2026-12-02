@@ -62,13 +62,7 @@
     <div class="atlas-hero">
       <div class="atlas-hero-copy">
         <p class="eyebrow">LIVE INTERNET WEATHER · ONE VIEW</p>
-        <h1>Atlas</h1>
-        <p class="atlas-subtitle" data-testid="atlas-subtitle">Everything, all tabs</p>
-        <p class="atlas-lede">
-          A single, honest read of the network: what is down, where it is, why
-          the classifier says so, and what corroborating evidence arrived.
-          Every marker is a label from the same store, never a location claim.
-        </p>
+        <h1 class="sr-only">Atlas</h1>
       </div>
       <div class="atlas-stat-rail" aria-label="Current state summary">
         {{range .Board.Counts}}
@@ -89,9 +83,8 @@
     </div>
 
     <section class="atlas-projection" data-testid="atlas-projection"
-             aria-labelledby="atlas-projection-title">
+             aria-label="Network map">
       <div class="atlas-hero-head">
-        <h2 id="atlas-projection-title">One map, every view</h2>
         <p class="muted small">
           Country aggregates, US hub label anchors, and configured corridor
           labels on one self-contained equirectangular silhouette. Hover or
@@ -621,27 +614,6 @@
       </p>
       {{end}}
       {{end}}
-    </section>
-
-    <section class="atlas-section" aria-labelledby="atlas-links-title">
-      <h2 id="atlas-links-title">One page, every signal</h2>
-      <p class="muted small">
-        Atlas is the whole application. The target board, detail panels, and
-        every diagnostic live here; old tab URLs now return to this page.
-      </p>
-      <nav class="atlas-links" aria-label="Jump to a section">
-        <a class="nav" href="#atlas-projection">Signal map</a>
-        <a class="nav" href="#atlas-board">Groups</a>
-        <a class="nav" href="#atlas-map">Health treemap</a>
-        <a class="nav" href="#atlas-world">Countries</a>
-        <a class="nav" href="#atlas-hubs">Hubs</a>
-        <a class="nav" href="#atlas-corridors">Corridors</a>
-        <a class="nav" href="#atlas-coverage">Coverage</a>
-        <a class="nav" href="#atlas-incidents">Incidents</a>
-        <a class="nav" href="#atlas-feeds">Feeds</a>
-        <a class="nav" href="#atlas-ihi">IHI</a>
-        <a class="nav" href="#atlas-diagnostics">Diagnostics</a>
-      </nav>
     </section>
   </main>
 
