@@ -212,26 +212,10 @@
           <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
+          {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}
           <span class="sector-worst">{{.Worst}}</span>
         </summary>
-        <div class="tiles">
-          {{range .Targets}}
-          <a class="tile {{.Class}}{{if .Local}} local-path{{end}}"
-             href="/targets/{{.ID}}"
-             data-testid="tile"
-             data-target="{{.Host}}"
-             data-state="{{.State}}"
-             aria-label="{{.Aria}}">
-            <img class="favicon" src="{{.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">
-            <span class="name">{{.Name}}</span>
-            <span class="host">{{.Host}}</span>
-            {{if .Spark}}<span class="tile-spark mono" data-testid="tile-spark"
-                  title="24-hour availability shape" aria-hidden="true">{{.Spark}}</span>{{end}}
-            <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> <span class="state-text">{{.Text}}</span>{{if .Local}} <span class="local-path-label" data-testid="local-path">your connection</span>{{end}}</span>
-            {{if .Badge}}<span class="badge" title="{{.BadgeTitle}}" data-testid="tile-badge">{{.Badge}}</span>{{end}}
-          </a>
-          {{end}}
-        </div>
+        {{template "group-tiles" .}}
         {{if .Hidden}}
         <p class="muted small group-more" data-testid="group-more">
           {{.Hidden}} more not shown.

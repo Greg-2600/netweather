@@ -31,12 +31,25 @@
     });
   }
 
+  function isUp(state) {
+    return state === "up" || state === "up_reachability";
+  }
+
   function applyState(d) {
     const el = tiles.get(d.target);
     if (!el) return false;
 
+    const wasUp = isUp(el.dataset.state);
     el.dataset.state = d.state;
     el.className = "tile " + d.class;
+
+    // A tile that stops being up must never stay hidden inside a collapsed
+    // group or up collection: open every enclosing details element.
+    if (wasUp && !isUp(d.state)) {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.tagName === "DETAILS") p.open = true;
+      }
+    }
 
     const glyph = el.querySelector(".glyph");
     if (glyph) glyph.textContent = d.glyph;

@@ -320,6 +320,43 @@
     <section class="atlas-section" data-testid="atlas-world" aria-labelledby="atlas-world-title">
       <h2 id="atlas-world-title">Countries <span class="muted small">— <a href="#atlas-world">countries</a></span></h2>
       {{if .World.Countries}}
+      {{if .World.CollapseUpCountries}}
+      <div class="world-grid" data-testid="atlas-country-grid">
+        {{range .World.AttentionCountries}}
+        <a class="tile country {{.WorstCls}}" href="{{.Href}}"
+           data-testid="atlas-country" data-country="{{.Code}}" data-state="{{.WorstCls}}"
+           aria-label="{{.Code}}: {{.Count}} target(s), worst {{.Worst}}">
+          {{if .Flag}}<span class="flag" aria-hidden="true">{{.Flag}}</span>{{end}}
+          <span class="country-code">{{.Code}}</span>
+          <span class="country-count">{{.Count}} target(s)</span>
+          <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Worst}}</span>
+          {{if .FeedLevel}}<span class="feed" title="Relative level from {{.FeedLevelSrc}}, raw score {{.FeedLevelRaw}}">{{.FeedLevelSrc}} level {{.FeedLevel}} ({{.FeedLevelRaw}})</span>{{end}}
+          {{if .Feed}}<span class="feed">{{.Feed}} {{.FeedSeverity}}</span>{{end}}
+        </a>
+        {{end}}
+      </div>
+      <details class="up-collapse" data-testid="up-collapse-countries">
+        <summary class="up-collapse-title">
+          <span class="glyph" aria-hidden="true">✓</span>
+          <span class="up-collapse-text">{{len .World.UpCountries}} countries up</span>
+          <span class="muted small">show or hide</span>
+        </summary>
+        <div class="world-grid" data-testid="atlas-country-grid-up">
+          {{range .World.UpCountries}}
+          <a class="tile country {{.WorstCls}}" href="{{.Href}}"
+             data-testid="atlas-country" data-country="{{.Code}}" data-state="{{.WorstCls}}"
+             aria-label="{{.Code}}: {{.Count}} target(s), worst {{.Worst}}">
+            {{if .Flag}}<span class="flag" aria-hidden="true">{{.Flag}}</span>{{end}}
+            <span class="country-code">{{.Code}}</span>
+            <span class="country-count">{{.Count}} target(s)</span>
+            <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Worst}}</span>
+            {{if .FeedLevel}}<span class="feed" title="Relative level from {{.FeedLevelSrc}}, raw score {{.FeedLevelRaw}}">{{.FeedLevelSrc}} level {{.FeedLevel}} ({{.FeedLevelRaw}})</span>{{end}}
+            {{if .Feed}}<span class="feed">{{.Feed}} {{.FeedSeverity}}</span>{{end}}
+          </a>
+          {{end}}
+        </div>
+      </details>
+      {{else}}
       <div class="world-grid" data-testid="atlas-country-grid">
         {{range .World.Countries}}
         <a class="tile country {{.WorstCls}}" href="{{.Href}}"
@@ -334,6 +371,7 @@
         </a>
         {{end}}
       </div>
+      {{end}}
       {{else}}
       <p class="muted" data-testid="atlas-empty-world">No country has a learned target yet.</p>
       {{end}}
