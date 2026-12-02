@@ -1109,6 +1109,17 @@ disclosure is plain `<details>/<summary>`, so it is keyboard and screen reader
 accessible without extra ARIA, and its state is not stored. `app.js` opens every
 enclosing `<details>` when a live update turns an up tile into a problem, and
 the Atlas filter opens the enclosing groups of a matching tile.
+**Tor exits footer.** Every board surface ends with a native `<details>`
+disclosure, "Tor exits". It is read only and built from facts the monitor already
+stores: each Tor vantage registers as `tor-<cc>` after its exit country was
+verified through the proxy (section 5.7), so the country is the vantage id, the
+target count is the number of `target_state` rows for that vantage, and last seen
+is the newest `last_probe_at`. A vantage that has not probed yet is listed as
+"no probes yet" and never given a time. When no Tor vantage runs the panel says
+"Tor probing is not active." An unpinned single Tor vantage is labelled "Exit
+country not pinned" instead of guessing a country. Only vantages this process is
+configured to run are shown. The panel never reads, stores or renders an exit IP
+or relay fingerprint, and it makes no GeoIP or other external lookup.
 
 ### 10.5 Target drawer
 

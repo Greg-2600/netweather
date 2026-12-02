@@ -105,6 +105,10 @@ type Deps struct {
 	// is not configured; a configured budget is shown so a paused corroboration
 	// source is visible (DESIGN.md §5.7).
 	TorBudget BudgetState
+	// TorExits supplies the Tor vantages actually in use, by exit country, for
+	// the footer disclosure. Nil means Tor probing is not active in this
+	// process; the footer then says so rather than listing anything.
+	TorExits TorExitReader
 	// IncidentWatcher wakes the UI stream when an incident opens or closes.
 	IncidentWatcher board.Watcher
 	Coverage        Coverage
@@ -354,6 +358,13 @@ type BudgetState interface {
 // IncidentAnnotator records the operator's ground truth for an incident.
 type IncidentAnnotator interface {
 	AnnotateIncident(ctx context.Context, id, annotation string, at time.Time) error
+}
+
+// TorExitReader lists the Tor vantages with their exit country, how many targets
+// were probed through each, and the newest probe. It never carries an exit
+// address.
+type TorExitReader interface {
+	TorExits(ctx context.Context) ([]store.TorExit, error)
 }
 
 // Control reports the probe kill switch state, which the API owns. The browser
