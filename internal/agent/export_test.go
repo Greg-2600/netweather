@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -236,5 +237,102 @@ func TestNowFallsBackToTheRealClock(t *testing.T) {
 
 	if got := (&Agent{}).now(); got.IsZero() {
 		t.Fatal("now returned the zero time without an injected clock")
+	}
+}
+
+func TestDNSWithFallback(t *testing.T) {
+	t.Parallel()
+
+	ok := func() probe.DNSResult {
+		return probe.DNSResult{Authoritative: true}
+	}
+	timeout := func() probe.DNSResult {
+		return probe.DNSResult{ErrorClass: "dns_timeout", Err: errors.New("no answer")}
+	}
+
+	t.Run("primary success never touches a fallback", func(t *testing.T) {
+		t.Parallel()
+
+		var asked []string
+		query := func(_ context.Context, server string) probe.DNSResult {
+			asked = append(asked, server)
+			return ok()
+		}
+		r, server := dnsWithFallback(context.Background(), "ns1.nic.ad:53",
+			[]string{"ns2.nic.ad:53"}, query)
+		if r.Failed() || server != "ns1.nic.ad:53" {
+			t.Fatalf("result = %+v server = %q", r, server)
+		}
+		if !reflect.DeepEqual(asked, []string{"ns1.nic.ad:53"}) {
+			t.Fatalf("asked = %v", asked)
+		}
+	})
+
+	t.Run("transport failure falls through in order", func(t *testing.T) {
+		t.Parallel()
+
+		var asked []string
+		query := func(_ context.Context, server string) probe.DNSResult {
+			asked = append(asked, server)
+			if server == "ns2.nic.ad:53" {
+				return ok()
+			}
+			return timeout()
+		}
+		r, server := dnsWithFallback(context.Background(), "ns1.nic.ad:53",
+			[]string{"ns2.nic.ad:53", "ns3.nic.ad:53"}, query)
+		if r.Failed() || server != "ns2.nic.ad:53" {
+			t.Fatalf("result = %+v server = %q", r, server)
+		}
+		if !reflect.DeepEqual(asked, []string{"ns1.nic.ad:53", "ns2.nic.ad:53"}) {
+			t.Fatalf("asked = %v", asked)
+		}
+	})
+
+	t.Run("definitive answer is not retried", func(t *testing.T) {
+		t.Parallel()
+
+		var asked []string
+		query := func(_ context.Context, server string) probe.DNSResult {
+			asked = append(asked, server)
+			return probe.DNSResult{ErrorClass: "dns_nxdomain", Err: errors.New("nxdomain")}
+		}
+		r, server := dnsWithFallback(context.Background(), "ns1.nic.ad:53",
+			[]string{"ns2.nic.ad:53"}, query)
+		if !r.Failed() || server != "" {
+			t.Fatalf("result = %+v server = %q", r, server)
+		}
+		if !reflect.DeepEqual(asked, []string{"ns1.nic.ad:53"}) {
+			t.Fatalf("asked = %v", asked)
+		}
+	})
+
+	t.Run("all attempts fail", func(t *testing.T) {
+		t.Parallel()
+
+		var asked []string
+		query := func(_ context.Context, server string) probe.DNSResult {
+			asked = append(asked, server)
+			return timeout()
+		}
+		r, server := dnsWithFallback(context.Background(), "ns1.nic.ad:53",
+			[]string{"ns2.nic.ad:53", "ns3.nic.ad:53"}, query)
+		if !r.Failed() || server != "" {
+			t.Fatalf("result = %+v server = %q", r, server)
+		}
+		if len(asked) != 3 {
+			t.Fatalf("asked = %v, want the primary and both fallbacks", asked)
+		}
+	})
+}
+
+func TestProbeDetailNamesTheAnsweringServer(t *testing.T) {
+	t.Parallel()
+
+	a := &Agent{}
+	p := a.toProbe(Target{ID: "cctld-ad", Instrument: "dns", Host: "ns1.nic.ad"},
+		probe.Result{Server: "ns2.nic.ad:53"}, time.Now())
+	if !strings.Contains(p.Detail, "via ns2.nic.ad:53") {
+		t.Fatalf("detail = %q, want the answering nameserver", p.Detail)
 	}
 }

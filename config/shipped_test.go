@@ -1,6 +1,8 @@
 package shipped_test
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	shipped "github.com/Greg-2600/netweather/config"
@@ -22,6 +24,48 @@ func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 	for _, target := range f.Targets {
 		if target.ID == "" || target.Class == "" || target.Probe == "" {
 			t.Fatalf("incomplete shipped target: %+v", target)
+		}
+		if target.Class == "country" && target.Probe == "dns" {
+			if len(target.Nameservers) > 2 {
+				t.Fatalf("%s has %d fallback nameservers", target.ID, len(target.Nameservers))
+			}
+		}
+	}
+
+	raw, err := os.ReadFile("../internal/seed/testdata/idn_cctlds.txt")
+	if err != nil {
+		t.Fatalf("read IDN ccTLD fixture: %v", err)
+	}
+	idnCC := make(map[string]bool)
+	for _, line := range strings.Split(string(raw), "\n") {
+		if tld := strings.TrimSpace(line); tld != "" {
+			idnCC[tld] = true
+		}
+	}
+	for _, target := range f.Targets {
+		if target.Class != "country" || target.Probe != "dns" {
+			continue
+		}
+		if !strings.HasPrefix(target.QName, "xn--") {
+			if target.Country == "" || strings.EqualFold(target.Country, "XN") {
+				t.Fatalf("%s keeps the placeholder country %q", target.ID, target.Country)
+			}
+			continue
+		}
+		if idnCC[target.QName] {
+			if target.Country == "" || strings.EqualFold(target.Country, "XN") {
+				t.Fatalf("IDN ccTLD %s has country %q, want a real country", target.ID, target.Country)
+			}
+			if strings.Contains(target.Name, "generic TLD") {
+				t.Fatalf("IDN ccTLD %s is named %q", target.ID, target.Name)
+			}
+			continue
+		}
+		if !strings.EqualFold(target.Country, "XN") {
+			t.Fatalf("IDN generic TLD %s has country %q, want XN", target.ID, target.Country)
+		}
+		if strings.Contains(target.Name, "ccTLD") {
+			t.Fatalf("IDN generic TLD %s is named %q", target.ID, target.Name)
 		}
 	}
 }

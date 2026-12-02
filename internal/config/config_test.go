@@ -512,6 +512,79 @@ targets:
 	}
 }
 
+func TestLoadAcceptsDNSNameservers(t *testing.T) {
+	t.Parallel()
+
+	f, err := config.Load(write(t, `version: 1
+targets:
+  - name: Country anchor
+    host: NS1.NIC.AD.
+    port: 53
+    probe: dns
+    qname: ad
+    class: country
+    nameservers: ["NS2.NIC.AD.", "ns3.nic.ad"]
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got := f.Targets[0].Nameservers
+	if len(got) != 2 || got[0] != "ns2.nic.ad" || got[1] != "ns3.nic.ad" {
+		t.Fatalf("nameservers = %+v", got)
+	}
+}
+
+func TestNameserverValidation(t *testing.T) {
+	t.Parallel()
+
+	base := `version: 1
+targets:
+  - name: Country anchor
+    host: ns1.nic.ad
+    port: 53
+    probe: dns
+    qname: ad
+    class: country
+`
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"bad host", base + "    nameservers: [\"not a host\"]\n", "invalid host"},
+		{"host with a port", base + "    nameservers: [\"ns2.nic.ad:53\"]\n", "invalid host"},
+		{"primary duplicate", base + "    nameservers: [\"NS1.NIC.AD.\"]\n", "duplicates"},
+		{"list duplicate", base + "    nameservers: [\"ns2.nic.ad\", \"NS2.NIC.AD.\"]\n", "duplicates"},
+		{"too many", base + "    nameservers: [\"ns2.nic.ad\",\"ns3.nic.ad\",\"ns4.nic.ad\"]\n", "exceeds the limit"},
+		{
+			"non-dns probe",
+			`version: 1
+targets:
+  - name: Web
+    host: a.example
+    port: 443
+    probe: tls
+    class: service
+    nameservers: ["ns2.nic.ad"]
+`,
+			"only valid for dns",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := config.Load(write(t, tc.body))
+			if err == nil {
+				t.Fatalf("%s was accepted", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want it to mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestStatusURLAcceptedAndNormalised(t *testing.T) {
 	t.Parallel()
 

@@ -24,9 +24,10 @@ func loadAgentTargets(path string) ([]agent.Target, error) {
 	out := make([]agent.Target, 0, len(f.Targets))
 	for _, t := range f.Targets {
 		var (
-			url       string
-			address   string
-			resolvers []string
+			url         string
+			address     string
+			resolvers   []string
+			nameservers []string
 		)
 		switch t.Probe {
 		case "http":
@@ -47,6 +48,12 @@ func loadAgentTargets(path string) ([]agent.Target, error) {
 					resolvers = append(resolvers, extra)
 				}
 			}
+			for _, ns := range t.Nameservers {
+				fallback := net.JoinHostPort(ns, "53")
+				if fallback != address {
+					nameservers = append(nameservers, fallback)
+				}
+			}
 		}
 		expect, err := t.Expect.Classify()
 		if err != nil {
@@ -61,6 +68,7 @@ func loadAgentTargets(path string) ([]agent.Target, error) {
 			Address:      address,
 			Query:        t.QName,
 			Resolvers:    resolvers,
+			Nameservers:  nameservers,
 			Instrument:   t.Probe,
 			Vantage:      os.Getenv("NETWEATHER_VANTAGE"),
 			Tier:         schedule.Tier(t.Tier),

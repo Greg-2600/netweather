@@ -41,10 +41,15 @@ type Target struct {
 	// entry means "just Address"; two or more enable the divergence check
 	// (CLASSIFIER.md §3.2).
 	Resolvers []string
-	Vantage   string
-	Tier      schedule.Tier
-	Interval  time.Duration
-	Expect    classify.Expected
+	// Nameservers is the optional ordered fallback list for a dns target. It
+	// is host:port on 53. The agent asks them only after Address fails at the
+	// transport, so a delegation with one unreachable server still reports the
+	// answer its peers serve.
+	Nameservers []string
+	Vantage     string
+	Tier        schedule.Tier
+	Interval    time.Duration
+	Expect      classify.Expected
 	// MaxRedirects is this target's redirect budget; zero uses the
 	// instrument's default (CLASSIFIER.md §7).
 	MaxRedirects int
@@ -96,16 +101,17 @@ func (i Instruments) Run(ctx context.Context, t Target) probe.Result {
 		if i.DNS == nil {
 			return probe.Result{Err: fmt.Errorf("agent: dns instrument not configured")}
 		}
-		var r probe.DNSResult
-		if t.Family == 6 {
-			r = i.DNS.Do6(ctx, t.Address, t.Query)
-		} else {
-			r = i.DNS.Do(ctx, t.Address, t.Query)
+		query := func(ctx context.Context, server string) probe.DNSResult {
+			if t.Family == 6 {
+				return i.DNS.Do6(ctx, server, t.Query)
+			}
+			return i.DNS.Do(ctx, server, t.Query)
 		}
+		r, server := dnsWithFallback(ctx, t.Address, t.Nameservers, query)
 		return probe.Result{
 			Latency: r.Latency, ErrorClass: r.ErrorClass, Err: r.Err,
 			Addresses: r.Addresses, CNAMEs: r.CNAMEs,
-			Authoritative: r.Authoritative,
+			Authoritative: r.Authoritative, Server: server,
 		}
 	case "doh":
 		if i.DoH == nil {
@@ -167,6 +173,37 @@ func (i Instruments) Run(ctx context.Context, t Target) probe.Result {
 		// probes cannot observe each other's limit.
 		return i.HTTP.Do(probe.WithRedirectLimit(ctx, t.MaxRedirects), t.URL)
 	}
+}
+
+// dnsWithFallback asks the primary nameserver and, only when it fails at the
+// transport, asks the fallbacks in order. A definitive answer (NXDOMAIN,
+// NODATA, SERVFAIL, REFUSED) means the server was reachable, so it is not
+// retried against a peer. The returned server is the one that answered and is
+// empty when every attempt failed.
+func dnsWithFallback(ctx context.Context, primary string, fallbacks []string, query func(context.Context, string) probe.DNSResult) (probe.DNSResult, string) {
+	r := query(ctx, primary)
+	if !r.Failed() {
+		return r, primary
+	}
+	if !dnsTransportFailure(r) {
+		return r, ""
+	}
+	for _, server := range fallbacks {
+		if server == "" || server == primary {
+			continue
+		}
+		fr := query(ctx, server)
+		if !fr.Failed() {
+			return fr, server
+		}
+	}
+	return r, ""
+}
+
+// dnsTransportFailure reports whether a DNS failure came from the path rather
+// than from an answer the nameserver chose to give.
+func dnsTransportFailure(r probe.DNSResult) bool {
+	return r.ErrorClass == "dns_timeout" || r.ErrorClass == "dns_error"
 }
 
 // Sink persists a batch. store.Store satisfies it.
@@ -877,6 +914,13 @@ func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
 	detail := decision.Reason
 	if res.Err != nil {
 		detail = res.ErrorClass + ": " + res.Err.Error()
+	}
+	if res.Server != "" && res.Err == nil && res.Server != t.Address {
+		if detail == "" {
+			detail = "via " + res.Server
+		} else {
+			detail += " via " + res.Server
+		}
 	}
 
 	return store.Probe{

@@ -12,6 +12,7 @@ targets:
     class: country
     sector: country
     country: "AC"
+    nameservers: ["a2.nic.ac", "b0.nic.ac"]
     tier: 3
   - id: cctld-ad
     name: "Andorra ccTLD"
@@ -22,6 +23,7 @@ targets:
     class: country
     sector: country
     country: "AD"
+    nameservers: ["anycast23.irondns.net", "anycast9.irondns.net"]
     tier: 3
   - id: cctld-ae
     name: "United Arab Emirates ccTLD"
@@ -32,6 +34,7 @@ targets:
     class: country
     sector: country
     country: "AE"
+    nameservers: ["ns4.apnic.net", "ns2.aedns.ae"]
     tier: 3
   - id: cctld-af
     name: "Afghanistan ccTLD"
@@ -42,6 +45,7 @@ targets:
     class: country
     sector: country
     country: "AF"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-ag
     name: "Antigua & Barbuda ccTLD"
@@ -52,6 +56,7 @@ targets:
     class: country
     sector: country
     country: "AG"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-ai
     name: "Anguilla ccTLD"
@@ -62,6 +67,7 @@ targets:
     class: country
     sector: country
     country: "AI"
+    nameservers: ["v0n1.nic.ai", "v0n2.nic.ai"]
     tier: 3
   - id: cctld-al
     name: "Albania ccTLD"
@@ -72,6 +78,7 @@ targets:
     class: country
     sector: country
     country: "AL"
+    nameservers: ["ns1.nic.al", "ns2.nic.al"]
     tier: 3
   - id: cctld-am
     name: "Armenia ccTLD"
@@ -82,6 +89,7 @@ targets:
     class: country
     sector: country
     country: "AM"
+    nameservers: ["ns-cdn.amnic.net", "ns-pch.amnic.net"]
     tier: 3
   - id: cctld-ao
     name: "Angola ccTLD"
@@ -92,6 +100,7 @@ targets:
     class: country
     sector: country
     country: "AO"
+    nameservers: ["ao-e.ns.nic.cz", "ao02.dns.pt"]
     tier: 3
   - id: cctld-aq
     name: "Antarctica ccTLD"
@@ -102,6 +111,7 @@ targets:
     class: country
     sector: country
     country: "AQ"
+    nameservers: ["ns1.anycast.dns.aq", "ns99.dns.net.nz"]
     tier: 3
   - id: cctld-ar
     name: "Argentina ccTLD"
@@ -112,6 +122,7 @@ targets:
     class: country
     sector: country
     country: "AR"
+    nameservers: ["c.dns.ar", "d.dns.ar"]
     tier: 3
   - id: cctld-as
     name: "American Samoa ccTLD"
@@ -122,6 +133,7 @@ targets:
     class: country
     sector: country
     country: "AS"
+    nameservers: ["ns2.asnic.info", "ns3.asnic.org"]
     tier: 3
   - id: cctld-at
     name: "Austria ccTLD"
@@ -132,6 +144,7 @@ targets:
     class: country
     sector: country
     country: "AT"
+    nameservers: ["ns1.univie.ac.at", "ns2.univie.ac.at"]
     tier: 3
   - id: cctld-au
     name: "Australia ccTLD"
@@ -142,6 +155,7 @@ targets:
     class: country
     sector: country
     country: "AU"
+    nameservers: ["q.au", "r.au"]
     tier: 3
   - id: cctld-aw
     name: "Aruba ccTLD"
@@ -152,6 +166,7 @@ targets:
     class: country
     sector: country
     country: "AW"
+    nameservers: ["ns1.dns.aw", "ns3.dns.aw"]
     tier: 3
   - id: cctld-ax
     name: "Åland Islands ccTLD"
@@ -162,6 +177,7 @@ targets:
     class: country
     sector: country
     country: "AX"
+    nameservers: ["ns3.alcom.fi", "ns4.alcom.fi"]
     tier: 3
   - id: cctld-az
     name: "Azerbaijan ccTLD"
@@ -172,6 +188,7 @@ targets:
     class: country
     sector: country
     country: "AZ"
+    nameservers: ["ns13.intrans.az", "ns3.intrans.az"]
     tier: 3
   - id: cctld-ba
     name: "Bosnia & Herzegovina ccTLD"
@@ -182,6 +199,7 @@ targets:
     class: country
     sector: country
     country: "BA"
+    nameservers: ["lim.utic.net.ba", "sava.utic.net.ba"]
     tier: 3
   - id: cctld-bb
     name: "Barbados ccTLD"
@@ -192,6 +210,7 @@ targets:
     class: country
     sector: country
     country: "BB"
+    nameservers: ["ns2.nic.bb", "ns3.nic.bb"]
     tier: 3
   - id: cctld-bd
     name: "Bangladesh ccTLD"
@@ -202,6 +221,7 @@ targets:
     class: country
     sector: country
     country: "BD"
+    nameservers: ["dns.bd", "jamuna.btcl.net.bd"]
     tier: 3
   - id: cctld-be
     name: "Belgium ccTLD"
@@ -212,6 +232,7 @@ targets:
     class: country
     sector: country
     country: "BE"
+    nameservers: ["b.nsset.be", "c.nsset.be"]
     tier: 3
   - id: cctld-bf
     name: "Burkina Faso ccTLD"
@@ -222,6 +243,7 @@ targets:
     class: country
     sector: country
     country: "BF"
+    nameservers: ["dns-tld.ird.fr", "ns-bf.nic.fr"]
     tier: 3
   - id: cctld-bg
     name: "Bulgaria ccTLD"
@@ -232,6 +254,7 @@ targets:
     class: country
     sector: country
     country: "BG"
+    nameservers: ["b.nic.bg", "c.nic.bg"]
     tier: 3
   - id: cctld-bh
     name: "Bahrain ccTLD"
@@ -242,6 +265,7 @@ targets:
     class: country
     sector: country
     country: "BH"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-bi
     name: "Burundi ccTLD"
@@ -252,6 +276,7 @@ targets:
     class: country
     sector: country
     country: "BI"
+    nameservers: ["bi.cctld.authdns.ripe.net", "ns-bi.afrinic.net"]
     tier: 3
   - id: cctld-bj
     name: "Benin ccTLD"
@@ -262,6 +287,7 @@ targets:
     class: country
     sector: country
     country: "BJ"
+    nameservers: ["ns-bj.nic.fr", "ns1.nic.bj"]
     tier: 3
   - id: cctld-bm
     name: "Bermuda ccTLD"
@@ -272,6 +298,7 @@ targets:
     class: country
     sector: country
     country: "BM"
+    nameservers: ["a2.bm.afilias-nst.info", "b0.bm.afilias-nst.org"]
     tier: 3
   - id: cctld-bn
     name: "Brunei ccTLD"
@@ -282,6 +309,7 @@ targets:
     class: country
     sector: country
     country: "BN"
+    nameservers: ["ns1.bnnic.bn", "ns2.bnnic.bn"]
     tier: 3
   - id: cctld-bo
     name: "Bolivia ccTLD"
@@ -292,6 +320,7 @@ targets:
     class: country
     sector: country
     country: "BO"
+    nameservers: ["ns.dns.br", "ns.nic.bo"]
     tier: 3
   - id: cctld-br
     name: "Brazil ccTLD"
@@ -302,6 +331,7 @@ targets:
     class: country
     sector: country
     country: "BR"
+    nameservers: ["b.dns.br", "c.dns.br"]
     tier: 3
   - id: cctld-bs
     name: "Bahamas ccTLD"
@@ -312,6 +342,7 @@ targets:
     class: country
     sector: country
     country: "BS"
+    nameservers: ["anyns.pch.net", "ns36.cdns.net"]
     tier: 3
   - id: cctld-bt
     name: "Bhutan ccTLD"
@@ -322,6 +353,7 @@ targets:
     class: country
     sector: country
     country: "BT"
+    nameservers: ["ns.itu.ch", "ns1.druknet.bt"]
     tier: 3
   - id: cctld-bv
     name: "Bouvet Island ccTLD"
@@ -332,6 +364,7 @@ targets:
     class: country
     sector: country
     country: "BV"
+    nameservers: ["nac.no", "nn.uninett.no"]
     tier: 3
   - id: cctld-bw
     name: "Botswana ccTLD"
@@ -342,6 +375,7 @@ targets:
     class: country
     sector: country
     country: "BW"
+    nameservers: ["ns-bw.afrinic.net", "master.btc.net.bw"]
     tier: 3
   - id: cctld-by
     name: "Belarus ccTLD"
@@ -352,6 +386,7 @@ targets:
     class: country
     sector: country
     country: "BY"
+    nameservers: ["dns2.tld.becloudby.tech", "dns3.tld.becloudby.tech"]
     tier: 3
   - id: cctld-bz
     name: "Belize ccTLD"
@@ -362,6 +397,7 @@ targets:
     class: country
     sector: country
     country: "BZ"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-ca
     name: "Canada ccTLD"
@@ -372,6 +408,7 @@ targets:
     class: country
     sector: country
     country: "CA"
+    nameservers: ["c.ca-servers.ca", "d.ca-servers.ca"]
     tier: 3
   - id: cctld-cc
     name: "Cocos (Keeling) Islands ccTLD"
@@ -382,6 +419,7 @@ targets:
     class: country
     sector: country
     country: "CC"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-cd
     name: "Congo - Kinshasa ccTLD"
@@ -392,6 +430,7 @@ targets:
     class: country
     sector: country
     country: "CD"
+    nameservers: ["gransy-anycast2.nic.cd", "pch.nic.cd"]
     tier: 3
   - id: cctld-cf
     name: "Central African Republic ccTLD"
@@ -402,6 +441,7 @@ targets:
     class: country
     sector: country
     country: "CF"
+    nameservers: ["b.ns.cf", "c.ns.cf"]
     tier: 3
   - id: cctld-cg
     name: "Congo - Brazzaville ccTLD"
@@ -412,6 +452,7 @@ targets:
     class: country
     sector: country
     country: "CG"
+    nameservers: ["sunic.sunet.se", "f.nic.cg"]
     tier: 3
   - id: cctld-ch
     name: "Switzerland ccTLD"
@@ -422,6 +463,7 @@ targets:
     class: country
     sector: country
     country: "CH"
+    nameservers: ["b.nic.ch", "d.nic.ch"]
     tier: 3
   - id: cctld-ci
     name: "Côte d’Ivoire ccTLD"
@@ -432,6 +474,7 @@ targets:
     class: country
     sector: country
     country: "CI"
+    nameservers: ["ns-ci.afrinic.net", "phloem.uoregon.edu"]
     tier: 3
   - id: cctld-ck
     name: "Cook Islands ccTLD"
@@ -442,6 +485,7 @@ targets:
     class: country
     sector: country
     country: "CK"
+    nameservers: ["parau.oyster.net.ck", "poiparau.oyster.net.ck"]
     tier: 3
   - id: cctld-cl
     name: "Chile ccTLD"
@@ -452,6 +496,7 @@ targets:
     class: country
     sector: country
     country: "CL"
+    nameservers: ["cl-ns.anycast.pch.net", "cl1-tld.d-zone.ca"]
     tier: 3
   - id: cctld-cm
     name: "Cameroon ccTLD"
@@ -462,6 +507,7 @@ targets:
     class: country
     sector: country
     country: "CM"
+    nameservers: ["ns-cm.afrinic.net", "ns-cm.nic.fr"]
     tier: 3
   - id: cctld-cn
     name: "China ccTLD"
@@ -472,6 +518,7 @@ targets:
     class: country
     sector: country
     country: "CN"
+    nameservers: ["ns.cernet.net", "b.dns.cn"]
     tier: 3
   - id: cctld-co
     name: "Colombia ccTLD"
@@ -482,6 +529,7 @@ targets:
     class: country
     sector: country
     country: "CO"
+    nameservers: ["b.registrydns.co", "c.registrydns.co"]
     tier: 3
   - id: cctld-cr
     name: "Costa Rica ccTLD"
@@ -492,6 +540,7 @@ targets:
     class: country
     sector: country
     country: "CR"
+    nameservers: ["ca1.nic.cr", "ca2.nic.cr"]
     tier: 3
   - id: cctld-cu
     name: "Cuba ccTLD"
@@ -502,6 +551,7 @@ targets:
     class: country
     sector: country
     country: "CU"
+    nameservers: ["ns.ceniai.net.cu", "ns.dns.br"]
     tier: 3
   - id: cctld-cv
     name: "Cape Verde ccTLD"
@@ -512,6 +562,7 @@ targets:
     class: country
     sector: country
     country: "CV"
+    nameservers: ["c.dns.pt", "cv01.dns.pt"]
     tier: 3
   - id: cctld-cw
     name: "Curaçao ccTLD"
@@ -522,6 +573,7 @@ targets:
     class: country
     sector: country
     country: "CW"
+    nameservers: ["ns0.ja.net", "ns1.bna.cw"]
     tier: 3
   - id: cctld-cx
     name: "Christmas Island ccTLD"
@@ -532,6 +584,7 @@ targets:
     class: country
     sector: country
     country: "CX"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-cy
     name: "Cyprus ccTLD"
@@ -542,6 +595,7 @@ targets:
     class: country
     sector: country
     country: "CY"
+    nameservers: ["cynic4.dns.cy", "cynic6.dns.cy"]
     tier: 3
   - id: cctld-cz
     name: "Czechia ccTLD"
@@ -552,6 +606,7 @@ targets:
     class: country
     sector: country
     country: "CZ"
+    nameservers: ["b.ns.nic.cz", "c.ns.nic.cz"]
     tier: 3
   - id: cctld-de
     name: "Germany ccTLD"
@@ -562,6 +617,7 @@ targets:
     class: country
     sector: country
     country: "DE"
+    nameservers: ["l.de.net", "n.de.net"]
     tier: 3
   - id: cctld-dj
     name: "Djibouti ccTLD"
@@ -572,6 +628,7 @@ targets:
     class: country
     sector: country
     country: "DJ"
+    nameservers: ["ns2.djibtelecom.dj", "ns3.djibtelecom.dj"]
     tier: 3
   - id: cctld-dk
     name: "Denmark ccTLD"
@@ -582,6 +639,7 @@ targets:
     class: country
     sector: country
     country: "DK"
+    nameservers: ["c.nic.dk", "h.nic.dk"]
     tier: 3
   - id: cctld-dm
     name: "Dominica ccTLD"
@@ -592,6 +650,7 @@ targets:
     class: country
     sector: country
     country: "DM"
+    nameservers: ["ns01.trs-dns.com", "ns01.trs-dns.net"]
     tier: 3
   - id: cctld-do
     name: "Dominican Republic ccTLD"
@@ -602,6 +661,7 @@ targets:
     class: country
     sector: country
     country: "DO"
+    nameservers: ["ns.nic.do", "ns1.nic.do"]
     tier: 3
   - id: cctld-dz
     name: "Algeria ccTLD"
@@ -612,6 +672,7 @@ targets:
     class: country
     sector: country
     country: "DZ"
+    nameservers: ["ns1.nic.dz", "ns2.nic.dz"]
     tier: 3
   - id: cctld-ec
     name: "Ecuador ccTLD"
@@ -622,6 +683,7 @@ targets:
     class: country
     sector: country
     country: "EC"
+    nameservers: ["n2.nic.ec", "n3.dns.ec"]
     tier: 3
   - id: cctld-ee
     name: "Estonia ccTLD"
@@ -632,6 +694,7 @@ targets:
     class: country
     sector: country
     country: "EE"
+    nameservers: ["ee.cert.ee", "ee.eenet.ee"]
     tier: 3
   - id: cctld-eg
     name: "Egypt ccTLD"
@@ -642,6 +705,7 @@ targets:
     class: country
     sector: country
     country: "EG"
+    nameservers: ["frcu.eun.eg", "rip.psg.com"]
     tier: 3
   - id: cctld-er
     name: "Eritrea ccTLD"
@@ -652,6 +716,7 @@ targets:
     class: country
     sector: country
     country: "ER"
+    nameservers: ["sawanew.noc.net.er", "zaranew.noc.net.er"]
     tier: 3
   - id: cctld-es
     name: "Spain ccTLD"
@@ -662,6 +727,7 @@ targets:
     class: country
     sector: country
     country: "ES"
+    nameservers: ["c.nic.es", "g.nic.es"]
     tier: 3
   - id: cctld-et
     name: "Ethiopia ccTLD"
@@ -672,6 +738,7 @@ targets:
     class: country
     sector: country
     country: "ET"
+    nameservers: ["a.nic.et", "b.nic.et"]
     tier: 3
   - id: cctld-eu
     name: "European Union ccTLD"
@@ -682,6 +749,7 @@ targets:
     class: country
     sector: country
     country: "EU"
+    nameservers: ["si.dns.eu", "w.dns.eu"]
     tier: 3
   - id: cctld-fi
     name: "Finland ccTLD"
@@ -692,6 +760,7 @@ targets:
     class: country
     sector: country
     country: "FI"
+    nameservers: ["b.fi", "c.fi"]
     tier: 3
   - id: cctld-fj
     name: "Fiji ccTLD"
@@ -702,6 +771,7 @@ targets:
     class: country
     sector: country
     country: "FJ"
+    nameservers: ["ns2.fj", "ns3.fj"]
     tier: 3
   - id: cctld-fk
     name: "Falkland Islands ccTLD"
@@ -712,6 +782,7 @@ targets:
     class: country
     sector: country
     country: "FK"
+    nameservers: ["ns2.horizon.net.fk", "ns3.horizon.net.fk"]
     tier: 3
   - id: cctld-fm
     name: "Micronesia ccTLD"
@@ -722,6 +793,7 @@ targets:
     class: country
     sector: country
     country: "FM"
+    nameservers: ["b.nic.fm", "c.nic.fm"]
     tier: 3
   - id: cctld-fo
     name: "Faroe Islands ccTLD"
@@ -732,6 +804,7 @@ targets:
     class: country
     sector: country
     country: "FO"
+    nameservers: ["b.nic.fo", "c.nic.fo"]
     tier: 3
   - id: cctld-fr
     name: "France ccTLD"
@@ -742,6 +815,7 @@ targets:
     class: country
     sector: country
     country: "FR"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-ga
     name: "Gabon ccTLD"
@@ -752,6 +826,7 @@ targets:
     class: country
     sector: country
     country: "GA"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-gb
     name: "United Kingdom ccTLD"
@@ -762,6 +837,7 @@ targets:
     class: country
     sector: country
     country: "GB"
+    nameservers: ["ns0.ja.net", "ns4.ja.net"]
     tier: 3
   - id: cctld-gd
     name: "Grenada ccTLD"
@@ -772,6 +848,7 @@ targets:
     class: country
     sector: country
     country: "GD"
+    nameservers: ["b.nic.gd", "c.nic.gd"]
     tier: 3
   - id: cctld-ge
     name: "Georgia ccTLD"
@@ -782,16 +859,18 @@ targets:
     class: country
     sector: country
     country: "GE"
+    nameservers: ["ns2.nic.ge", "ns3.nic.ge"]
     tier: 3
   - id: cctld-gf
     name: "French Guiana ccTLD"
-    host: "ns1-fr.mediaserv.net"
+    host: "d.nic.fr"
     port: 53
     probe: dns
     qname: "gf"
     class: country
     sector: country
     country: "GF"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-gg
     name: "Guernsey ccTLD"
@@ -802,6 +881,7 @@ targets:
     class: country
     sector: country
     country: "GG"
+    nameservers: ["dns1.nominetdns.uk", "dns2.nominetdns.uk"]
     tier: 3
   - id: cctld-gh
     name: "Ghana ccTLD"
@@ -812,6 +892,7 @@ targets:
     class: country
     sector: country
     country: "GH"
+    nameservers: ["ns1.nic.gh", "ns2.nic.gh"]
     tier: 3
   - id: cctld-gi
     name: "Gibraltar ccTLD"
@@ -822,6 +903,7 @@ targets:
     class: country
     sector: country
     country: "GI"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-gl
     name: "Greenland ccTLD"
@@ -832,6 +914,7 @@ targets:
     class: country
     sector: country
     country: "GL"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-gm
     name: "Gambia ccTLD"
@@ -842,6 +925,7 @@ targets:
     class: country
     sector: country
     country: "GM"
+    nameservers: ["ns1.nic.gm", "ns2.nic.gm"]
     tier: 3
   - id: cctld-gn
     name: "Guinea ccTLD"
@@ -852,6 +936,7 @@ targets:
     class: country
     sector: country
     country: "GN"
+    nameservers: ["ns-gn.afrinic.net", "ns-pch.gn"]
     tier: 3
   - id: cctld-gp
     name: "Guadeloupe ccTLD"
@@ -862,6 +947,7 @@ targets:
     class: country
     sector: country
     country: "GP"
+    nameservers: ["gp.cctld.authdns.ripe.net", "ns-gp.nic.fr"]
     tier: 3
   - id: cctld-gq
     name: "Equatorial Guinea ccTLD"
@@ -872,6 +958,7 @@ targets:
     class: country
     sector: country
     country: "GQ"
+    nameservers: ["b.ns.gq", "c.ns.gq"]
     tier: 3
   - id: cctld-gr
     name: "Greece ccTLD"
@@ -882,6 +969,7 @@ targets:
     class: country
     sector: country
     country: "GR"
+    nameservers: ["gr-a.ics.forth.gr", "gr-at.ics.forth.gr"]
     tier: 3
   - id: cctld-gs
     name: "South Georgia & South Sandwich Islands ccTLD"
@@ -892,6 +980,7 @@ targets:
     class: country
     sector: country
     country: "GS"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-gt
     name: "Guatemala ccTLD"
@@ -902,6 +991,7 @@ targets:
     class: country
     sector: country
     country: "GT"
+    nameservers: ["gt-e.ns.nic.cz", "gt.anycastdns.cz"]
     tier: 3
   - id: cctld-gu
     name: "Guam ccTLD"
@@ -912,6 +1002,7 @@ targets:
     class: country
     sector: country
     country: "GU"
+    nameservers: ["gold.uog.edu", "green.uog.edu"]
     tier: 3
   - id: cctld-gw
     name: "Guinea-Bissau ccTLD"
@@ -922,6 +1013,7 @@ targets:
     class: country
     sector: country
     country: "GW"
+    nameservers: ["gw03.dns.pt", "h.dns.pt"]
     tier: 3
   - id: cctld-gy
     name: "Guyana ccTLD"
@@ -932,6 +1024,7 @@ targets:
     class: country
     sector: country
     country: "GY"
+    nameservers: ["gy-ns.anycast.pch.net"]
     tier: 3
   - id: cctld-hk
     name: "Hong Kong SAR China ccTLD"
@@ -942,6 +1035,7 @@ targets:
     class: country
     sector: country
     country: "HK"
+    nameservers: ["d.hkirc.net.hk", "m.hkirc.net.hk"]
     tier: 3
   - id: cctld-hm
     name: "Heard & McDonald Islands ccTLD"
@@ -952,6 +1046,7 @@ targets:
     class: country
     sector: country
     country: "HM"
+    nameservers: ["ns2.registry.hm", "ns3.registry.hm"]
     tier: 3
   - id: cctld-hn
     name: "Honduras ccTLD"
@@ -962,6 +1057,7 @@ targets:
     class: country
     sector: country
     country: "HN"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-hr
     name: "Croatia ccTLD"
@@ -972,6 +1068,7 @@ targets:
     class: country
     sector: country
     country: "HR"
+    nameservers: ["n.dns.hr", "pch.carnet.hr"]
     tier: 3
   - id: cctld-ht
     name: "Haiti ccTLD"
@@ -982,6 +1079,7 @@ targets:
     class: country
     sector: country
     country: "HT"
+    nameservers: ["ns-ht.nic.fr", "pch.nic.ht"]
     tier: 3
   - id: cctld-hu
     name: "Hungary ccTLD"
@@ -992,6 +1090,7 @@ targets:
     class: country
     sector: country
     country: "HU"
+    nameservers: ["b.hu", "c.hu"]
     tier: 3
   - id: cctld-id
     name: "Indonesia ccTLD"
@@ -1002,6 +1101,7 @@ targets:
     class: country
     sector: country
     country: "ID"
+    nameservers: ["ns4.apnic.net", "c.dns.id"]
     tier: 3
   - id: cctld-ie
     name: "Ireland ccTLD"
@@ -1012,6 +1112,7 @@ targets:
     class: country
     sector: country
     country: "IE"
+    nameservers: ["c.ns.ie", "d.ns.ie"]
     tier: 3
   - id: cctld-il
     name: "Israel ccTLD"
@@ -1022,6 +1123,7 @@ targets:
     class: country
     sector: country
     country: "IL"
+    nameservers: ["lookup.iucc.ac.il", "ns1.ns.il"]
     tier: 3
   - id: cctld-im
     name: "Isle of Man ccTLD"
@@ -1032,6 +1134,7 @@ targets:
     class: country
     sector: country
     country: "IM"
+    nameservers: ["hoppy.iom.com", "ns4.ja.net"]
     tier: 3
   - id: cctld-in
     name: "India ccTLD"
@@ -1042,6 +1145,7 @@ targets:
     class: country
     sector: country
     country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-io
     name: "British Indian Ocean Territory ccTLD"
@@ -1052,6 +1156,7 @@ targets:
     class: country
     sector: country
     country: "IO"
+    nameservers: ["a2.nic.io", "b0.nic.io"]
     tier: 3
   - id: cctld-iq
     name: "Iraq ccTLD"
@@ -1062,6 +1167,7 @@ targets:
     class: country
     sector: country
     country: "IQ"
+    nameservers: ["ns.cmc.iq", "nsp-anycast.cmc.iq"]
     tier: 3
   - id: cctld-ir
     name: "Iran ccTLD"
@@ -1072,6 +1178,7 @@ targets:
     class: country
     sector: country
     country: "IR"
+    nameservers: ["b.nic.ir", "c.nic.ir"]
     tier: 3
   - id: cctld-is
     name: "Iceland ccTLD"
@@ -1082,6 +1189,7 @@ targets:
     class: country
     sector: country
     country: "IS"
+    nameservers: ["c.nic.is", "d.nic.is"]
     tier: 3
   - id: cctld-it
     name: "Italy ccTLD"
@@ -1092,6 +1200,7 @@ targets:
     class: country
     sector: country
     country: "IT"
+    nameservers: ["dns.nic.it", "nameserver.cnr.it"]
     tier: 3
   - id: cctld-je
     name: "Jersey ccTLD"
@@ -1102,6 +1211,7 @@ targets:
     class: country
     sector: country
     country: "JE"
+    nameservers: ["dns1.nominetdns.uk", "dns2.nominetdns.uk"]
     tier: 3
   - id: cctld-jm
     name: "Jamaica ccTLD"
@@ -1112,6 +1222,7 @@ targets:
     class: country
     sector: country
     country: "JM"
+    nameservers: ["ns.jm", "ns3-jm.fsl.org.jm"]
     tier: 3
   - id: cctld-jo
     name: "Jordan ccTLD"
@@ -1122,6 +1233,7 @@ targets:
     class: country
     sector: country
     country: "JO"
+    nameservers: ["a.cctld-servers.net.jo", "b.cctld-servers.net.jo"]
     tier: 3
   - id: cctld-jp
     name: "Japan ccTLD"
@@ -1132,6 +1244,7 @@ targets:
     class: country
     sector: country
     country: "JP"
+    nameservers: ["b.dns.jp", "c.dns.jp"]
     tier: 3
   - id: cctld-ke
     name: "Kenya ccTLD"
@@ -1142,6 +1255,7 @@ targets:
     class: country
     sector: country
     country: "KE"
+    nameservers: ["mzizi.kenic.or.ke", "ns-ke.afrinic.net"]
     tier: 3
   - id: cctld-kg
     name: "Kyrgyzstan ccTLD"
@@ -1152,6 +1266,7 @@ targets:
     class: country
     sector: country
     country: "KG"
+    nameservers: ["ns.kg", "ns2.kg"]
     tier: 3
   - id: cctld-kh
     name: "Cambodia ccTLD"
@@ -1162,6 +1277,7 @@ targets:
     class: country
     sector: country
     country: "KH"
+    nameservers: ["ns1.dns.net.kh", "ns4.apnic.net"]
     tier: 3
   - id: cctld-ki
     name: "Kiribati ccTLD"
@@ -1172,6 +1288,7 @@ targets:
     class: country
     sector: country
     country: "KI"
+    nameservers: ["anycastdns2.nic.ki", "pch.nic.ki"]
     tier: 3
   - id: cctld-km
     name: "Comoros ccTLD"
@@ -1182,6 +1299,7 @@ targets:
     class: country
     sector: country
     country: "KM"
+    nameservers: ["ns-km.afrinic.net", "dns2.nic.km"]
     tier: 3
   - id: cctld-kn
     name: "St. Kitts & Nevis ccTLD"
@@ -1192,6 +1310,7 @@ targets:
     class: country
     sector: country
     country: "KN"
+    nameservers: ["pch.nic.kn", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-kp
     name: "North Korea ccTLD"
@@ -1202,6 +1321,7 @@ targets:
     class: country
     sector: country
     country: "KP"
+    nameservers: ["ns1.kptc.kp"]
     tier: 3
   - id: cctld-kr
     name: "South Korea ccTLD"
@@ -1212,6 +1332,7 @@ targets:
     class: country
     sector: country
     country: "KR"
+    nameservers: ["c.dns.kr", "d.dns.kr"]
     tier: 3
   - id: cctld-kw
     name: "Kuwait ccTLD"
@@ -1222,6 +1343,7 @@ targets:
     class: country
     sector: country
     country: "KW"
+    nameservers: ["b.nic.kw", "c.nic.kw"]
     tier: 3
   - id: cctld-ky
     name: "Cayman Islands ccTLD"
@@ -1232,6 +1354,7 @@ targets:
     class: country
     sector: country
     country: "KY"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-kz
     name: "Kazakhstan ccTLD"
@@ -1242,6 +1365,7 @@ targets:
     class: country
     sector: country
     country: "KZ"
+    nameservers: ["ns1.nic.kz", "ns2.nic.kz"]
     tier: 3
   - id: cctld-la
     name: "Laos ccTLD"
@@ -1252,6 +1376,7 @@ targets:
     class: country
     sector: country
     country: "LA"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-lb
     name: "Lebanon ccTLD"
@@ -1262,6 +1387,7 @@ targets:
     class: country
     sector: country
     country: "LB"
+    nameservers: ["i.ns.lb", "m.ns.lb"]
     tier: 3
   - id: cctld-lc
     name: "St. Lucia ccTLD"
@@ -1272,6 +1398,7 @@ targets:
     class: country
     sector: country
     country: "LC"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-li
     name: "Liechtenstein ccTLD"
@@ -1282,6 +1409,7 @@ targets:
     class: country
     sector: country
     country: "LI"
+    nameservers: ["b.nic.li", "d.nic.li"]
     tier: 3
   - id: cctld-lk
     name: "Sri Lanka ccTLD"
@@ -1292,6 +1420,7 @@ targets:
     class: country
     sector: country
     country: "LK"
+    nameservers: ["ns1.ac.lk", "pendragon.cs.purdue.edu"]
     tier: 3
   - id: cctld-lr
     name: "Liberia ccTLD"
@@ -1302,6 +1431,7 @@ targets:
     class: country
     sector: country
     country: "LR"
+    nameservers: ["ns-lr.afrinic.net", "ns1.rg.net"]
     tier: 3
   - id: cctld-ls
     name: "Lesotho ccTLD"
@@ -1312,6 +1442,7 @@ targets:
     class: country
     sector: country
     country: "LS"
+    nameservers: ["ns-ls.afrinic.net", "ns1.nic.ls"]
     tier: 3
   - id: cctld-lt
     name: "Lithuania ccTLD"
@@ -1322,6 +1453,7 @@ targets:
     class: country
     sector: country
     country: "LT"
+    nameservers: ["b.tld.lt", "d.tld.lt"]
     tier: 3
   - id: cctld-lu
     name: "Luxembourg ccTLD"
@@ -1332,6 +1464,7 @@ targets:
     class: country
     sector: country
     country: "LU"
+    nameservers: ["g.dns.lu", "i.dns.lu"]
     tier: 3
   - id: cctld-lv
     name: "Latvia ccTLD"
@@ -1342,6 +1475,7 @@ targets:
     class: country
     sector: country
     country: "LV"
+    nameservers: ["sunic.sunet.se", "b.nic.lv"]
     tier: 3
   - id: cctld-ly
     name: "Libya ccTLD"
@@ -1352,6 +1486,7 @@ targets:
     class: country
     sector: country
     country: "LY"
+    nameservers: ["ns-ly.afrinic.net", "pch.ltt.ly"]
     tier: 3
   - id: cctld-ma
     name: "Morocco ccTLD"
@@ -1362,6 +1497,7 @@ targets:
     class: country
     sector: country
     country: "MA"
+    nameservers: ["dns.inria.fr", "ns-ma.nic.fr"]
     tier: 3
   - id: cctld-mc
     name: "Monaco ccTLD"
@@ -1372,6 +1508,7 @@ targets:
     class: country
     sector: country
     country: "MC"
+    nameservers: ["ns1.nic.mc", "ns2.nic.mc"]
     tier: 3
   - id: cctld-md
     name: "Moldova ccTLD"
@@ -1382,6 +1519,7 @@ targets:
     class: country
     sector: country
     country: "MD"
+    nameservers: ["nsc.dns.md", "nsf.dns.md"]
     tier: 3
   - id: cctld-me
     name: "Montenegro ccTLD"
@@ -1392,6 +1530,7 @@ targets:
     class: country
     sector: country
     country: "ME"
+    nameservers: ["a2.nic.me", "b0.nic.me"]
     tier: 3
   - id: cctld-mg
     name: "Madagascar ccTLD"
@@ -1402,6 +1541,7 @@ targets:
     class: country
     sector: country
     country: "MG"
+    nameservers: ["ns-mg.afrinic.net", "ns-mg.malagasy.com"]
     tier: 3
   - id: cctld-mh
     name: "Marshall Islands ccTLD"
@@ -1412,6 +1552,7 @@ targets:
     class: country
     sector: country
     country: "MH"
+    nameservers: ["ns.ntamar.net"]
     tier: 3
   - id: cctld-mk
     name: "Macedonia ccTLD"
@@ -1422,6 +1563,7 @@ targets:
     class: country
     sector: country
     country: "MK"
+    nameservers: ["dns-mk.univie.ac.at", "mk-e.ns.nic.cz"]
     tier: 3
   - id: cctld-ml
     name: "Mali ccTLD"
@@ -1432,6 +1574,7 @@ targets:
     class: country
     sector: country
     country: "ML"
+    nameservers: ["b.nic.ml", "c.nic.ml"]
     tier: 3
   - id: cctld-mm
     name: "Myanmar (Burma) ccTLD"
@@ -1442,6 +1585,7 @@ targets:
     class: country
     sector: country
     country: "MM"
+    nameservers: ["b.nic.net.mm", "c.nic.net.mm"]
     tier: 3
   - id: cctld-mn
     name: "Mongolia ccTLD"
@@ -1452,6 +1596,7 @@ targets:
     class: country
     sector: country
     country: "MN"
+    nameservers: ["ns1.magic.mn", "ns2.magic.mn"]
     tier: 3
   - id: cctld-mo
     name: "Macau SAR China ccTLD"
@@ -1462,6 +1607,7 @@ targets:
     class: country
     sector: country
     country: "MO"
+    nameservers: ["ns17.cdns.net", "ns2.cuhk.edu.hk"]
     tier: 3
   - id: cctld-mp
     name: "Northern Mariana Islands ccTLD"
@@ -1472,16 +1618,18 @@ targets:
     class: country
     sector: country
     country: "MP"
+    nameservers: ["ns2.nic.mp", "ns3.nic.mp"]
     tier: 3
   - id: cctld-mq
     name: "Martinique ccTLD"
-    host: "ns1-fr.mediaserv.net"
+    host: "d.nic.fr"
     port: 53
     probe: dns
     qname: "mq"
     class: country
     sector: country
     country: "MQ"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-mr
     name: "Mauritania ccTLD"
@@ -1492,6 +1640,7 @@ targets:
     class: country
     sector: country
     country: "MR"
+    nameservers: ["ns-mr.nic.fr", "ns1.nic.mr"]
     tier: 3
   - id: cctld-ms
     name: "Montserrat ccTLD"
@@ -1502,6 +1651,7 @@ targets:
     class: country
     sector: country
     country: "MS"
+    nameservers: ["ms-ns.anycast.pch.net", "ns1.anycastdns.cz"]
     tier: 3
   - id: cctld-mt
     name: "Malta ccTLD"
@@ -1512,6 +1662,7 @@ targets:
     class: country
     sector: country
     country: "MT"
+    nameservers: ["b.ns.mt", "f.ns.mt"]
     tier: 3
   - id: cctld-mu
     name: "Mauritius ccTLD"
@@ -1522,6 +1673,7 @@ targets:
     class: country
     sector: country
     country: "MU"
+    nameservers: ["v0n1.tld.mu", "v0n2.tld.mu"]
     tier: 3
   - id: cctld-mv
     name: "Maldives ccTLD"
@@ -1532,6 +1684,7 @@ targets:
     class: country
     sector: country
     country: "MV"
+    nameservers: ["mv-ns.anycast.pch.net", "boli.ns.mv"]
     tier: 3
   - id: cctld-mw
     name: "Malawi ccTLD"
@@ -1542,6 +1695,7 @@ targets:
     class: country
     sector: country
     country: "MW"
+    nameservers: ["chambo.sdnp.org.mw", "domwe.sdn.mw"]
     tier: 3
   - id: cctld-mx
     name: "Mexico ccTLD"
@@ -1552,6 +1706,7 @@ targets:
     class: country
     sector: country
     country: "MX"
+    nameservers: ["e.mx-ns.mx", "i.mx-ns.mx"]
     tier: 3
   - id: cctld-my
     name: "Malaysia ccTLD"
@@ -1562,6 +1717,7 @@ targets:
     class: country
     sector: country
     country: "MY"
+    nameservers: ["e.nic.my", "g.nic.my"]
     tier: 3
   - id: cctld-mz
     name: "Mozambique ccTLD"
@@ -1572,6 +1728,7 @@ targets:
     class: country
     sector: country
     country: "MZ"
+    nameservers: ["ns-mz.afrinic.net", "phloem.uoregon.edu"]
     tier: 3
   - id: cctld-na
     name: "Namibia ccTLD"
@@ -1582,6 +1739,7 @@ targets:
     class: country
     sector: country
     country: "NA"
+    nameservers: ["etld-1.anycast.net", "na-e.ns.nic.cz"]
     tier: 3
   - id: cctld-nc
     name: "New Caledonia ccTLD"
@@ -1592,6 +1750,7 @@ targets:
     class: country
     sector: country
     country: "NC"
+    nameservers: ["nc.cctld.authdns.ripe.net", "ns1.nc"]
     tier: 3
   - id: cctld-ne
     name: "Niger ccTLD"
@@ -1602,6 +1761,7 @@ targets:
     class: country
     sector: country
     country: "NE"
+    nameservers: ["bow.rain.fr", "ne.cctld.authdns.ripe.net"]
     tier: 3
   - id: cctld-nf
     name: "Norfolk Island ccTLD"
@@ -1612,6 +1772,7 @@ targets:
     class: country
     sector: country
     country: "NF"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-ng
     name: "Nigeria ccTLD"
@@ -1622,6 +1783,7 @@ targets:
     class: country
     sector: country
     country: "NG"
+    nameservers: ["ns3.nic.net.ng", "ns4.nic.net.ng"]
     tier: 3
   - id: cctld-ni
     name: "Nicaragua ccTLD"
@@ -1632,6 +1794,7 @@ targets:
     class: country
     sector: country
     country: "NI"
+    nameservers: ["ns.ni", "ns2.ni"]
     tier: 3
   - id: cctld-nl
     name: "Netherlands ccTLD"
@@ -1642,6 +1805,7 @@ targets:
     class: country
     sector: country
     country: "NL"
+    nameservers: ["ns3.dns.nl", "ns4.dns.nl"]
     tier: 3
   - id: cctld-no
     name: "Norway ccTLD"
@@ -1652,6 +1816,7 @@ targets:
     class: country
     sector: country
     country: "NO"
+    nameservers: ["njet.norid.no", "not.norid.no"]
     tier: 3
   - id: cctld-np
     name: "Nepal ccTLD"
@@ -1662,6 +1827,7 @@ targets:
     class: country
     sector: country
     country: "NP"
+    nameservers: ["np-ns.npix.net.np", "np.cctld.authdns.ripe.net"]
     tier: 3
   - id: cctld-nr
     name: "Nauru ccTLD"
@@ -1672,6 +1838,7 @@ targets:
     class: country
     sector: country
     country: "NR"
+    nameservers: ["phloem.uoregon.edu", "ns1.cenpac.net.nr"]
     tier: 3
   - id: cctld-nu
     name: "Niue ccTLD"
@@ -1682,6 +1849,7 @@ targets:
     class: country
     sector: country
     country: "NU"
+    nameservers: ["b.ns.nu", "c.ns.nu"]
     tier: 3
   - id: cctld-nz
     name: "New Zealand ccTLD"
@@ -1692,6 +1860,7 @@ targets:
     class: country
     sector: country
     country: "NZ"
+    nameservers: ["ns2.dns.net.nz", "ns3.dns.net.nz"]
     tier: 3
   - id: cctld-om
     name: "Oman ccTLD"
@@ -1702,6 +1871,7 @@ targets:
     class: country
     sector: country
     country: "OM"
+    nameservers: ["ns1.registry.om", "ns2.registry.om"]
     tier: 3
   - id: cctld-pa
     name: "Panama ccTLD"
@@ -1712,6 +1882,7 @@ targets:
     class: country
     sector: country
     country: "PA"
+    nameservers: ["ns.dns.br", "ns.nic.pa"]
     tier: 3
   - id: cctld-pe
     name: "Peru ccTLD"
@@ -1722,6 +1893,7 @@ targets:
     class: country
     sector: country
     country: "PE"
+    nameservers: ["pch.rcp.pe", "pe1.dnsnode.net"]
     tier: 3
   - id: cctld-pf
     name: "French Polynesia ccTLD"
@@ -1732,6 +1904,7 @@ targets:
     class: country
     sector: country
     country: "PF"
+    nameservers: ["ns1.mana.pf", "ns2.mana.pf"]
     tier: 3
   - id: cctld-pg
     name: "Papua New Guinea ccTLD"
@@ -1742,6 +1915,7 @@ targets:
     class: country
     sector: country
     country: "PG"
+    nameservers: ["gransy1.nic.pg", "gransy2.nic.pg"]
     tier: 3
   - id: cctld-ph
     name: "Philippines ccTLD"
@@ -1752,6 +1926,7 @@ targets:
     class: country
     sector: country
     country: "PH"
+    nameservers: ["ns2.cuhk.edu.hk", "ns4.apnic.net"]
     tier: 3
   - id: cctld-pk
     name: "Pakistan ccTLD"
@@ -1762,6 +1937,7 @@ targets:
     class: country
     sector: country
     country: "PK"
+    nameservers: ["root-c2.pknic.pk", "root-e.pknic.pk"]
     tier: 3
   - id: cctld-pl
     name: "Poland ccTLD"
@@ -1772,6 +1948,7 @@ targets:
     class: country
     sector: country
     country: "PL"
+    nameservers: ["b-dns.pl", "d-dns.pl"]
     tier: 3
   - id: cctld-pm
     name: "St. Pierre & Miquelon ccTLD"
@@ -1782,6 +1959,7 @@ targets:
     class: country
     sector: country
     country: "PM"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-pn
     name: "Pitcairn Islands ccTLD"
@@ -1792,6 +1970,7 @@ targets:
     class: country
     sector: country
     country: "PN"
+    nameservers: ["dns2.nic.pn", "dns3.nic.pn"]
     tier: 3
   - id: cctld-pr
     name: "Puerto Rico ccTLD"
@@ -1802,6 +1981,7 @@ targets:
     class: country
     sector: country
     country: "PR"
+    nameservers: ["a0.pr.afilias-nst.info", "a2.pr.afilias-nst.info"]
     tier: 3
   - id: cctld-ps
     name: "Palestinian Territories ccTLD"
@@ -1812,6 +1992,7 @@ targets:
     class: country
     sector: country
     country: "PS"
+    nameservers: ["fork.sth.dnsnode.net", "ps-ns.anycast.pch.net"]
     tier: 3
   - id: cctld-pt
     name: "Portugal ccTLD"
@@ -1822,6 +2003,7 @@ targets:
     class: country
     sector: country
     country: "PT"
+    nameservers: ["ns2.nic.fr", "b.dns.pt"]
     tier: 3
   - id: cctld-pw
     name: "Palau ccTLD"
@@ -1832,6 +2014,7 @@ targets:
     class: country
     sector: country
     country: "PW"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-py
     name: "Paraguay ccTLD"
@@ -1842,6 +2025,7 @@ targets:
     class: country
     sector: country
     country: "PY"
+    nameservers: ["c.dns.py", "l.dns.py"]
     tier: 3
   - id: cctld-qa
     name: "Qatar ccTLD"
@@ -1852,6 +2036,7 @@ targets:
     class: country
     sector: country
     country: "QA"
+    nameservers: ["b.registry.qa", "c.registry.qa"]
     tier: 3
   - id: cctld-re
     name: "Réunion ccTLD"
@@ -1862,6 +2047,7 @@ targets:
     class: country
     sector: country
     country: "RE"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-ro
     name: "Romania ccTLD"
@@ -1872,6 +2058,7 @@ targets:
     class: country
     sector: country
     country: "RO"
+    nameservers: ["dns-ro.denic.de", "dns-c.rotld.ro"]
     tier: 3
   - id: cctld-rs
     name: "Serbia ccTLD"
@@ -1882,6 +2069,7 @@ targets:
     class: country
     sector: country
     country: "RS"
+    nameservers: ["b.nic.rs", "c.nic.rs"]
     tier: 3
   - id: cctld-ru
     name: "Russia ccTLD"
@@ -1892,6 +2080,7 @@ targets:
     class: country
     sector: country
     country: "RU"
+    nameservers: ["c.tld-servers.ru", "b.dns.ripn.net"]
     tier: 3
   - id: cctld-rw
     name: "Rwanda ccTLD"
@@ -1902,6 +2091,7 @@ targets:
     class: country
     sector: country
     country: "RW"
+    nameservers: ["ns-afrinic.ricta.org.rw", "ns1.gransy.ricta.org.rw"]
     tier: 3
   - id: cctld-sa
     name: "Saudi Arabia ccTLD"
@@ -1912,6 +2102,7 @@ targets:
     class: country
     sector: country
     country: "SA"
+    nameservers: ["c2.dns.sa", "i1.dns.sa"]
     tier: 3
   - id: cctld-sb
     name: "Solomon Islands ccTLD"
@@ -1922,6 +2113,7 @@ targets:
     class: country
     sector: country
     country: "SB"
+    nameservers: ["pch.nic.sb", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-sc
     name: "Seychelles ccTLD"
@@ -1932,6 +2124,7 @@ targets:
     class: country
     sector: country
     country: "SC"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-sd
     name: "Sudan ccTLD"
@@ -1942,6 +2135,7 @@ targets:
     class: country
     sector: country
     country: "SD"
+    nameservers: ["ans1.canar.sd", "ans2.canar.sd"]
     tier: 3
   - id: cctld-se
     name: "Sweden ccTLD"
@@ -1952,6 +2146,7 @@ targets:
     class: country
     sector: country
     country: "SE"
+    nameservers: ["b.ns.se", "c.ns.se"]
     tier: 3
   - id: cctld-sg
     name: "Singapore ccTLD"
@@ -1962,6 +2157,7 @@ targets:
     class: country
     sector: country
     country: "SG"
+    nameservers: ["ns4.apnic.net", "pch.sgzones.sg"]
     tier: 3
   - id: cctld-sh
     name: "St. Helena ccTLD"
@@ -1972,6 +2168,7 @@ targets:
     class: country
     sector: country
     country: "SH"
+    nameservers: ["a2.nic.sh", "b0.nic.sh"]
     tier: 3
   - id: cctld-si
     name: "Slovenia ccTLD"
@@ -1982,6 +2179,7 @@ targets:
     class: country
     sector: country
     country: "SI"
+    nameservers: ["f.dns.si", "h.dns.si"]
     tier: 3
   - id: cctld-sj
     name: "Svalbard & Jan Mayen ccTLD"
@@ -1992,6 +2190,7 @@ targets:
     class: country
     sector: country
     country: "SJ"
+    nameservers: ["nn.uninett.no", "server.nordu.net"]
     tier: 3
   - id: cctld-sk
     name: "Slovakia ccTLD"
@@ -2002,6 +2201,7 @@ targets:
     class: country
     sector: country
     country: "SK"
+    nameservers: ["f.tld.sk", "g.tld.sk"]
     tier: 3
   - id: cctld-sl
     name: "Sierra Leone ccTLD"
@@ -2012,6 +2212,7 @@ targets:
     class: country
     sector: country
     country: "SL"
+    nameservers: ["ns2.neoip.com"]
     tier: 3
   - id: cctld-sm
     name: "San Marino ccTLD"
@@ -2022,6 +2223,7 @@ targets:
     class: country
     sector: country
     country: "SM"
+    nameservers: ["dns.omniway.sm", "ns3.telecomitalia.sm"]
     tier: 3
   - id: cctld-sn
     name: "Senegal ccTLD"
@@ -2032,6 +2234,7 @@ targets:
     class: country
     sector: country
     country: "SN"
+    nameservers: ["ns-pch.nic.sn", "ns-sn.nic.fr"]
     tier: 3
   - id: cctld-so
     name: "Somalia ccTLD"
@@ -2042,6 +2245,7 @@ targets:
     class: country
     sector: country
     country: "SO"
+    nameservers: ["e.nic.so"]
     tier: 3
   - id: cctld-sr
     name: "Suriname ccTLD"
@@ -2052,6 +2256,7 @@ targets:
     class: country
     sector: country
     country: "SR"
+    nameservers: ["ns2.nic.sr", "ns3.nic.sr"]
     tier: 3
   - id: cctld-ss
     name: "South Sudan ccTLD"
@@ -2062,6 +2267,7 @@ targets:
     class: country
     sector: country
     country: "SS"
+    nameservers: ["pch.nic.ss", "ssnic.anycastdns.cz"]
     tier: 3
   - id: cctld-st
     name: "São Tomé & Príncipe ccTLD"
@@ -2072,6 +2278,7 @@ targets:
     class: country
     sector: country
     country: "ST"
+    nameservers: ["southeast-2.dns-au.st", "west-2.dns-us.st"]
     tier: 3
   - id: cctld-su
     name: "Soviet Union ccTLD"
@@ -2082,6 +2289,7 @@ targets:
     class: country
     sector: country
     country: "SU"
+    nameservers: ["c.tld-servers.ru", "b.dns.ripn.net"]
     tier: 3
   - id: cctld-sv
     name: "El Salvador ccTLD"
@@ -2092,6 +2300,7 @@ targets:
     class: country
     sector: country
     country: "SV"
+    nameservers: ["ix.red.sv", "ns.dns.br"]
     tier: 3
   - id: cctld-sx
     name: "Sint Maarten ccTLD"
@@ -2102,6 +2311,7 @@ targets:
     class: country
     sector: country
     country: "SX"
+    nameservers: ["ns2.ns.sx", "ns3.ns.sx"]
     tier: 3
   - id: cctld-sy
     name: "Syria ccTLD"
@@ -2112,6 +2322,7 @@ targets:
     class: country
     sector: country
     country: "SY"
+    nameservers: ["pch.anycast.tld.sy"]
     tier: 3
   - id: cctld-sz
     name: "Swaziland ccTLD"
@@ -2122,6 +2333,7 @@ targets:
     class: country
     sector: country
     country: "SZ"
+    nameservers: ["rip.psg.com", "sz.cctld.authdns.ripe.net"]
     tier: 3
   - id: cctld-tc
     name: "Turks & Caicos Islands ccTLD"
@@ -2132,6 +2344,7 @@ targets:
     class: country
     sector: country
     country: "TC"
+    nameservers: ["root2.zone.tc", "root3.zone.tc"]
     tier: 3
   - id: cctld-td
     name: "Chad ccTLD"
@@ -2142,6 +2355,7 @@ targets:
     class: country
     sector: country
     country: "TD"
+    nameservers: ["ns-td.afrinic.net", "anycastdns2.nic.td"]
     tier: 3
   - id: cctld-tf
     name: "French Southern Territories ccTLD"
@@ -2152,6 +2366,7 @@ targets:
     class: country
     sector: country
     country: "TF"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-tg
     name: "Togo ccTLD"
@@ -2162,6 +2377,7 @@ targets:
     class: country
     sector: country
     country: "TG"
+    nameservers: ["ns1.nic.tg", "ns2.nic.tg"]
     tier: 3
   - id: cctld-th
     name: "Thailand ccTLD"
@@ -2172,6 +2388,7 @@ targets:
     class: country
     sector: country
     country: "TH"
+    nameservers: ["ns.thnic.net", "b.thains.co.th"]
     tier: 3
   - id: cctld-tj
     name: "Tajikistan ccTLD"
@@ -2182,6 +2399,7 @@ targets:
     class: country
     sector: country
     country: "TJ"
+    nameservers: ["phloem.uoregon.edu", "tj.cctld.authdns.ripe.net"]
     tier: 3
   - id: cctld-tk
     name: "Tokelau ccTLD"
@@ -2192,6 +2410,7 @@ targets:
     class: country
     sector: country
     country: "TK"
+    nameservers: ["b.ns.tk", "c.ns.tk"]
     tier: 3
   - id: cctld-tl
     name: "Timor-Leste ccTLD"
@@ -2202,6 +2421,7 @@ targets:
     class: country
     sector: country
     country: "TL"
+    nameservers: ["ns1.anycastdns.cz", "ns2.anycastdns.cz"]
     tier: 3
   - id: cctld-tm
     name: "Turkmenistan ccTLD"
@@ -2212,6 +2432,7 @@ targets:
     class: country
     sector: country
     country: "TM"
+    nameservers: ["ns-a2.tm", "ns-a3.tm"]
     tier: 3
   - id: cctld-tn
     name: "Tunisia ccTLD"
@@ -2222,6 +2443,7 @@ targets:
     class: country
     sector: country
     country: "TN"
+    nameservers: ["ns1.ati.tn", "ns2.ati.tn"]
     tier: 3
   - id: cctld-to
     name: "Tonga ccTLD"
@@ -2232,6 +2454,7 @@ targets:
     class: country
     sector: country
     country: "TO"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-tr
     name: "Turkey ccTLD"
@@ -2242,6 +2465,7 @@ targets:
     class: country
     sector: country
     country: "TR"
+    nameservers: ["ns44.ns.tr", "ns61.ns.tr"]
     tier: 3
   - id: cctld-tt
     name: "Trinidad & Tobago ccTLD"
@@ -2252,6 +2476,7 @@ targets:
     class: country
     sector: country
     country: "TT"
+    nameservers: ["pch.nic.tt", "ripe.nic.tt"]
     tier: 3
   - id: cctld-tv
     name: "Tuvalu ccTLD"
@@ -2262,6 +2487,7 @@ targets:
     class: country
     sector: country
     country: "TV"
+    nameservers: ["b.nic.tv", "c.nic.tv"]
     tier: 3
   - id: cctld-tw
     name: "Taiwan ccTLD"
@@ -2272,6 +2498,7 @@ targets:
     class: country
     sector: country
     country: "TW"
+    nameservers: ["anytld.apnic.net", "b.dns.tw"]
     tier: 3
   - id: cctld-tz
     name: "Tanzania ccTLD"
@@ -2282,6 +2509,7 @@ targets:
     class: country
     sector: country
     country: "TZ"
+    nameservers: ["ns.anycast.co.tz", "ns2.tznic.or.tz"]
     tier: 3
   - id: cctld-ua
     name: "Ukraine ccTLD"
@@ -2292,6 +2520,7 @@ targets:
     class: country
     sector: country
     country: "UA"
+    nameservers: ["cz.ns.ua", "ho1.ns.ua"]
     tier: 3
   - id: cctld-ug
     name: "Uganda ccTLD"
@@ -2302,6 +2531,7 @@ targets:
     class: country
     sector: country
     country: "UG"
+    nameservers: ["ns-ug.afrinic.net", "ns.icann.org"]
     tier: 3
   - id: cctld-uk
     name: "United Kingdom ccTLD"
@@ -2311,7 +2541,8 @@ targets:
     qname: "uk"
     class: country
     sector: country
-    country: "UK"
+    country: "GB"
+    nameservers: ["dns2.nic.uk", "dns3.nic.uk"]
     tier: 3
   - id: cctld-us
     name: "United States ccTLD"
@@ -2322,6 +2553,7 @@ targets:
     class: country
     sector: country
     country: "US"
+    nameservers: ["f.cctld.us", "k.cctld.us"]
     tier: 3
   - id: cctld-uy
     name: "Uruguay ccTLD"
@@ -2332,6 +2564,7 @@ targets:
     class: country
     sector: country
     country: "UY"
+    nameservers: ["a.nic.uy", "b.nic.uy"]
     tier: 3
   - id: cctld-uz
     name: "Uzbekistan ccTLD"
@@ -2342,6 +2575,7 @@ targets:
     class: country
     sector: country
     country: "UZ"
+    nameservers: ["ns1.uz", "ns3.uz"]
     tier: 3
   - id: cctld-va
     name: "Vatican City ccTLD"
@@ -2352,6 +2586,7 @@ targets:
     class: country
     sector: country
     country: "VA"
+    nameservers: ["osiris.namex.it", "seth.namex.it"]
     tier: 3
   - id: cctld-vc
     name: "St. Vincent & Grenadines ccTLD"
@@ -2362,6 +2597,7 @@ targets:
     class: country
     sector: country
     country: "VC"
+    nameservers: ["a2.cctld.afilias-nst.info", "b0.cctld.afilias-nst.org"]
     tier: 3
   - id: cctld-ve
     name: "Venezuela ccTLD"
@@ -2372,6 +2608,7 @@ targets:
     class: country
     sector: country
     country: "VE"
+    nameservers: ["ns3.nic.ve", "ns4.nic.ve"]
     tier: 3
   - id: cctld-vg
     name: "British Virgin Islands ccTLD"
@@ -2382,6 +2619,7 @@ targets:
     class: country
     sector: country
     country: "VG"
+    nameservers: ["b.nic.vg", "c.nic.vg"]
     tier: 3
   - id: cctld-vi
     name: "U.S. Virgin Islands ccTLD"
@@ -2392,6 +2630,7 @@ targets:
     class: country
     sector: country
     country: "VI"
+    nameservers: ["pch.nic.vi"]
     tier: 3
   - id: cctld-vn
     name: "Vietnam ccTLD"
@@ -2402,6 +2641,7 @@ targets:
     class: country
     sector: country
     country: "VN"
+    nameservers: ["b.dns-servers.vn", "c.dns-servers.vn"]
     tier: 3
   - id: cctld-vu
     name: "Vanuatu ccTLD"
@@ -2412,6 +2652,7 @@ targets:
     class: country
     sector: country
     country: "VU"
+    nameservers: ["b.tldns.vu", "c.tldns.vu"]
     tier: 3
   - id: cctld-wf
     name: "Wallis & Futuna ccTLD"
@@ -2422,6 +2663,7 @@ targets:
     class: country
     sector: country
     country: "WF"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-ws
     name: "Samoa ccTLD"
@@ -2432,9 +2674,10 @@ targets:
     class: country
     sector: country
     country: "WS"
+    nameservers: ["ns2.dns.ws", "ns5.dns.ws"]
     tier: 3
   - id: cctld-xn--11b4c3d
-    name: "Com (कॉम) ccTLD"
+    name: "Com (कॉम) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2442,9 +2685,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--1ck2e1b
-    name: "Sale (セール) ccTLD"
+    name: "Sale (セール) generic TLD"
     host: "v0n0.nic.xn--1ck2e1b"
     port: 53
     probe: dns
@@ -2452,9 +2696,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--1ck2e1b", "v0n2.nic.xn--1ck2e1b"]
     tier: 3
   - id: cctld-xn--1qqw23a
-    name: "Foshan (佛山) ccTLD"
+    name: "Foshan (佛山) generic TLD"
     host: "ta.ngtld.cn"
     port: 53
     probe: dns
@@ -2462,6 +2707,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["tb.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld-xn--2scrj9c
     name: "India (ಭಾರತ) ccTLD"
@@ -2471,10 +2717,11 @@ targets:
     qname: "xn--2scrj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--30rr7y
-    name: "Charity (慈善) ccTLD"
+    name: "Charity (慈善) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2482,9 +2729,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--3bst00m
-    name: "Group (集团) ccTLD"
+    name: "Group (集团) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2492,9 +2740,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--3ds443g
-    name: "Online (在线) ccTLD"
+    name: "Online (在线) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -2502,6 +2751,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--3e0b707e
     name: "South Korea (한국) ccTLD"
@@ -2511,7 +2761,8 @@ targets:
     qname: "xn--3e0b707e"
     class: country
     sector: country
-    country: "XN"
+    country: "KR"
+    nameservers: ["c.dns.kr", "d.dns.kr"]
     tier: 3
   - id: cctld-xn--3hcrj9c
     name: "India (ଭାରତ) ccTLD"
@@ -2521,10 +2772,11 @@ targets:
     qname: "xn--3hcrj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--3pxu8k
-    name: "Diankan (点看) ccTLD"
+    name: "Diankan (点看) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2532,9 +2784,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--42c2d9a
-    name: "Khom (คอม) ccTLD"
+    name: "Khom (คอม) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2542,6 +2795,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--45br5cyl
     name: "India (ভাৰত) ccTLD"
@@ -2551,7 +2805,8 @@ targets:
     qname: "xn--45br5cyl"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--45brj9c
     name: "India (ভারত) ccTLD"
@@ -2561,10 +2816,11 @@ targets:
     qname: "xn--45brj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--45q11c
-    name: "Gossip (八卦) ccTLD"
+    name: "Gossip (八卦) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2572,6 +2828,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--4dbrk0ce
     name: "Israel (ישראל) ccTLD"
@@ -2581,10 +2838,11 @@ targets:
     qname: "xn--4dbrk0ce"
     class: country
     sector: country
-    country: "XN"
+    country: "IL"
+    nameservers: ["lookup.iucc.ac.il", "ns1.ns.il"]
     tier: 3
   - id: cctld-xn--4gbrim
-    name: "Site (موقع) ccTLD"
+    name: "Site (موقع) generic TLD"
     host: "a.nic.xn--4gbrim"
     port: 53
     probe: dns
@@ -2592,6 +2850,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--4gbrim", "c.nic.xn--4gbrim"]
     tier: 3
   - id: cctld-xn--54b7fta0cc
     name: "Bangladesh (বাংলা) ccTLD"
@@ -2601,10 +2860,11 @@ targets:
     qname: "xn--54b7fta0cc"
     class: country
     sector: country
-    country: "XN"
+    country: "BD"
+    nameservers: ["bd-ns.anycast.pch.net", "ekushey.btcl.net.bd"]
     tier: 3
   - id: cctld-xn--55qw42g
-    name: "Public interest (公益) ccTLD"
+    name: "Public interest (公益) generic TLD"
     host: "ta.ngtld.cn"
     port: 53
     probe: dns
@@ -2612,9 +2872,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["tb.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld-xn--55qx5d
-    name: "Business organization (公司) ccTLD"
+    name: "Business organization (公司) generic TLD"
     host: "a.ngtld.cn"
     port: 53
     probe: dns
@@ -2622,9 +2883,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.ngtld.cn", "c.ngtld.cn"]
     tier: 3
   - id: cctld-xn--5su34j936bgsg
-    name: "Shangri-La (香格里拉) ccTLD"
+    name: "Shangri-La (香格里拉) generic TLD"
     host: "v0n0.nic.xn--5su34j936bgsg"
     port: 53
     probe: dns
@@ -2632,9 +2894,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--5su34j936bgsg", "v0n2.nic.xn--5su34j936bgsg"]
     tier: 3
   - id: cctld-xn--5tzm5g
-    name: "Website (网站) ccTLD"
+    name: "Website (网站) generic TLD"
     host: "a0.nic.xn--5tzm5g"
     port: 53
     probe: dns
@@ -2642,9 +2905,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--5tzm5g", "b0.nic.xn--5tzm5g"]
     tier: 3
   - id: cctld-xn--6frz82g
-    name: "Mobile (移动) ccTLD"
+    name: "Mobile (移动) generic TLD"
     host: "a0.nic.xn--6frz82g"
     port: 53
     probe: dns
@@ -2652,9 +2916,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--6frz82g", "b0.nic.xn--6frz82g"]
     tier: 3
   - id: cctld-xn--6qq986b3xl
-    name: "I love you (我爱你) ccTLD"
+    name: "I love you (我爱你) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2662,9 +2927,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--80adxhks
-    name: "Moscow (москва) ccTLD"
+    name: "Moscow (москва) generic TLD"
     host: "a.dns.flexireg.ru"
     port: 53
     probe: dns
@@ -2672,6 +2938,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.dns.flexireg.net", "c.dns.flexireg.org"]
     tier: 3
   - id: cctld-xn--80ao21a
     name: "Kazakhstan (қаз) ccTLD"
@@ -2681,10 +2948,11 @@ targets:
     qname: "xn--80ao21a"
     class: country
     sector: country
-    country: "XN"
+    country: "KZ"
+    nameservers: ["ns1.nic.kz", "ns2.nic.kz"]
     tier: 3
   - id: cctld-xn--80aqecdr1a
-    name: "Catholic (католик) ccTLD"
+    name: "Catholic (католик) generic TLD"
     host: "a.nic.xn--80aqecdr1a"
     port: 53
     probe: dns
@@ -2692,9 +2960,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--80aqecdr1a", "c.nic.xn--80aqecdr1a"]
     tier: 3
   - id: cctld-xn--80asehdb
-    name: "Online (онлайн) ccTLD"
+    name: "Online (онлайн) generic TLD"
     host: "anycast10.irondns.net"
     port: 53
     probe: dns
@@ -2702,9 +2971,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["anycast23.irondns.net", "anycast24.irondns.net"]
     tier: 3
   - id: cctld-xn--80aswg
-    name: "Site (сайт) ccTLD"
+    name: "Site (сайт) generic TLD"
     host: "anycast10.irondns.net"
     port: 53
     probe: dns
@@ -2712,9 +2982,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["anycast23.irondns.net", "anycast24.irondns.net"]
     tier: 3
   - id: cctld-xn--8y0a063a
-    name: "Unicom (联通) ccTLD"
+    name: "Unicom (联通) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2722,6 +2993,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--90a3ac
     name: "Serbia (срб) ccTLD"
@@ -2731,7 +3003,8 @@ targets:
     qname: "xn--90a3ac"
     class: country
     sector: country
-    country: "XN"
+    country: "RS"
+    nameservers: ["b.nic.rs", "c.nic.rs"]
     tier: 3
   - id: cctld-xn--90ae
     name: "Bulgaria (бг) ccTLD"
@@ -2741,7 +3014,8 @@ targets:
     qname: "xn--90ae"
     class: country
     sector: country
-    country: "XN"
+    country: "BG"
+    nameservers: ["b.nic.bg", "c.nic.bg"]
     tier: 3
   - id: cctld-xn--90ais
     name: "Belarus (бел) ccTLD"
@@ -2751,10 +3025,11 @@ targets:
     qname: "xn--90ais"
     class: country
     sector: country
-    country: "XN"
+    country: "BY"
+    nameservers: ["dns2.tld.becloudby.tech", "dns3.tld.becloudby.tech"]
     tier: 3
   - id: cctld-xn--9dbq2a
-    name: "Qom (קום) ccTLD"
+    name: "Qom (קום) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2762,9 +3037,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--9et52u
-    name: "Vogue (时尚) ccTLD"
+    name: "Vogue (时尚) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2772,9 +3048,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--9krt00a
-    name: "Weibo (微博) ccTLD"
+    name: "Weibo (微博) generic TLD"
     host: "ta.ngtld.cn"
     port: 53
     probe: dns
@@ -2782,9 +3059,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["tb.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld-xn--b4w605ferd
-    name: "Temasek (淡马锡) ccTLD"
+    name: "Temasek (淡马锡) generic TLD"
     host: "a0.nic.xn--b4w605ferd"
     port: 53
     probe: dns
@@ -2792,9 +3070,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--b4w605ferd", "b0.nic.xn--b4w605ferd"]
     tier: 3
   - id: cctld-xn--bck1b9a5dre4c
-    name: "Fashion (ファッション) ccTLD"
+    name: "Fashion (ファッション) generic TLD"
     host: "v0n0.nic.xn--bck1b9a5dre4c"
     port: 53
     probe: dns
@@ -2802,9 +3081,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--bck1b9a5dre4c", "v0n2.nic.xn--bck1b9a5dre4c"]
     tier: 3
   - id: cctld-xn--c1avg
-    name: "Org (орг) ccTLD"
+    name: "Org (орг) generic TLD"
     host: "a0.nic.xn--c1avg"
     port: 53
     probe: dns
@@ -2812,9 +3092,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--c1avg", "b0.nic.xn--c1avg"]
     tier: 3
   - id: cctld-xn--c2br7g
-    name: "Neta (नेट) ccTLD"
+    name: "Neta (नेट) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2822,9 +3103,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--cck2b3b
-    name: "Store (ストア) ccTLD"
+    name: "Store (ストア) generic TLD"
     host: "v0n0.nic.xn--cck2b3b"
     port: 53
     probe: dns
@@ -2832,9 +3114,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--cck2b3b", "v0n2.nic.xn--cck2b3b"]
     tier: 3
   - id: cctld-xn--cckwcxetd
-    name: "Amazon (アマゾン) ccTLD"
+    name: "Amazon (アマゾン) generic TLD"
     host: "dns1.nic.xn--cckwcxetd"
     port: 53
     probe: dns
@@ -2842,9 +3125,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["dns2.nic.xn--cckwcxetd", "dns3.nic.xn--cckwcxetd"]
     tier: 3
   - id: cctld-xn--cg4bki
-    name: "Samsung (삼성) ccTLD"
+    name: "Samsung (삼성) generic TLD"
     host: "n1-a1.aka-ns.net"
     port: 53
     probe: dns
@@ -2852,6 +3136,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns1.dns.samsung", "n1-a13.aka-ns.net"]
     tier: 3
   - id: cctld-xn--clchc0ea0b2g2a9gcd
     name: "Singapore (சிங்கப்பூர்) ccTLD"
@@ -2861,10 +3146,11 @@ targets:
     qname: "xn--clchc0ea0b2g2a9gcd"
     class: country
     sector: country
-    country: "XN"
+    country: "SG"
+    nameservers: ["ns4.apnic.net", "pch.sgzones.sg"]
     tier: 3
   - id: cctld-xn--czr694b
-    name: "Trademark (商标) ccTLD"
+    name: "Trademark (商标) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2872,9 +3158,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--czrs0t
-    name: "Shop (商店) ccTLD"
+    name: "Shop (商店) generic TLD"
     host: "v0n0.nic.xn--czrs0t"
     port: 53
     probe: dns
@@ -2882,9 +3169,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--czrs0t", "v0n2.nic.xn--czrs0t"]
     tier: 3
   - id: cctld-xn--czru2d
-    name: "Mall (商城) ccTLD"
+    name: "Mall (商城) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2892,9 +3180,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--d1acj3b
-    name: "Kids (дети) ccTLD"
+    name: "Kids (дети) generic TLD"
     host: "a.dns.ripn.net"
     port: 53
     probe: dns
@@ -2902,6 +3191,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["c.tld-servers.ru", "b.dns.ripn.net"]
     tier: 3
   - id: cctld-xn--d1alf
     name: "Macedonia (мкд) ccTLD"
@@ -2911,7 +3201,8 @@ targets:
     qname: "xn--d1alf"
     class: country
     sector: country
-    country: "XN"
+    country: "MK"
+    nameservers: ["dns-mk.univie.ac.at", "mk-e.ns.nic.cz"]
     tier: 3
   - id: cctld-xn--e1a4c
     name: "European Union (ею) ccTLD"
@@ -2921,10 +3212,11 @@ targets:
     qname: "xn--e1a4c"
     class: country
     sector: country
-    country: "XN"
+    country: "EU"
+    nameservers: ["si.dns.eu", "w.dns.eu"]
     tier: 3
   - id: cctld-xn--eckvdtc9d
-    name: "Point (ポイント) ccTLD"
+    name: "Point (ポイント) generic TLD"
     host: "v0n0.nic.xn--eckvdtc9d"
     port: 53
     probe: dns
@@ -2932,9 +3224,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--eckvdtc9d", "v0n2.nic.xn--eckvdtc9d"]
     tier: 3
   - id: cctld-xn--efvy88h
-    name: "News (新闻) ccTLD"
+    name: "News (新闻) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2942,9 +3235,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--fct429k
-    name: "Consumer electronics (家電) ccTLD"
+    name: "Consumer electronics (家電) generic TLD"
     host: "v0n0.nic.xn--fct429k"
     port: 53
     probe: dns
@@ -2952,9 +3246,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--fct429k", "v0n2.nic.xn--fct429k"]
     tier: 3
   - id: cctld-xn--fhbei
-    name: "Kom (كوم) ccTLD"
+    name: "Kom (كوم) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -2962,9 +3257,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--fiq228c5hs
-    name: "Website (中文网) ccTLD"
+    name: "Website (中文网) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -2972,9 +3268,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--fiq64b
-    name: "CITIC (中信) ccTLD"
+    name: "CITIC (中信) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -2982,6 +3279,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--fiqs8s
     name: "China (中国) ccTLD"
@@ -2991,7 +3289,8 @@ targets:
     qname: "xn--fiqs8s"
     class: country
     sector: country
-    country: "XN"
+    country: "CN"
+    nameservers: ["i.dns.cn", "j.dns.cn"]
     tier: 3
   - id: cctld-xn--fiqz9s
     name: "China (中國) ccTLD"
@@ -3001,10 +3300,11 @@ targets:
     qname: "xn--fiqz9s"
     class: country
     sector: country
-    country: "XN"
+    country: "CN"
+    nameservers: ["i.dns.cn", "j.dns.cn"]
     tier: 3
   - id: cctld-xn--fjq720a
-    name: "Entertainment (娱乐) ccTLD"
+    name: "Entertainment (娱乐) generic TLD"
     host: "v0n0.nic.xn--fjq720a"
     port: 53
     probe: dns
@@ -3012,9 +3312,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--fjq720a", "v0n2.nic.xn--fjq720a"]
     tier: 3
   - id: cctld-xn--flw351e
-    name: "Google (谷歌) ccTLD"
+    name: "Google (谷歌) generic TLD"
     host: "ns-tld1.charlestonroadregistry.com"
     port: 53
     probe: dns
@@ -3022,6 +3323,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns-tld2.charlestonroadregistry.com", "ns-tld3.charlestonroadregistry.com"]
     tier: 3
   - id: cctld-xn--fpcrj9c3d
     name: "India (భారత్) ccTLD"
@@ -3031,7 +3333,8 @@ targets:
     qname: "xn--fpcrj9c3d"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--fzc2c9e2c
     name: "Sri Lanka (ලංකා) ccTLD"
@@ -3041,10 +3344,11 @@ targets:
     qname: "xn--fzc2c9e2c"
     class: country
     sector: country
-    country: "XN"
+    country: "LK"
+    nameservers: ["nic.lk-anycast.pch.net", "ns-c.nic.lk"]
     tier: 3
   - id: cctld-xn--fzys8d69uvgm
-    name: "PCCW (電訊盈科) ccTLD"
+    name: "PCCW (電訊盈科) generic TLD"
     host: "a0.nic.xn--fzys8d69uvgm"
     port: 53
     probe: dns
@@ -3052,9 +3356,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--fzys8d69uvgm", "b0.nic.xn--fzys8d69uvgm"]
     tier: 3
   - id: cctld-xn--g2xx48c
-    name: "Shopping (购物) ccTLD"
+    name: "Shopping (购物) generic TLD"
     host: "a.nic.xn--g2xx48c"
     port: 53
     probe: dns
@@ -3062,9 +3367,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--g2xx48c", "c.nic.xn--g2xx48c"]
     tier: 3
   - id: cctld-xn--gckr3f0f
-    name: "Cloud (クラウド) ccTLD"
+    name: "Cloud (クラウド) generic TLD"
     host: "v0n0.nic.xn--gckr3f0f"
     port: 53
     probe: dns
@@ -3072,6 +3378,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--gckr3f0f", "v0n2.nic.xn--gckr3f0f"]
     tier: 3
   - id: cctld-xn--gecrj9c
     name: "India (ભારત) ccTLD"
@@ -3081,10 +3388,11 @@ targets:
     qname: "xn--gecrj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--gk3at1e
-    name: "Online shopping (通販) ccTLD"
+    name: "Online shopping (通販) generic TLD"
     host: "v0n0.nic.xn--gk3at1e"
     port: 53
     probe: dns
@@ -3092,6 +3400,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--gk3at1e", "v0n2.nic.xn--gk3at1e"]
     tier: 3
   - id: cctld-xn--h2breg3eve
     name: "India (भारतम्) ccTLD"
@@ -3101,7 +3410,8 @@ targets:
     qname: "xn--h2breg3eve"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--h2brj9c
     name: "India (भारत) ccTLD"
@@ -3111,7 +3421,8 @@ targets:
     qname: "xn--h2brj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--h2brj9c8c
     name: "India (भारोत) ccTLD"
@@ -3121,10 +3432,11 @@ targets:
     qname: "xn--h2brj9c8c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--hxt814e
-    name: "Web store (网店) ccTLD"
+    name: "Web store (网店) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -3132,9 +3444,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--i1b6b1a6a2e
-    name: "Organization (संगठन) ccTLD"
+    name: "Organization (संगठन) generic TLD"
     host: "a0.nic.xn--i1b6b1a6a2e"
     port: 53
     probe: dns
@@ -3142,9 +3455,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--i1b6b1a6a2e", "b0.nic.xn--i1b6b1a6a2e"]
     tier: 3
   - id: cctld-xn--imr513n
-    name: "Restaurant (餐厅) ccTLD"
+    name: "Restaurant (餐厅) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -3152,9 +3466,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--io0a7i
-    name: "Network (网络) ccTLD"
+    name: "Network (网络) generic TLD"
     host: "a.ngtld.cn"
     port: 53
     probe: dns
@@ -3162,9 +3477,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.ngtld.cn", "c.ngtld.cn"]
     tier: 3
   - id: cctld-xn--j1aef
-    name: "Kom (ком) ccTLD"
+    name: "Kom (ком) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -3172,6 +3488,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--j1amh
     name: "Ukraine (укр) ccTLD"
@@ -3181,7 +3498,8 @@ targets:
     qname: "xn--j1amh"
     class: country
     sector: country
-    country: "XN"
+    country: "UA"
+    nameservers: ["dns1.u-registry.com", "dns3.dotukr.com"]
     tier: 3
   - id: cctld-xn--j6w193g
     name: "Hong Kong SAR China (香港) ccTLD"
@@ -3191,10 +3509,11 @@ targets:
     qname: "xn--j6w193g"
     class: country
     sector: country
-    country: "XN"
+    country: "HK"
+    nameservers: ["d.hkirc.net.hk", "m.hkirc.net.hk"]
     tier: 3
   - id: cctld-xn--jlq480n2rg
-    name: "Amazon (亚马逊) ccTLD"
+    name: "Amazon (亚马逊) generic TLD"
     host: "dns1.nic.xn--jlq480n2rg"
     port: 53
     probe: dns
@@ -3202,9 +3521,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["dns2.nic.xn--jlq480n2rg", "dns3.nic.xn--jlq480n2rg"]
     tier: 3
   - id: cctld-xn--jvr189m
-    name: "Food (食品) ccTLD"
+    name: "Food (食品) generic TLD"
     host: "v0n0.nic.xn--jvr189m"
     port: 53
     probe: dns
@@ -3212,9 +3532,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--jvr189m", "v0n2.nic.xn--jvr189m"]
     tier: 3
   - id: cctld-xn--kcrx77d1x4a
-    name: "Philips (飞利浦) ccTLD"
+    name: "Philips (飞利浦) generic TLD"
     host: "a.nic.xn--kcrx77d1x4a"
     port: 53
     probe: dns
@@ -3222,6 +3543,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--kcrx77d1x4a", "c.nic.xn--kcrx77d1x4a"]
     tier: 3
   - id: cctld-xn--kprw13d
     name: "Taiwan (台湾) ccTLD"
@@ -3231,7 +3553,8 @@ targets:
     qname: "xn--kprw13d"
     class: country
     sector: country
-    country: "XN"
+    country: "TW"
+    nameservers: ["d.dns.tw", "e.dns.tw"]
     tier: 3
   - id: cctld-xn--kpry57d
     name: "Taiwan (台灣) ccTLD"
@@ -3241,10 +3564,11 @@ targets:
     qname: "xn--kpry57d"
     class: country
     sector: country
-    country: "XN"
+    country: "TW"
+    nameservers: ["d.dns.tw", "e.dns.tw"]
     tier: 3
   - id: cctld-xn--kput3i
-    name: "Cell phone (手机) ccTLD"
+    name: "Cell phone (手机) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -3252,6 +3576,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--l1acc
     name: "Mongolia (мон) ccTLD"
@@ -3261,7 +3586,8 @@ targets:
     qname: "xn--l1acc"
     class: country
     sector: country
-    country: "XN"
+    country: "MN"
+    nameservers: ["ns11.dns.mn"]
     tier: 3
   - id: cctld-xn--lgbbat1ad8j
     name: "Algeria (الجزائر) ccTLD"
@@ -3271,7 +3597,8 @@ targets:
     qname: "xn--lgbbat1ad8j"
     class: country
     sector: country
-    country: "XN"
+    country: "DZ"
+    nameservers: ["idn2.nic.dz"]
     tier: 3
   - id: cctld-xn--mgb9awbf
     name: "Oman (عمان) ccTLD"
@@ -3281,10 +3608,11 @@ targets:
     qname: "xn--mgb9awbf"
     class: country
     sector: country
-    country: "XN"
+    country: "OM"
+    nameservers: ["ns1.registry.om", "ns2.registry.om"]
     tier: 3
   - id: cctld-xn--mgba3a3ejt
-    name: "Aramco (ارامكو) ccTLD"
+    name: "Aramco (ارامكو) generic TLD"
     host: "a.nic.xn--mgba3a3ejt"
     port: 53
     probe: dns
@@ -3292,6 +3620,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--mgba3a3ejt", "c.nic.xn--mgba3a3ejt"]
     tier: 3
   - id: cctld-xn--mgba3a4f16a
     name: "Iran (ایران) ccTLD"
@@ -3301,10 +3630,11 @@ targets:
     qname: "xn--mgba3a4f16a"
     class: country
     sector: country
-    country: "XN"
+    country: "IR"
+    nameservers: ["b.nic.ir"]
     tier: 3
   - id: cctld-xn--mgba7c0bbn0a
-    name: "Olayan (العليان) ccTLD"
+    name: "Olayan (العليان) generic TLD"
     host: "a.nic.xn--mgba7c0bbn0a"
     port: 53
     probe: dns
@@ -3312,6 +3642,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--mgba7c0bbn0a", "c.nic.xn--mgba7c0bbn0a"]
     tier: 3
   - id: cctld-xn--mgbaam7a8h
     name: "United Arab Emirates (امارات) ccTLD"
@@ -3321,10 +3652,11 @@ targets:
     qname: "xn--mgbaam7a8h"
     class: country
     sector: country
-    country: "XN"
+    country: "AE"
+    nameservers: ["ns2.aedns.ae", "nsext-pch.aedns.ae"]
     tier: 3
   - id: cctld-xn--mgbab2bd
-    name: "Bazaar (بازار) ccTLD"
+    name: "Bazaar (بازار) generic TLD"
     host: "anycast10.irondns.net"
     port: 53
     probe: dns
@@ -3332,6 +3664,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["anycast23.irondns.net", "anycast24.irondns.net"]
     tier: 3
   - id: cctld-xn--mgbah1a3hjkrd
     name: "Mauritania (موريتانيا) ccTLD"
@@ -3341,7 +3674,8 @@ targets:
     qname: "xn--mgbah1a3hjkrd"
     class: country
     sector: country
-    country: "XN"
+    country: "MR"
+    nameservers: ["ns-mr.nic.fr", "ns1.nic.mr"]
     tier: 3
   - id: cctld-xn--mgbai9azgqp6j
     name: "Pakistan (پاکستان) ccTLD"
@@ -3351,7 +3685,8 @@ targets:
     qname: "xn--mgbai9azgqp6j"
     class: country
     sector: country
-    country: "XN"
+    country: "PK"
+    nameservers: ["ns2.ntc.org.pk", "ns3.ntc.org.pk"]
     tier: 3
   - id: cctld-xn--mgbayh7gpa
     name: "Jordan (الاردن) ccTLD"
@@ -3361,7 +3696,8 @@ targets:
     qname: "xn--mgbayh7gpa"
     class: country
     sector: country
-    country: "XN"
+    country: "JO"
+    nameservers: ["a.cctld-servers.net.jo", "b.cctld-servers.net.jo"]
     tier: 3
   - id: cctld-xn--mgbbh1a
     name: "India (بارت) ccTLD"
@@ -3371,7 +3707,8 @@ targets:
     qname: "xn--mgbbh1a"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--mgbbh1a71e
     name: "India (بھارت) ccTLD"
@@ -3381,7 +3718,8 @@ targets:
     qname: "xn--mgbbh1a71e"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--mgbc0a9azcg
     name: "Morocco (المغرب) ccTLD"
@@ -3391,10 +3729,11 @@ targets:
     qname: "xn--mgbc0a9azcg"
     class: country
     sector: country
-    country: "XN"
+    country: "MA"
+    nameservers: ["ns-ma.nic.fr", "b.tld.ma"]
     tier: 3
   - id: cctld-xn--mgbca7dzdo
-    name: "Abu Dhabi (ابوظبي) ccTLD"
+    name: "Abu Dhabi (ابوظبي) generic TLD"
     host: "gtld.alpha.aridns.net.au"
     port: 53
     probe: dns
@@ -3402,6 +3741,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["gtld.beta.aridns.net.au", "gtld.delta.aridns.net.au"]
     tier: 3
   - id: cctld-xn--mgbcpq6gpa1a
     name: "Bahrain (البحرين) ccTLD"
@@ -3411,7 +3751,8 @@ targets:
     qname: "xn--mgbcpq6gpa1a"
     class: country
     sector: country
-    country: "XN"
+    country: "BH"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-xn--mgberp4a5d4ar
     name: "Saudi Arabia (السعودية) ccTLD"
@@ -3421,7 +3762,8 @@ targets:
     qname: "xn--mgberp4a5d4ar"
     class: country
     sector: country
-    country: "XN"
+    country: "SA"
+    nameservers: ["c2.dns.sa", "i1.dns.sa"]
     tier: 3
   - id: cctld-xn--mgbgu82a
     name: "India (ڀارت) ccTLD"
@@ -3431,10 +3773,11 @@ targets:
     qname: "xn--mgbgu82a"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--mgbi4ecexp
-    name: "Catholic (كاثوليك) ccTLD"
+    name: "Catholic (كاثوليك) generic TLD"
     host: "a.nic.xn--mgbi4ecexp"
     port: 53
     probe: dns
@@ -3442,6 +3785,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--mgbi4ecexp", "c.nic.xn--mgbi4ecexp"]
     tier: 3
   - id: cctld-xn--mgbpl2fh
     name: "Sudan (سودان) ccTLD"
@@ -3451,10 +3795,11 @@ targets:
     qname: "xn--mgbpl2fh"
     class: country
     sector: country
-    country: "XN"
+    country: "SD"
+    nameservers: ["ans1.sis.sd"]
     tier: 3
   - id: cctld-xn--mgbt3dhd
-    name: "Comrade (همراه) ccTLD"
+    name: "Comrade (همراه) generic TLD"
     host: "dns1.emdns.uk"
     port: 53
     probe: dns
@@ -3462,6 +3807,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["dns2.emdns.uk", "dns3.emdns.uk"]
     tier: 3
   - id: cctld-xn--mgbtx2b
     name: "Iraq (عراق) ccTLD"
@@ -3471,7 +3817,8 @@ targets:
     qname: "xn--mgbtx2b"
     class: country
     sector: country
-    country: "XN"
+    country: "IQ"
+    nameservers: ["ns01.trs-dns.com", "ns01.trs-dns.net"]
     tier: 3
   - id: cctld-xn--mgbx4cd0ab
     name: "Malaysia (مليسيا) ccTLD"
@@ -3481,7 +3828,8 @@ targets:
     qname: "xn--mgbx4cd0ab"
     class: country
     sector: country
-    country: "XN"
+    country: "MY"
+    nameservers: ["e.nic.my", "g.nic.my"]
     tier: 3
   - id: cctld-xn--mix891f
     name: "Macau SAR China (澳門) ccTLD"
@@ -3491,10 +3839,11 @@ targets:
     qname: "xn--mix891f"
     class: country
     sector: country
-    country: "XN"
+    country: "MO"
+    nameservers: ["ns17.cdns.net", "ns2.cuhk.edu.hk"]
     tier: 3
   - id: cctld-xn--mk1bu44c
-    name: "Dotkeom (닷컴) ccTLD"
+    name: "Dotkeom (닷컴) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -3502,9 +3851,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--mxtq1m
-    name: "Government (政府) ccTLD"
+    name: "Government (政府) generic TLD"
     host: "a.nic.xn--mxtq1m"
     port: 53
     probe: dns
@@ -3512,9 +3862,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--mxtq1m", "c.nic.xn--mxtq1m"]
     tier: 3
   - id: cctld-xn--ngbc5azd
-    name: "Web (شبكة) ccTLD"
+    name: "Web (شبكة) generic TLD"
     host: "a.nic.xn--ngbc5azd"
     port: 53
     probe: dns
@@ -3522,9 +3873,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--ngbc5azd", "c.nic.xn--ngbc5azd"]
     tier: 3
   - id: cctld-xn--ngbe9e0a
-    name: "Home (بيتك) ccTLD"
+    name: "Home (بيتك) generic TLD"
     host: "ns01.trs-dns.com"
     port: 53
     probe: dns
@@ -3532,9 +3884,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-xn--ngbrx
-    name: "Arab (عرب) ccTLD"
+    name: "Arab (عرب) generic TLD"
     host: "gtld.alpha.aridns.net.au"
     port: 53
     probe: dns
@@ -3542,6 +3895,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["gtld.beta.aridns.net.au", "gtld.delta.aridns.net.au"]
     tier: 3
   - id: cctld-xn--node
     name: "Georgia (გე) ccTLD"
@@ -3551,10 +3905,11 @@ targets:
     qname: "xn--node"
     class: country
     sector: country
-    country: "XN"
+    country: "GE"
+    nameservers: ["xn--node.ns.cloudhosted.io"]
     tier: 3
   - id: cctld-xn--nqv7f
-    name: "Organization (机构) ccTLD"
+    name: "Organization (机构) generic TLD"
     host: "a0.nic.xn--nqv7f"
     port: 53
     probe: dns
@@ -3562,9 +3917,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--nqv7f", "b0.nic.xn--nqv7f"]
     tier: 3
   - id: cctld-xn--nqv7fs00ema
-    name: "Organization (组织机构) ccTLD"
+    name: "Organization (组织机构) generic TLD"
     host: "a0.nic.xn--nqv7fs00ema"
     port: 53
     probe: dns
@@ -3572,9 +3928,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a2.nic.xn--nqv7fs00ema", "b0.nic.xn--nqv7fs00ema"]
     tier: 3
   - id: cctld-xn--nyqy26a
-    name: "Healthy (健康) ccTLD"
+    name: "Healthy (健康) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -3582,6 +3939,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--o3cw4h
     name: "Thailand (ไทย) ccTLD"
@@ -3591,7 +3949,8 @@ targets:
     qname: "xn--o3cw4h"
     class: country
     sector: country
-    country: "XN"
+    country: "TH"
+    nameservers: ["ns.thnic.net", "b.thains.co.th"]
     tier: 3
   - id: cctld-xn--ogbpf8fl
     name: "Syria (سورية) ccTLD"
@@ -3601,10 +3960,11 @@ targets:
     qname: "xn--ogbpf8fl"
     class: country
     sector: country
-    country: "XN"
+    country: "SY"
+    nameservers: ["pch.anycast.tld.sy"]
     tier: 3
   - id: cctld-xn--otu796d
-    name: "Recruitment (招聘) ccTLD"
+    name: "Recruitment (招聘) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -3612,9 +3972,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--p1acf
-    name: "Russian (рус) ccTLD"
+    name: "Russian (рус) generic TLD"
     host: "ns1.anycastdns.cz"
     port: 53
     probe: dns
@@ -3622,6 +3983,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns1.nic.xn--p1acf", "ns2.nic.xn--p1acf"]
     tier: 3
   - id: cctld-xn--p1ai
     name: "Russia (рф) ccTLD"
@@ -3631,7 +3993,8 @@ targets:
     qname: "xn--p1ai"
     class: country
     sector: country
-    country: "XN"
+    country: "RU"
+    nameservers: ["c.tld-servers.ru", "b.dns.ripn.net"]
     tier: 3
   - id: cctld-xn--pgbs0dh
     name: "Tunisia (تونس) ccTLD"
@@ -3641,10 +4004,11 @@ targets:
     qname: "xn--pgbs0dh"
     class: country
     sector: country
-    country: "XN"
+    country: "TN"
+    nameservers: ["ns1.ati.tn", "ns2.ati.tn"]
     tier: 3
   - id: cctld-xn--pssy2u
-    name: "Dana (大拿) ccTLD"
+    name: "Dana (大拿) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -3652,6 +4016,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--q7ce6a
     name: "Laos (ລາວ) ccTLD"
@@ -3661,10 +4026,11 @@ targets:
     qname: "xn--q7ce6a"
     class: country
     sector: country
-    country: "XN"
+    country: "LA"
+    nameservers: ["ns01.trs-dns.net", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld-xn--q9jyb4c
-    name: "Everyone (みんな) ccTLD"
+    name: "Everyone (みんな) generic TLD"
     host: "ns-tld1.charlestonroadregistry.com"
     port: 53
     probe: dns
@@ -3672,9 +4038,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns-tld2.charlestonroadregistry.com", "ns-tld3.charlestonroadregistry.com"]
     tier: 3
   - id: cctld-xn--qcka1pmc
-    name: "Google (グーグル) ccTLD"
+    name: "Google (グーグル) generic TLD"
     host: "ns-tld1.charlestonroadregistry.com"
     port: 53
     probe: dns
@@ -3682,6 +4049,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns-tld2.charlestonroadregistry.com", "ns-tld3.charlestonroadregistry.com"]
     tier: 3
   - id: cctld-xn--qxa6a
     name: "European Union (ευ) ccTLD"
@@ -3691,7 +4059,8 @@ targets:
     qname: "xn--qxa6a"
     class: country
     sector: country
-    country: "XN"
+    country: "EU"
+    nameservers: ["si.dns.eu", "w.dns.eu"]
     tier: 3
   - id: cctld-xn--qxam
     name: "Greece (ελ) ccTLD"
@@ -3701,10 +4070,11 @@ targets:
     qname: "xn--qxam"
     class: country
     sector: country
-    country: "XN"
+    country: "GR"
+    nameservers: ["gr-a.ics.forth.gr", "gr-at.ics.forth.gr"]
     tier: 3
   - id: cctld-xn--rhqv96g
-    name: "World (世界) ccTLD"
+    name: "World (世界) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -3712,9 +4082,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--rovu88b
-    name: "Book (書籍) ccTLD"
+    name: "Book (書籍) generic TLD"
     host: "v0n0.nic.xn--rovu88b"
     port: 53
     probe: dns
@@ -3722,6 +4093,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--rovu88b", "v0n2.nic.xn--rovu88b"]
     tier: 3
   - id: cctld-xn--rvc1e0am3e
     name: "India (ഭാരതം) ccTLD"
@@ -3731,7 +4103,8 @@ targets:
     qname: "xn--rvc1e0am3e"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--s9brj9c
     name: "India (ਭਾਰਤ) ccTLD"
@@ -3741,10 +4114,11 @@ targets:
     qname: "xn--s9brj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--ses554g
-    name: "Network address (网址) ccTLD"
+    name: "Network address (网址) generic TLD"
     host: "a.zdnscloud.cn"
     port: 53
     probe: dns
@@ -3752,9 +4126,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.zdnscloud.cn", "c.zdnscloud.com"]
     tier: 3
   - id: cctld-xn--t60b56a
-    name: "Datnet (닷넷) ccTLD"
+    name: "Datnet (닷넷) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -3762,9 +4137,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--tckwe
-    name: "Komu (コム) ccTLD"
+    name: "Komu (コム) generic TLD"
     host: "ac1.nstld.com"
     port: 53
     probe: dns
@@ -3772,9 +4148,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac2.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld-xn--tiq49xqyj
-    name: "Catholic (天主教) ccTLD"
+    name: "Catholic (天主教) generic TLD"
     host: "a.nic.xn--tiq49xqyj"
     port: 53
     probe: dns
@@ -3782,9 +4159,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--tiq49xqyj", "c.nic.xn--tiq49xqyj"]
     tier: 3
   - id: cctld-xn--unup4y
-    name: "Game (游戏) ccTLD"
+    name: "Game (游戏) generic TLD"
     host: "v0n0.nic.xn--unup4y"
     port: 53
     probe: dns
@@ -3792,9 +4170,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--unup4y", "v0n2.nic.xn--unup4y"]
     tier: 3
   - id: cctld-xn--vermgensberater-ctb
-    name: "Financial advisor (vermögensberater) ccTLD"
+    name: "Financial advisor (vermögensberater) generic TLD"
     host: "a.nic.xn--vermgensberater-ctb"
     port: 53
     probe: dns
@@ -3802,9 +4181,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--vermgensberater-ctb", "c.nic.xn--vermgensberater-ctb"]
     tier: 3
   - id: cctld-xn--vermgensberatung-pwb
-    name: "Financial advice (vermögensberatung) ccTLD"
+    name: "Financial advice (vermögensberatung) generic TLD"
     host: "a.nic.xn--vermgensberatung-pwb"
     port: 53
     probe: dns
@@ -3812,9 +4192,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["b.nic.xn--vermgensberatung-pwb", "c.nic.xn--vermgensberatung-pwb"]
     tier: 3
   - id: cctld-xn--vhquv
-    name: "Enterprise (企业) ccTLD"
+    name: "Enterprise (企业) generic TLD"
     host: "v0n0.nic.xn--vhquv"
     port: 53
     probe: dns
@@ -3822,9 +4203,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--vhquv", "v0n2.nic.xn--vhquv"]
     tier: 3
   - id: cctld-xn--vuq861b
-    name: "Information (信息) ccTLD"
+    name: "Information (信息) generic TLD"
     host: "ns1.teleinfo.cn"
     port: 53
     probe: dns
@@ -3832,9 +4214,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns2.teleinfoo.com", "ns4.teleinfoo.com"]
     tier: 3
   - id: cctld-xn--w4r85el8fhu5dnra
-    name: "Kerry Hotels (嘉里大酒店) ccTLD"
+    name: "Kerry Hotels (嘉里大酒店) generic TLD"
     host: "v0n0.nic.xn--w4r85el8fhu5dnra"
     port: 53
     probe: dns
@@ -3842,9 +4225,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--w4r85el8fhu5dnra", "v0n2.nic.xn--w4r85el8fhu5dnra"]
     tier: 3
   - id: cctld-xn--w4rs40l
-    name: "Kerry (嘉里) ccTLD"
+    name: "Kerry (嘉里) generic TLD"
     host: "v0n0.nic.xn--w4rs40l"
     port: 53
     probe: dns
@@ -3852,6 +4236,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n1.nic.xn--w4rs40l", "v0n2.nic.xn--w4rs40l"]
     tier: 3
   - id: cctld-xn--wgbh1c
     name: "Egypt (مصر) ccTLD"
@@ -3861,7 +4246,8 @@ targets:
     qname: "xn--wgbh1c"
     class: country
     sector: country
-    country: "XN"
+    country: "EG"
+    nameservers: ["ns2.dotmasr.eg", "ns3.dotmasr.eg"]
     tier: 3
   - id: cctld-xn--wgbl6a
     name: "Qatar (قطر) ccTLD"
@@ -3871,10 +4257,11 @@ targets:
     qname: "xn--wgbl6a"
     class: country
     sector: country
-    country: "XN"
+    country: "QA"
+    nameservers: ["b.registry.qa", "c.registry.qa"]
     tier: 3
   - id: cctld-xn--xhq521b
-    name: "Guangdong (广东) ccTLD"
+    name: "Guangdong (广东) generic TLD"
     host: "ta.ngtld.cn"
     port: 53
     probe: dns
@@ -3882,6 +4269,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["tb.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld-xn--xkc2al3hye2a
     name: "Sri Lanka (இலங்கை) ccTLD"
@@ -3891,7 +4279,8 @@ targets:
     qname: "xn--xkc2al3hye2a"
     class: country
     sector: country
-    country: "XN"
+    country: "LK"
+    nameservers: ["ns1.ac.lk", "m.nic.lk"]
     tier: 3
   - id: cctld-xn--xkc2dl3a5ee0h
     name: "India (இந்தியா) ccTLD"
@@ -3901,7 +4290,8 @@ targets:
     qname: "xn--xkc2dl3a5ee0h"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns2.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld-xn--y9a3aq
     name: "Armenia (հայ) ccTLD"
@@ -3911,7 +4301,8 @@ targets:
     qname: "xn--y9a3aq"
     class: country
     sector: country
-    country: "XN"
+    country: "AM"
+    nameservers: ["ns-cdn.amnic.net", "ns-pch.amnic.net"]
     tier: 3
   - id: cctld-xn--yfro4i67o
     name: "Singapore (新加坡) ccTLD"
@@ -3921,7 +4312,8 @@ targets:
     qname: "xn--yfro4i67o"
     class: country
     sector: country
-    country: "XN"
+    country: "SG"
+    nameservers: ["ns4.apnic.net", "pch.sgzones.sg"]
     tier: 3
   - id: cctld-xn--ygbi2ammx
     name: "Palestinian Territories (فلسطين) ccTLD"
@@ -3931,10 +4323,11 @@ targets:
     qname: "xn--ygbi2ammx"
     class: country
     sector: country
-    country: "XN"
+    country: "PS"
+    nameservers: ["dns1.gov.ps", "dns3.gov.ps"]
     tier: 3
   - id: cctld-xn--zfr164b
-    name: "Government affairs (政务) ccTLD"
+    name: "Government affairs (政务) generic TLD"
     host: "ta.ngtld.cn"
     port: 53
     probe: dns
@@ -3942,6 +4335,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["tb.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld-ye
     name: "Yemen ccTLD"
@@ -3952,6 +4346,7 @@ targets:
     class: country
     sector: country
     country: "YE"
+    nameservers: ["tld1.ye", "tld2.ye"]
     tier: 3
   - id: cctld-yt
     name: "Mayotte ccTLD"
@@ -3962,6 +4357,7 @@ targets:
     class: country
     sector: country
     country: "YT"
+    nameservers: ["f.ext.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld-za
     name: "South Africa ccTLD"
@@ -3972,6 +4368,7 @@ targets:
     class: country
     sector: country
     country: "ZA"
+    nameservers: ["za-ns.anycast.pch.net", "za1.dnsnode.net"]
     tier: 3
   - id: cctld-zm
     name: "Zambia ccTLD"
@@ -3982,6 +4379,7 @@ targets:
     class: country
     sector: country
     country: "ZM"
+    nameservers: ["ns-zm.afrinic.net", "pch.nic.zm"]
     tier: 3
   - id: cctld-zw
     name: "Zimbabwe ccTLD"
@@ -3992,6 +4390,7 @@ targets:
     class: country
     sector: country
     country: "ZW"
+    nameservers: ["ns1zim.telone.co.zw", "ns2zim.telone.co.zw"]
     tier: 3
   - id: cctld2-ac
     name: "Ascension Island ccTLD secondary"
@@ -4002,6 +4401,7 @@ targets:
     class: country
     sector: country
     country: "AC"
+    nameservers: ["a0.nic.ac", "b0.nic.ac"]
     tier: 3
   - id: cctld2-ai
     name: "Anguilla ccTLD secondary"
@@ -4012,6 +4412,7 @@ targets:
     class: country
     sector: country
     country: "AI"
+    nameservers: ["v0n0.nic.ai", "v0n2.nic.ai"]
     tier: 3
   - id: cctld2-ar
     name: "Argentina ccTLD secondary"
@@ -4022,6 +4423,7 @@ targets:
     class: country
     sector: country
     country: "AR"
+    nameservers: ["a.lactld.org", "d.dns.ar"]
     tier: 3
   - id: cctld2-ax
     name: "Åland Islands ccTLD secondary"
@@ -4032,6 +4434,7 @@ targets:
     class: country
     sector: country
     country: "AX"
+    nameservers: ["ns1.aland.net", "ns2.aland.net"]
     tier: 3
   - id: cctld2-be
     name: "Belgium ccTLD secondary"
@@ -4042,6 +4445,7 @@ targets:
     class: country
     sector: country
     country: "BE"
+    nameservers: ["a.nsset.be", "c.nsset.be"]
     tier: 3
   - id: cctld2-bj
     name: "Benin ccTLD secondary"
@@ -4052,6 +4456,7 @@ targets:
     class: country
     sector: country
     country: "BJ"
+    nameservers: ["ns-bj.afrinic.net", "ns1.nic.bj"]
     tier: 3
   - id: cctld2-bs
     name: "Bahamas ccTLD secondary"
@@ -4062,6 +4467,7 @@ targets:
     class: country
     sector: country
     country: "BS"
+    nameservers: ["anyns.dns.bs", "ns36.cdns.net"]
     tier: 3
   - id: cctld2-bz
     name: "Belize ccTLD secondary"
@@ -4072,6 +4478,7 @@ targets:
     class: country
     sector: country
     country: "BZ"
+    nameservers: ["a0.cctld.afilias-nst.info", "a2.cctld.afilias-nst.info"]
     tier: 3
   - id: cctld2-cg
     name: "Congo - Brazzaville ccTLD secondary"
@@ -4082,6 +4489,7 @@ targets:
     class: country
     sector: country
     country: "CG"
+    nameservers: ["c.nic.cg", "f.nic.cg"]
     tier: 3
   - id: cctld2-cm
     name: "Cameroon ccTLD secondary"
@@ -4092,6 +4500,7 @@ targets:
     class: country
     sector: country
     country: "CM"
+    nameservers: ["auth02.ns.uu.net", "ns-cm.nic.fr"]
     tier: 3
   - id: cctld2-cv
     name: "Cape Verde ccTLD secondary"
@@ -4102,6 +4511,7 @@ targets:
     class: country
     sector: country
     country: "CV"
+    nameservers: ["anyc.dnsnode.net", "cv01.dns.pt"]
     tier: 3
   - id: cctld2-de
     name: "Germany ccTLD secondary"
@@ -4112,6 +4522,7 @@ targets:
     class: country
     sector: country
     country: "DE"
+    nameservers: ["a.nic.de", "f.nic.de"]
     tier: 3
   - id: cctld2-dz
     name: "Algeria ccTLD secondary"
@@ -4122,6 +4533,7 @@ targets:
     class: country
     sector: country
     country: "DZ"
+    nameservers: ["ns-dz.afrinic.net", "ns2.nic.dz"]
     tier: 3
   - id: cctld2-es
     name: "Spain ccTLD secondary"
@@ -4132,6 +4544,7 @@ targets:
     class: country
     sector: country
     country: "ES"
+    nameservers: ["a.nic.es", "g.nic.es"]
     tier: 3
   - id: cctld2-gb
     name: "United Kingdom ccTLD secondary"
@@ -4142,6 +4555,7 @@ targets:
     class: country
     sector: country
     country: "GB"
+    nameservers: ["ns.uu.net", "ns4.ja.net"]
     tier: 3
   - id: cctld2-gh
     name: "Ghana ccTLD secondary"
@@ -4152,6 +4566,7 @@ targets:
     class: country
     sector: country
     country: "GH"
+    nameservers: ["ns.dns.br", "ns2.nic.gh"]
     tier: 3
   - id: cctld2-gp
     name: "Guadeloupe ccTLD secondary"
@@ -4162,6 +4577,7 @@ targets:
     class: country
     sector: country
     country: "GP"
+    nameservers: ["a.lactld.org", "ns-gp.nic.fr"]
     tier: 3
   - id: cctld2-hn
     name: "Honduras ccTLD secondary"
@@ -4172,6 +4588,7 @@ targets:
     class: country
     sector: country
     country: "HN"
+    nameservers: ["a.lactld.org", "pch-anycast.rds.org.hn"]
     tier: 3
   - id: cctld2-ie
     name: "Ireland ccTLD secondary"
@@ -4182,6 +4599,7 @@ targets:
     class: country
     sector: country
     country: "IE"
+    nameservers: ["a.ns.ie", "d.ns.ie"]
     tier: 3
   - id: cctld2-jm
     name: "Jamaica ccTLD secondary"
@@ -4192,6 +4610,7 @@ targets:
     class: country
     sector: country
     country: "JM"
+    nameservers: ["jm.cctld.authdns.ripe.net", "ns3-jm.fsl.org.jm"]
     tier: 3
   - id: cctld2-kh
     name: "Cambodia ccTLD secondary"
@@ -4202,6 +4621,7 @@ targets:
     class: country
     sector: country
     country: "KH"
+    nameservers: ["dns1.online.com.kh", "ns.camnet.com.kh"]
     tier: 3
   - id: cctld2-kr
     name: "South Korea ccTLD secondary"
@@ -4212,6 +4632,7 @@ targets:
     class: country
     sector: country
     country: "KR"
+    nameservers: ["b.dns.kr", "d.dns.kr"]
     tier: 3
   - id: cctld2-lb
     name: "Lebanon ccTLD secondary"
@@ -4222,6 +4643,7 @@ targets:
     class: country
     sector: country
     country: "LB"
+    nameservers: ["b.ns.lb", "m.ns.lb"]
     tier: 3
   - id: cctld2-ls
     name: "Lesotho ccTLD secondary"
@@ -4232,6 +4654,7 @@ targets:
     class: country
     sector: country
     country: "LS"
+    nameservers: ["ls-ns.anycast.pch.net", "ns1.nic.ls"]
     tier: 3
   - id: cctld2-ma
     name: "Morocco ccTLD secondary"
@@ -4242,6 +4665,7 @@ targets:
     class: country
     sector: country
     country: "MA"
+    nameservers: ["a.tld.ma", "b.tld.ma"]
     tier: 3
   - id: cctld2-mt
     name: "Malta ccTLD secondary"
@@ -4252,6 +4676,7 @@ targets:
     class: country
     sector: country
     country: "MT"
+    nameservers: ["a.ns.mt", "f.ns.mt"]
     tier: 3
   - id: cctld2-my
     name: "Malaysia ccTLD secondary"
@@ -4262,6 +4687,7 @@ targets:
     class: country
     sector: country
     country: "MY"
+    nameservers: ["a.mynic.centralnic-dns.com", "b.mynic.centralnic-dns.com"]
     tier: 3
   - id: cctld2-pa
     name: "Panama ccTLD secondary"
@@ -4272,6 +4698,7 @@ targets:
     class: country
     sector: country
     country: "PA"
+    nameservers: ["a.lactld.org", "ns.nic.pa"]
     tier: 3
   - id: cctld2-pk
     name: "Pakistan ccTLD secondary"
@@ -4282,6 +4709,7 @@ targets:
     class: country
     sector: country
     country: "PK"
+    nameservers: ["root-c1.pknic.pk", "root-e.pknic.pk"]
     tier: 3
   - id: cctld2-ps
     name: "Palestinian Territories ccTLD secondary"
@@ -4292,6 +4720,7 @@ targets:
     class: country
     sector: country
     country: "PS"
+    nameservers: ["bilal.pnina.ps", "ns1.pnina.ps"]
     tier: 3
   - id: cctld2-re
     name: "Réunion ccTLD secondary"
@@ -4302,6 +4731,7 @@ targets:
     class: country
     sector: country
     country: "RE"
+    nameservers: ["d.nic.fr", "g.ext.nic.fr"]
     tier: 3
   - id: cctld2-sa
     name: "Saudi Arabia ccTLD secondary"
@@ -4312,6 +4742,7 @@ targets:
     class: country
     sector: country
     country: "SA"
+    nameservers: ["c1.dns.sa", "i1.dns.sa"]
     tier: 3
   - id: cctld2-sg
     name: "Singapore ccTLD secondary"
@@ -4322,6 +4753,7 @@ targets:
     class: country
     sector: country
     country: "SG"
+    nameservers: ["dsany2.sgnic.sg", "dsany3.sgnic.sg"]
     tier: 3
   - id: cctld2-sl
     name: "Sierra Leone ccTLD secondary"
@@ -4332,6 +4764,7 @@ targets:
     class: country
     sector: country
     country: "SL"
+    nameservers: ["ns1.neoip.com"]
     tier: 3
   - id: cctld2-ss
     name: "South Sudan ccTLD secondary"
@@ -4342,6 +4775,7 @@ targets:
     class: country
     sector: country
     country: "SS"
+    nameservers: ["ns-ss.afrinic.net", "ssnic.anycastdns.cz"]
     tier: 3
   - id: cctld2-sy
     name: "Syria ccTLD secondary"
@@ -4352,6 +4786,7 @@ targets:
     class: country
     sector: country
     country: "SY"
+    nameservers: ["ns1.tld.sy"]
     tier: 3
   - id: cctld2-tg
     name: "Togo ccTLD secondary"
@@ -4362,6 +4797,7 @@ targets:
     class: country
     sector: country
     country: "TG"
+    nameservers: ["ns1.admin.net", "ns2.admin.net"]
     tier: 3
   - id: cctld2-tv
     name: "Tuvalu ccTLD secondary"
@@ -4372,6 +4808,7 @@ targets:
     class: country
     sector: country
     country: "TV"
+    nameservers: ["a.nic.tv", "c.nic.tv"]
     tier: 3
   - id: cctld2-uk
     name: "United Kingdom ccTLD secondary"
@@ -4381,7 +4818,8 @@ targets:
     qname: "uk"
     class: country
     sector: country
-    country: "UK"
+    country: "GB"
+    nameservers: ["dns1.nic.uk", "dns3.nic.uk"]
     tier: 3
   - id: cctld2-vu
     name: "Vanuatu ccTLD secondary"
@@ -4392,9 +4830,10 @@ targets:
     class: country
     sector: country
     country: "VU"
+    nameservers: ["a.tldns.vu", "c.tldns.vu"]
     tier: 3
   - id: cctld2-xn--1qqw23a
-    name: "Foshan (佛山) ccTLD secondary"
+    name: "Foshan (佛山) generic TLD secondary"
     host: "tb.ngtld.cn"
     port: 53
     probe: dns
@@ -4402,6 +4841,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ta.ngtld.cn", "tc.ngtld.cn"]
     tier: 3
   - id: cctld2-xn--45brj9c
     name: "India (ভারত) ccTLD secondary"
@@ -4411,10 +4851,11 @@ targets:
     qname: "xn--45brj9c"
     class: country
     sector: country
-    country: "XN"
+    country: "IN"
+    nameservers: ["ns1.registry.in", "ns3.registry.in"]
     tier: 3
   - id: cctld2-xn--6qq986b3xl
-    name: "I love you (我爱你) ccTLD secondary"
+    name: "I love you (我爱你) generic TLD secondary"
     host: "c.zdnscloud.com"
     port: 53
     probe: dns
@@ -4422,9 +4863,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.zdnscloud.cn", "b.zdnscloud.cn"]
     tier: 3
   - id: cctld2-xn--80aswg
-    name: "Site (сайт) ccTLD secondary"
+    name: "Site (сайт) generic TLD secondary"
     host: "anycast23.irondns.net"
     port: 53
     probe: dns
@@ -4432,9 +4874,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["anycast10.irondns.net", "anycast24.irondns.net"]
     tier: 3
   - id: cctld2-xn--9dbq2a
-    name: "Qom (קום) ccTLD secondary"
+    name: "Qom (קום) generic TLD secondary"
     host: "ac2.nstld.com"
     port: 53
     probe: dns
@@ -4442,9 +4885,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ac1.nstld.com", "ac3.nstld.com"]
     tier: 3
   - id: cctld2-xn--c1avg
-    name: "Org (орг) ccTLD secondary"
+    name: "Org (орг) generic TLD secondary"
     host: "a2.nic.xn--c1avg"
     port: 53
     probe: dns
@@ -4452,6 +4896,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a0.nic.xn--c1avg", "b0.nic.xn--c1avg"]
     tier: 3
   - id: cctld2-xn--d1alf
     name: "Macedonia (мкд) ccTLD secondary"
@@ -4461,10 +4906,11 @@ targets:
     qname: "xn--d1alf"
     class: country
     sector: country
-    country: "XN"
+    country: "MK"
+    nameservers: ["b.dns.si", "mk-e.ns.nic.cz"]
     tier: 3
   - id: cctld2-xn--fjq720a
-    name: "Entertainment (娱乐) ccTLD secondary"
+    name: "Entertainment (娱乐) generic TLD secondary"
     host: "v0n1.nic.xn--fjq720a"
     port: 53
     probe: dns
@@ -4472,9 +4918,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n0.nic.xn--fjq720a", "v0n2.nic.xn--fjq720a"]
     tier: 3
   - id: cctld2-xn--g2xx48c
-    name: "Shopping (购物) ccTLD secondary"
+    name: "Shopping (购物) generic TLD secondary"
     host: "b.nic.xn--g2xx48c"
     port: 53
     probe: dns
@@ -4482,9 +4929,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.nic.xn--g2xx48c", "c.nic.xn--g2xx48c"]
     tier: 3
   - id: cctld2-xn--io0a7i
-    name: "Network (网络) ccTLD secondary"
+    name: "Network (网络) generic TLD secondary"
     host: "b.ngtld.cn"
     port: 53
     probe: dns
@@ -4492,9 +4940,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.ngtld.cn", "c.ngtld.cn"]
     tier: 3
   - id: cctld2-xn--jvr189m
-    name: "Food (食品) ccTLD secondary"
+    name: "Food (食品) generic TLD secondary"
     host: "v0n1.nic.xn--jvr189m"
     port: 53
     probe: dns
@@ -4502,6 +4951,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["v0n0.nic.xn--jvr189m", "v0n2.nic.xn--jvr189m"]
     tier: 3
   - id: cctld2-xn--l1acc
     name: "Mongolia (мон) ccTLD secondary"
@@ -4511,10 +4961,11 @@ targets:
     qname: "xn--l1acc"
     class: country
     sector: country
-    country: "XN"
+    country: "MN"
+    nameservers: ["ns10.dns.mn"]
     tier: 3
   - id: cctld2-xn--mgba7c0bbn0a
-    name: "Olayan (العليان) ccTLD secondary"
+    name: "Olayan (العليان) generic TLD secondary"
     host: "b.nic.xn--mgba7c0bbn0a"
     port: 53
     probe: dns
@@ -4522,6 +4973,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.nic.xn--mgba7c0bbn0a", "c.nic.xn--mgba7c0bbn0a"]
     tier: 3
   - id: cctld2-xn--mgbcpq6gpa1a
     name: "Bahrain (البحرين) ccTLD secondary"
@@ -4531,10 +4983,11 @@ targets:
     qname: "xn--mgbcpq6gpa1a"
     class: country
     sector: country
-    country: "XN"
+    country: "BH"
+    nameservers: ["ns01.trs-dns.com", "ns10.trs-dns.info"]
     tier: 3
   - id: cctld2-xn--mgbt3dhd
-    name: "Comrade (همراه) ccTLD secondary"
+    name: "Comrade (همراه) generic TLD secondary"
     host: "dns2.emdns.uk"
     port: 53
     probe: dns
@@ -4542,9 +4995,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["dns1.emdns.uk", "dns3.emdns.uk"]
     tier: 3
   - id: cctld2-xn--mxtq1m
-    name: "Government (政府) ccTLD secondary"
+    name: "Government (政府) generic TLD secondary"
     host: "b.nic.xn--mxtq1m"
     port: 53
     probe: dns
@@ -4552,9 +5006,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.nic.xn--mxtq1m", "c.nic.xn--mxtq1m"]
     tier: 3
   - id: cctld2-xn--nqv7f
-    name: "Organization (机构) ccTLD secondary"
+    name: "Organization (机构) generic TLD secondary"
     host: "a2.nic.xn--nqv7f"
     port: 53
     probe: dns
@@ -4562,9 +5017,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a0.nic.xn--nqv7f", "b0.nic.xn--nqv7f"]
     tier: 3
   - id: cctld2-xn--rhqv96g
-    name: "World (世界) ccTLD secondary"
+    name: "World (世界) generic TLD secondary"
     host: "ns2.teleinfoo.com"
     port: 53
     probe: dns
@@ -4572,9 +5028,10 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["ns1.teleinfo.cn", "ns3.teleinfo.cn"]
     tier: 3
   - id: cctld2-xn--vermgensberatung-pwb
-    name: "Financial advice (vermögensberatung) ccTLD secondary"
+    name: "Financial advice (vermögensberatung) generic TLD secondary"
     host: "b.nic.xn--vermgensberatung-pwb"
     port: 53
     probe: dns
@@ -4582,6 +5039,7 @@ targets:
     class: country
     sector: country
     country: "XN"
+    nameservers: ["a.nic.xn--vermgensberatung-pwb", "c.nic.xn--vermgensberatung-pwb"]
     tier: 3
   - id: cctld2-xn--wgbh1c
     name: "Egypt (مصر) ccTLD secondary"
@@ -4591,7 +5049,8 @@ targets:
     qname: "xn--wgbh1c"
     class: country
     sector: country
-    country: "XN"
+    country: "EG"
+    nameservers: ["ns1.dotmasr.eg", "ns3.dotmasr.eg"]
     tier: 3
 
   - id: net-a-nic-aaa

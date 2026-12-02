@@ -49,10 +49,35 @@ if not ROOT_ZONE:
 # Shared with internal/seed/cctld_names.go so a regeneration keeps the same names.
 REPO = pathlib.Path(__file__).resolve().parent.parent
 NAMES = json.loads((REPO / "internal/seed/cctld_names.json").read_text(encoding="utf-8"))
+COUNTRIES = json.loads((REPO / "internal/seed/cctld_countries.json").read_text(encoding="utf-8"))
+# Delegated labels whose IANA country code is not the label itself.
+COUNTRY_ALIASES = {"uk": "GB"}
+
+
+def is_idn_generic(tld: str) -> bool:
+    return tld.lower().startswith("xn--") and tld.lower() not in COUNTRIES
+
+
+def anchor_name(tld: str, secondary: bool = False) -> str:
+    kind = "generic TLD" if is_idn_generic(tld) else "ccTLD"
+    if secondary:
+        kind += " secondary"
+    return NAMES.get(tld.lower(), tld.upper()) + " " + kind
 
 
 def country_name(tld: str) -> str:
-    return NAMES.get(tld.lower(), tld.upper()) + " ccTLD"
+    return anchor_name(tld)
+
+
+def country_code(tld: str) -> str:
+    # A two-letter TLD is its own ISO country. An IDN label uses the IANA
+    # country table. An IDN label outside that table is a generic TLD, so it
+    # keeps the honest XN label rather than an invented country.
+    if tld.lower() in COUNTRY_ALIASES:
+        return COUNTRY_ALIASES[tld.lower()]
+    if len(tld) == 2 and tld.isalpha() and tld.isascii():
+        return tld.upper()
+    return COUNTRIES.get(tld.lower(), "XN")
 
 # ---------------------------------------------------------------- root zone ---
 
@@ -86,6 +111,23 @@ for f in lines:
     ns_by_tld[name].add(ns)
     if name not in chosen_ns or ns < chosen_ns[name]:
         chosen_ns[name] = ns
+
+def fallback_nameservers(tld: str, primary: str) -> list[str]:
+    """Return up to two delegated fallbacks, preferring another operator.
+
+    The seed parser's plain lexicographic order is still deterministic, but a
+    fallback is only useful when a different operator can answer. The second
+    level domain is the cheap proxy for "another operator" here.
+    """
+    def sld(name: str) -> str:
+        parts = name.split(".")
+        return parts[-2] if len(parts) >= 2 else name
+
+    primary_sld = sld(primary)
+    other = sorted(ns for ns in ns_by_tld.get(tld, set()) if ns != primary and sld(ns) != primary_sld)
+    same = sorted(ns for ns in ns_by_tld.get(tld, set()) if ns != primary and sld(ns) == primary_sld)
+    return (other + same)[:2]
+
 
 # The lexicographically first NS is not always the reachable one. Every name
 # below is an NS record for its TLD in this same root zone, selected after
@@ -793,21 +835,27 @@ for tld in sorted(chosen_ns):
     w(f"    qname: {y(tld)}")
     w("    class: country")
     w("    sector: country")
-    w("    country: " + y(tld.upper() if len(tld) == 2 else "XN"))
+    w("    country: " + y(country_code(tld)))
+    fallbacks = fallback_nameservers(tld, ns)
+    if fallbacks:
+        w("    nameservers: [" + ", ".join(y(ns) for ns in fallbacks) + "]")
     w("    tier: 3")
     counts["country"] += 1
 
 # A second observation per selected ccTLD, aimed at a different root-zone NS.
 for tld, ns in SECONDARY_NS:
     w(f"  - id: cctld2-{tld}")
-    w(f"    name: {y(NAMES.get(tld.lower(), tld.upper()) + ' ccTLD secondary')}")
+    w(f"    name: {y(anchor_name(tld, secondary=True))}")
     w(f"    host: {y(ns)}")
     w("    port: 53")
     w("    probe: dns")
     w(f"    qname: {y(tld)}")
     w("    class: country")
     w("    sector: country")
-    w("    country: " + y(tld.upper() if len(tld) == 2 else "XN"))
+    w("    country: " + y(country_code(tld)))
+    fallbacks = fallback_nameservers(tld, ns)
+    if fallbacks:
+        w("    nameservers: [" + ", ".join(y(ns) for ns in fallbacks) + "]")
     w("    tier: 3")
     counts["country"] += 1
 

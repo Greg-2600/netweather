@@ -7,8 +7,9 @@ internal/region/countries.go. The running app never fetches anything.
 
 The alias table below covers ccTLD codes Natural Earth does not carry as
 standalone features. Each entry is a documented geographic fact or a deliberate
-"Unknown" for codes that are not a country at all (IDN pseudo-codes, the legacy
-Soviet ccTLD). An unmapped code is always Unknown, never guessed from a name.
+"Unknown" for codes that are not a country at all (the XN bucket for IDN generic
+TLDs, the legacy Soviet ccTLD). An unmapped code is always Unknown, never
+guessed from a name.
 
 Usage: python3 scripts/gen_region_data.py [OUTPUT_GO]
 
@@ -36,7 +37,8 @@ CONTINENTS = {
 
 # ccTLD codes absent from Natural Earth as standalone features. The comment on
 # each line is the reason for the mapping; "Unknown" is used where the code is
-# not a place (XN is the IDN prefix, SU is a legacy supranational ccTLD).
+# not a place (XN is the IDN generic TLD bucket, SU is a legacy supranational
+# ccTLD).
 ALIASES = {
     "AC": ("Africa", "Ascension Island, part of SH"),
     "CC": ("Oceania", "Cocos (Keeling) Islands, Australian external territory"),
@@ -61,7 +63,7 @@ ALIASES = {
     "YT": ("Africa", "Mayotte, French overseas department"),
     "BV": ("Antarctica", "Bouvet Island, subantarctic Norwegian dependency"),
     "SU": ("Unknown", "legacy Soviet Union ccTLD, spans Europe and Asia"),
-    "XN": ("Unknown", "IDN ccTLD pseudo-code, not a country"),
+    "XN": ("Unknown", "bucket for IDN generic TLDs not tied to a country"),
 }
 
 

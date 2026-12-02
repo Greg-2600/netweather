@@ -151,3 +151,48 @@ func TestValidateAcceptsAnAnchorIP(t *testing.T) {
 		t.Fatalf("a network anchor with an IP literal was rejected: %v", err)
 	}
 }
+
+func TestValidateNameservers(t *testing.T) {
+	t.Parallel()
+
+	valid := func() seed.Entry {
+		return seed.Entry{
+			ID: "cctld-ad", Name: "Andorra ccTLD", Host: "ns1.nic.ad",
+			Country: "AD", Port: 53, Probe: "dns", Query: "ad",
+			Class: "country", Sector: "country", Tier: schedule.TierAnchor,
+		}
+	}
+	cases := []struct {
+		name   string
+		mutate func(*seed.Entry)
+	}{
+		{"on a non-dns target", func(e *seed.Entry) {
+			e.Probe, e.Port, e.Nameservers = "http", 443, []string{"ns2.nic.ad"}
+		}},
+		{"too many", func(e *seed.Entry) {
+			e.Nameservers = []string{"ns2.nic.ad", "ns3.nic.ad", "ns4.nic.ad"}
+		}},
+		{"invalid host", func(e *seed.Entry) { e.Nameservers = []string{"ns2..nic.ad"} }},
+		{"duplicates the primary", func(e *seed.Entry) { e.Nameservers = []string{"ns1.nic.ad"} }},
+		{"duplicate fallback", func(e *seed.Entry) {
+			e.Nameservers = []string{"ns2.nic.ad", "ns2.nic.ad"}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := valid()
+			tc.mutate(&entry)
+			if err := seed.Validate([]seed.Entry{entry}); err == nil {
+				t.Fatalf("%s was accepted", tc.name)
+			}
+		})
+	}
+
+	entry := valid()
+	entry.Nameservers = []string{"ns2.nic.ad", "ns3.nic.ad"}
+	if err := seed.Validate([]seed.Entry{entry}); err != nil {
+		t.Fatalf("valid fallbacks were rejected: %v", err)
+	}
+}

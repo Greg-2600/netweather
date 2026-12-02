@@ -42,7 +42,15 @@ func CountryName(tld string) string {
 }
 
 // CountryAnchorName is the full target name used by the country-anchor seed:
-// "Nepal ccTLD" rather than the opaque "NP ccTLD".
+// "Nepal ccTLD" rather than the opaque "NP ccTLD". An IDN generic TLD is not a
+// country code anchor, so its name says "generic TLD" instead.
 func CountryAnchorName(tld string) string {
-	return CountryName(tld) + " ccTLD"
+	label := strings.ToLower(strings.TrimSuffix(tld, "."))
+	suffix := " ccTLD"
+	if strings.HasPrefix(label, "xn--") {
+		if _, ok := cctldCountries[label]; !ok {
+			suffix = " generic TLD"
+		}
+	}
+	return CountryName(tld) + suffix
 }

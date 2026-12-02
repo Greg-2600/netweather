@@ -21,13 +21,16 @@ const RootZoneURL = "https://www.internic.net/domain/root.zone"
 // Multi-line parenthesised records are not NS delegations and are skipped line
 // by line; an NS record is always one line.
 //
-// Only two-letter TLDs and IDN ccTLDs (`xn--…`) are countries. `com`, `arpa`,
-// the root, and every multi-label name are ignored. The result is deterministic:
-// sorted by TLD, one entry per territory, with the lexicographically first
-// nameserver so two runs against the same zone produce the same list.
+// Only two-letter TLDs and IDN `xn--…` labels are anchors. `com`, `arpa`, the
+// root, and every multi-label name are ignored. The result is deterministic:
+// sorted by TLD, one entry per label, with the lexicographically first
+// nameserver as the primary and up to two more distinct nameservers as
+// fallbacks. An IDN country-code TLD gets its country from the embedded IANA
+// table. An IDN generic TLD has no country and keeps XN. The fallback list is
+// what keeps one unreachable nameserver from marking the whole anchor down.
 func ParseCountryAnchors(body string) []Entry {
-	// tld -> chosen nameserver
-	chosen := make(map[string]string)
+	// tld -> every valid nameserver seen for the delegation
+	seen := make(map[string]map[string]bool)
 
 	for _, raw := range strings.Split(body, "\n") {
 		line := raw
@@ -62,29 +65,46 @@ func ParseCountryAnchors(body string) []Entry {
 		if !isCountryTLD(name) {
 			continue
 		}
-		if current, ok := chosen[name]; !ok || ns < current {
-			chosen[name] = ns
+		if seen[name] == nil {
+			seen[name] = make(map[string]bool)
 		}
+		seen[name][ns] = true
 	}
 
-	tlds := make([]string, 0, len(chosen))
-	for tld := range chosen {
+	tlds := make([]string, 0, len(seen))
+	for tld := range seen {
 		tlds = append(tlds, tld)
 	}
 	sort.Strings(tlds)
 
 	out := make([]Entry, 0, len(tlds))
 	for _, tld := range tlds {
+		nameservers := make([]string, 0, len(seen[tld]))
+		for ns := range seen[tld] {
+			nameservers = append(nameservers, ns)
+		}
+		sort.Strings(nameservers)
+
+		fallbacks := make([]string, 0, 2)
+		if len(nameservers) > 1 {
+			fallbacks = append(fallbacks, nameservers[1:]...)
+		}
+		if len(fallbacks) > 2 {
+			fallbacks = fallbacks[:2]
+		}
+
 		out = append(out, Entry{
-			ID:     "cctld-" + tld,
-			Name:   CountryAnchorName(tld),
-			Host:   chosen[tld],
-			Port:   53,
-			Probe:  "dns",
-			Query:  tld,
-			Class:  "country",
-			Sector: "country",
-			Tier:   schedule.TierAnchor,
+			ID:          "cctld-" + tld,
+			Name:        CountryAnchorName(tld),
+			Host:        nameservers[0],
+			Country:     CountryCode(tld),
+			Port:        53,
+			Probe:       "dns",
+			Query:       tld,
+			Class:       "country",
+			Sector:      "country",
+			Tier:        schedule.TierAnchor,
+			Nameservers: fallbacks,
 		})
 	}
 	return out
@@ -93,8 +113,9 @@ func ParseCountryAnchors(body string) []Entry {
 // isCountryTLD reports whether a root-zone owner name is a country-code TLD.
 // `ad` and `uk` are; `com` and `arpa` are longer, so the two-letter rule
 // excludes generic and infrastructure TLDs without a hand-maintained list.
-// IDN ccTLDs are punycode labels, which are two characters plus an `xn--`
-// prefix and are equally a territory.
+// IDN labels are punycode names with an `xn--` prefix. They are included
+// because the generated fleet already asks them; an IDN generic TLD keeps XN
+// because it is not a country.
 func isCountryTLD(name string) bool {
 	if strings.Contains(name, ".") || name == "" {
 		return false
