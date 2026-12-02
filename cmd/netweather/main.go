@@ -838,14 +838,35 @@ func configuredFile() (*config.File, error) {
 }
 
 func targetURL(host string, port int, path string) string {
-	scheme := "http"
-	if port == 443 {
-		scheme = "https"
+	// Port 80 is the one plaintext port a target may use. Every other allowed
+	// HTTP port is HTTPS, including an explicit non default port. The scheme
+	// decides whether the port can be omitted, because Go derives the Host
+	// header from the URL authority.
+	scheme := "https"
+	if port == 80 {
+		scheme = "http"
 	}
 	if path == "" {
 		path = "/"
 	}
-	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port)) + path
+	return scheme + "://" + urlAuthority(host, port, scheme) + path
+}
+
+// urlAuthority renders host and port for a URL authority. A default port is
+// omitted so the request carries a plain Host header; several real sites reject
+// an explicit :443. IPv6 literals stay bracketed. net.JoinHostPort is only used
+// when the port is kept, because it appends a port.
+func urlAuthority(host string, port int, scheme string) string {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
+		if strings.Contains(host, ":") {
+			return "[" + host + "]"
+		}
+		return host
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // dohEndpoint is the DoH JSON endpoint for a target. An operator can name it
@@ -855,7 +876,7 @@ func dohEndpoint(host string, port int, explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	return "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/dns-query"
+	return "https://" + urlAuthority(host, port, "https") + "/dns-query"
 }
 
 // seedTargets reconciles the shipped list into the store and returns the agent's

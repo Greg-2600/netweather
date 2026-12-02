@@ -282,7 +282,8 @@ targets:
 	}
 
 	httpTarget := targets[byInstrument["http"]]
-	if httpTarget.URL != "https://example.com:443/status" || httpTarget.Address != "" {
+	// A default HTTPS port is omitted so the Host header stays plain.
+	if httpTarget.URL != "https://example.com/status" || httpTarget.Address != "" {
 		t.Errorf("http target = %+v", httpTarget)
 	}
 	dohTarget := targets[byInstrument["doh"]]
