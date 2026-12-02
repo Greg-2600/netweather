@@ -63,6 +63,7 @@ target ──┬── probe ────────────── probe_ar
          ├── rollup_5m ── rollup_1h ── rollup_1d
          ├── dns_baseline / dns_observation
          ├── cert_pin
+         ├── target_logo          (cached, verified favicon)
          └── target_source        (seed or config provenance)
 
 incident ── incident_target ── target
@@ -455,6 +456,22 @@ A row is a declaration, never a detector verdict: the incidents page shows the w
 
 **Migration `0027` — `target_state.last_up_at`:** one nullable column, added with `ALTER TABLE ... ADD COLUMN` and backfilled once from the retained `probe` rows (`MAX(ts)` of `up` or `up_reachability` observations per target and vantage, through `probe_target_ts`). It is written by the same transaction that writes `target_state` and only ever moves forward: an `up` or `up_reachability` observation sets it to `MAX(last_up_at, ts)`, any other observation leaves it alone. It is the raw observation, not the confirmed state, so one good probe during an outage counts as "seen up". `NULL` means no up observation is on record (the raw probes are kept for 72 hours, so the backfill cannot see further back), and the UI says "no up observation on record" rather than "never". The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and rolling back is restoring that copy.
 
+**Migration `0028` — `target_logo`:** a cache of verified target favicons, one row per target:
+
+```sql
+CREATE TABLE target_logo (
+    target_id     TEXT PRIMARY KEY REFERENCES target(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL,              -- ok, no_icon, too_large, bad_type, blocked, timeout, redirect, error
+    content_type  TEXT,                       -- verified image type only when status = 'ok'
+    bytes         BLOB,                       -- verified image, at most 64 KB; NULL for a failure
+    fetched_at    INTEGER NOT NULL,           -- Unix milliseconds, UTC
+    next_fetch_at INTEGER NOT NULL            -- Unix milliseconds, UTC
+);
+CREATE INDEX target_logo_next_fetch ON target_logo(next_fetch_at);
+```
+
+The row is replaced on every attempt and never stores a request body other than the verified image. `status` is a short enum so a failure can be explained without retaining the response. `next_fetch_at` is the success refresh (default 30 days) or the 7-day failure backoff. A disabled target is not selected, and deleting a target removes its cache row through the foreign key. The loop fetches at most one target every 20 seconds through the guarded dialer, only for enabled `http` targets, and stores no cookies or credentials. The table is a cache, not history: it is not part of the generic retention prune and holds at most one row per target.
+
 ---
 
 ## 8. DNS and certificates
@@ -687,6 +704,7 @@ A day listed in the operator's calendar, or one the both-direction rule marks wh
 | `dns_observation` | 7d | 10 min | |
 | `dns_baseline` | forever | — | One row per resolver per target |
 | `cert_pin` | forever | — | |
+| `target_logo` | replaced in place | logo loop | One row per target; cascade-deleted with the target |
 | `self_check` | 30d | 10 min | |
 | `external_event` | 90d | 10 min | |
 | `vantage_change` | 90d | 10 min | The board reads the newest row and shows it for 24h |

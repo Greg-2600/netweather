@@ -10,6 +10,19 @@ changed between two images without it.
 
 ### Added
 
+- Target logos are fetched in the background and cached locally. Each enabled
+  `http` target is asked once for `/favicon.ico` on its own origin, through the
+  same guarded dialer and User-Agent as a probe, with a 5s deadline, 64 KB cap,
+  two same-origin redirects, an allowed declared image type, and matching
+  image magic-byte verification; the stored type is the sniffed format's
+  canonical media type. The cache is a new `target_logo` table; the board uses
+  `/logo/{id}` when a verified image is
+  cached and the generated `/icon/{id}.svg` otherwise. `NETWEATHER_LOGOS`
+  (default `true`) controls the loop and `NETWEATHER_LOGO_REFRESH_DAYS`
+  (default 30, clamped 7–90) controls the success refresh; a failure is
+  negative-cached for 7 days. The loop makes at most one request every 20
+  seconds, pauses with the monitor path gate, and never uses Tor. The only new
+  stored body is that bounded image. No new dependency was added.
 - Country DNS anchors can list up to two fallback nameservers with
   `nameservers:`. The agent asks them only after the primary fails at the
   transport, records the answering server in the probe detail, and treats the

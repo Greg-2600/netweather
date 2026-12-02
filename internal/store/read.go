@@ -161,6 +161,8 @@ type TargetRow struct {
 	DNSConfidence string
 	DNSDetail     string
 	DNSAt         time.Time
+	// HasLogo reports a cached, verified favicon for the tile.
+	HasLogo bool
 }
 
 // TargetsWithState is the board query: every enabled target plus its current
@@ -189,7 +191,9 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		                 ORDER BY cp.last_seen DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.fingerprint FROM cert_leaf cl WHERE cl.target_id = t.id), ''),
 		       COALESCE(dd.verdict, ''), COALESCE(dd.confidence, ''),
-		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0)
+		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0),
+		       EXISTS(SELECT 1 FROM target_logo tl
+		              WHERE tl.target_id = t.id AND tl.status = 'ok' AND tl.bytes IS NOT NULL)
 		FROM target t
 		LEFT JOIN dns_divergence dd ON dd.id = (
 			SELECT d2.id FROM dns_divergence d2
@@ -223,6 +227,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 			&row.CertIssuer, &notAfter, &row.CertPinned,
 			&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 			&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
+			&row.HasLogo,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan target: %w", err)
 		}
@@ -380,7 +385,9 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		                 ORDER BY cp.last_seen DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.fingerprint FROM cert_leaf cl WHERE cl.target_id = t.id), ''),
 		       COALESCE(dd.verdict, ''), COALESCE(dd.confidence, ''),
-		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0)
+		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0),
+		       EXISTS(SELECT 1 FROM target_logo tl
+		              WHERE tl.target_id = t.id AND tl.status = 'ok' AND tl.bytes IS NOT NULL)
 		FROM target t
 		LEFT JOIN dns_divergence dd ON dd.id = (
 			SELECT d2.id FROM dns_divergence d2
@@ -398,6 +405,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		&row.CertIssuer, &notAfter, &row.CertPinned,
 		&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 		&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
+		&row.HasLogo,
 	)
 	if err != nil {
 		return TargetRow{}, err

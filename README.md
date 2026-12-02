@@ -267,6 +267,8 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_UI_TOKEN` / `NETWEATHER_UI_TOKEN_FILE` | none | session and bearer token, minimum 16 characters; `_FILE` preferred and must be 0600/owned by UID 65532:65532 on the host when bind-mounted |
 | `NETWEATHER_UI_SECURE_COOKIES` | `false` | `true` marks the session cookie `Secure`; set behind TLS |
 | `NETWEATHER_CONTACT` | none | contact address in the probe `User-Agent`; unset logs `contact_missing` and sends a visible placeholder |
+| `NETWEATHER_LOGOS` | `true` | fetches and caches each enabled `http` target's own `/favicon.ico` in the background; `false` stops the loop and uses only the generated icon |
+| `NETWEATHER_LOGO_REFRESH_DAYS` | `30` | successful logo refresh in days, clamped 7–90; a failed fetch is retried after 7 days |
 | `NETWEATHER_TRACE_ENABLED` | `false` | enables the on-demand traceroute action; the endpoint answers `503` until this and `CAP_NET_RAW` are set |
 | `NETWEATHER_UI_ALLOW_PUBLIC` | `false` | allows a non-loopback bind with no token |
 | `NETWEATHER_LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |

@@ -42,6 +42,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/incidents"
 	"github.com/Greg-2600/netweather/internal/logging"
+	"github.com/Greg-2600/netweather/internal/logo"
 	"github.com/Greg-2600/netweather/internal/metrics"
 	"github.com/Greg-2600/netweather/internal/netx"
 	"github.com/Greg-2600/netweather/internal/probe"
@@ -312,6 +313,17 @@ func serve(lg *logging.Logger) error {
 	}
 	userAgent := probe.BuildUserAgent(version.Version, contact)
 
+	logoCfg, err := logo.ConfigFromEnv()
+	if err != nil {
+		lg.Error("invalid logo configuration", "event", "config_invalid", "error", err)
+		return err
+	}
+	if logoCfg.Enabled {
+		lg.Info("target logos enabled",
+			"event", "logos_enabled", "component", "startup",
+			"refresh_days", int(logoCfg.Refresh.Hours()/24))
+	}
+
 	torAgents, torBudgets, torSpecs, rotor, err := newTorAgents(ctx, st, targets, lg, userAgent)
 	if err != nil {
 		lg.Error("tor vantages unavailable", "event", "tor_unavailable", "error", err)
@@ -505,6 +517,7 @@ func serve(lg *logging.Logger) error {
 		Anomalies:           st,
 		Vantages:            st,
 		Provenance:          st,
+		Logos:               st,
 		Fleet:               st,
 		VantageChanges:      st,
 		ConfigReload:        reloadState,
@@ -684,6 +697,16 @@ func serve(lg *logging.Logger) error {
 		lg.Info("atypical day marked; its samples are excluded from the baseline",
 			"event", "atypical_day", "component", "anomaly", "day", day)
 	})
+	if logoCfg.Enabled {
+		logoLoop := &logo.Loop{
+			Store:          st,
+			Fetcher:        logo.NewHTTPFetcher(directDialer, userAgent),
+			Logger:         lg.Logger,
+			SuccessRefresh: logoCfg.Refresh,
+			Paused:         monitorPathGate.Blocked,
+		}
+		go logoLoop.Run(ctx)
+	}
 	go maintenanceLoop(ctx, st, lg, selfRunner, healthGate, scopes)
 	go configLoop(ctx, st, ag, lg.Logger, reloadState)
 	go enrichmentLoop(ctx, st, lg)

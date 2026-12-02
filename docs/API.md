@@ -915,6 +915,15 @@ This section used to list promises. Every read endpoint, both event streams, and
 
 Nothing remains on the read surface. Every read endpoint in this document is implemented; the section is kept so cross-references do not silently break.
 
+The server-rendered UI also serves two session-cookie asset routes. They are not part of `/api/v1` and are not available with a bearer token:
+
+| Path | Response |
+|---|---|
+| `GET /icon/{id}.svg` | **implemented**: generated fallback icon for one target; `image/svg+xml`, `Cache-Control: private, max-age=86400` |
+| `GET /logo/{id}` | **implemented**: cached favicon for one target; verified image type, `Cache-Control: private, max-age=86400`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'`. Without a cached image it answers with the generated icon SVG. An unknown id or a traversal attempt is `404` |
+
+`/logo/{id}` returns only bytes this instance fetched and verified from the target's own origin. It never proxies a live request, never sends the viewer's cookies to the target, and falls back to the generated icon rather than an error when the cache is empty.
+
 ### 7.2 Live updates
 
 `GET /api/v1/events` is **implemented**; the contract is in 6.17. The UI path `/events` uses the same event shape with a session cookie instead of a bearer token.
