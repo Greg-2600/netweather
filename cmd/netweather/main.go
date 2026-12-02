@@ -2944,7 +2944,7 @@ func buildRISStreams(st *store.Store, lg *logging.Logger) []*feeds.RISLiveWS {
 	return []*feeds.RISLiveWS{stream}
 }
 
-// Feed timeouts. The probe transport waits 10 seconds for response headers,
+// Feed timeouts. The probe transport waits 14 seconds for response headers,
 // which is right for a target but too short for some public feed APIs: IODA's
 // events endpoint answers in 13 to 15 seconds from the Azure VM. A feed polls
 // every 5 to 10 minutes and a stale feed is shown as stale, so a slower, still
@@ -3086,8 +3086,13 @@ func maintenanceLoop(ctx context.Context, st *store.Store, lg *logging.Logger, s
 			}
 		}
 
-		results, err := self.Record(ctx, st)
-		if err != nil {
+		results := self.Run(ctx)
+		for i := range results {
+			if results[i].Check == "egress-ip" {
+				results[i] = selfcheck.KeepFullestEgress(previous["egress-ip"], results[i])
+			}
+		}
+		if err := self.RecordResults(ctx, st, results); err != nil {
 			lg.Warn("self-check record failed",
 				"event", "selfcheck_record_failed", "component", "maintenance", "error", err)
 		}

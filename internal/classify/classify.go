@@ -160,6 +160,13 @@ func Decide(t Expected, r Response) Result {
 		return transport(t, r)
 	}
 
+	// A CloudFront generated error page is the edge refusing this client, not
+	// the origin failing for everyone. Without the header the same status is
+	// still an origin failure.
+	if isCloudFrontErrorPage(r) {
+		return Result{state.Blocked, Medium, "cloudfront error page (edge refused this client)"}
+	}
+
 	// 2. Challenge, before status and before semantic: a WAF page can be a 200,
 	//    a 403, or a 503, and all three mean the same thing.
 	if sigs := challengeSignatures(r); len(sigs) > 0 {
@@ -276,6 +283,14 @@ func transport(t Expected, r Response) Result {
 			return monitorPathResult(class)
 		}
 		return Result{state.Down, High, class}
+	case class == "tls_cert_untrusted":
+		// The server answered and completed the handshake, but its chain does
+		// not validate from here (an incomplete chain is the common case). That
+		// is a degraded path, not proof the site is down for everyone.
+		return Result{
+			state.Degraded, Medium,
+			"tls_cert_untrusted: the site answered but its certificate chain is not trusted from here",
+		}
 	case strings.HasPrefix(class, "tcp_"), strings.HasPrefix(class, "tls_"), class == "icmp_unreachable":
 		return Result{state.Down, High, class}
 	default:
@@ -357,9 +372,16 @@ func challengeSignatures(r Response) []string {
 		if strings.EqualFold(h.Get("cf-mitigated"), "challenge") {
 			add("header:cf-mitigated")
 		}
-		switch strings.ToLower(h.Get("x-amzn-waf-action")) {
+		wafAction := strings.TrimSpace(h.Get("x-amzn-waf-action"))
+		switch strings.ToLower(wafAction) {
 		case "challenge", "captcha":
 			add("header:x-amzn-waf-action")
+		default:
+			// AWS WAF answers a blocked request with a 202 and an action
+			// header; any non-empty value on that status is a signature.
+			if wafAction != "" && r.Status == http.StatusAccepted {
+				add("header:x-amzn-waf-action")
+			}
 		}
 		for _, k := range []string{"x-datadome", "x-sucuri-block"} {
 			if h.Get(k) != "" {
@@ -404,6 +426,13 @@ func challengeSignatures(r Response) []string {
 	if strings.Contains(body, "cf-error-details") && strings.Contains(body, "challenge") {
 		add("body:cf-error-details")
 	}
+	if r.Status == http.StatusAccepted || r.Status == http.StatusMethodNotAllowed {
+		for _, marker := range []string{"awswafintegration", "aws-waf", "challenge.js"} {
+			if strings.Contains(body, marker) {
+				add("body:" + marker)
+			}
+		}
+	}
 
 	url := strings.ToLower(r.FinalURL)
 	for _, marker := range redirectMarkers {
@@ -418,6 +447,25 @@ func challengeSignatures(r Response) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// isCloudFrontErrorPage reports the edge's own error page. CloudFront serves
+// it when it refuses a client, so the origin did not necessarily fail.
+func isCloudFrontErrorPage(r Response) bool {
+	switch r.Status {
+	case http.StatusForbidden, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	default:
+		return false
+	}
+	if r.Header == nil {
+		return false
+	}
+	for _, value := range r.Header.Values("x-cache") {
+		if strings.EqualFold(strings.TrimSpace(value), "Error from cloudfront") {
+			return true
+		}
+	}
+	return false
 }
 
 func isJSShell(body []byte, t Expected) bool {

@@ -579,7 +579,7 @@ CREATE TABLE vantage_change (
 );
 ```
 
-Maintenance compares consecutive successful `egress-ip` observations and appends one row when the tuple moves; it does not record a failed or missing observation, because an unknown is not evidence of a move. The board reads the newest row, and within 24 hours renders "Your egress changed (AS7922 → AS9009, US → NL). Baselines reset; expect about 24h of reduced anomaly sensitivity." It shows the ASN and country, never the literal address.
+Maintenance compares consecutive successful `egress-ip` observations and appends one row only when the identity moves. The address is always compared. The ASN and country are compared only when both observations carry them, because a failed enrichment records the bare `ip` while a successful one records `ip,AS<n>,<CC>`; missing information is not a move. For the same address the fullest known tuple is kept, so a later failed lookup cannot downgrade the stored value. A failed or missing observation is never recorded as a move. The board reads the newest row, and within 24 hours renders "Your egress changed (AS7922 → AS9009, US → NL). Baselines reset; expect about 24h of reduced anomaly sensitivity." It shows the ASN and country, never the literal address.
 
 ```sql
 CREATE TABLE external_event (

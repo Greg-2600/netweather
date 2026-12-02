@@ -6056,7 +6056,7 @@ targets:
     interval_s: 300
   - id: svc-american
     name: "Houston, TX hub — IAH airport"
-    host: "www.flyiah.com"
+    host: "www.fly2houston.com"
     port: 443
     probe: http
     class: service

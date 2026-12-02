@@ -27,12 +27,13 @@ Order is load-bearing. Applying these out of order is the most common way to bui
 
 ```text
 1. Transport failure        -> error class            (§3)
-2. Challenge signature      -> BLOCKED                (§6)
-3. Status in expected set   -> UP / UP_REACHABILITY / DEGRADED   (§5, §7)
-4. Config-error statuses    -> CONFIG_ERROR, not DOWN (§5.2)
-5. Rate limit / legal       -> BLOCKED                (§5.3)
-6. Origin 5xx               -> DOWN                   (§5.2)
-7. Fallback                 -> DEGRADED, low confidence
+2. CloudFront error page    -> BLOCKED                (§5.2)
+3. Challenge signature      -> BLOCKED                (§6)
+4. Status in expected set   -> UP / UP_REACHABILITY / DEGRADED   (§5, §7)
+5. Config-error statuses    -> CONFIG_ERROR, not DOWN (§5.2)
+6. Rate limit / legal       -> BLOCKED                (§5.3)
+7. Origin 5xx               -> DOWN                   (§5.2)
+8. Fallback                 -> DEGRADED, low confidence
 ```
 
 Why challenge before status: a WAF commonly returns `503` or `403`. If the config expects `[200, 503]`, checking status first would mark a bot-wall as healthy. If the config expects `[200]`, checking 5xx first would mark it as an outage. Both are wrong.
@@ -147,12 +148,14 @@ Everything except the two policy classes is DOWN. A policy refusal means the pro
 | `tls_cert_expired` | `NotAfter` in the past | DOWN |
 | `tls_cert_not_yet_valid` | `NotBefore` in the future | DOWN |
 | `tls_cert_mismatch` | SAN does not cover host | DOWN |
-| `tls_cert_untrusted` | chain does not validate to system roots | DOWN |
+| `tls_cert_untrusted` | chain does not validate to system roots (the server answered; an incomplete chain is the common case) | **DEGRADED**, medium confidence |
 | `tls_protocol` | no shared version/cipher | DOWN |
 | `tls_reset_after_hello` | RST immediately after ClientHello, repeatedly | **BLOCKED_TLS** (low confidence) |
 | `tls_issuer_unexpected` | issuer outside learned set (§3.5) | `UNKNOWN` with high confidence, one-time flag; `TAMPER` is a verdict that needs a second signal |
 
 `tls_reset_after_hello` is ambiguous: it is either JA3-based blocking or a middlebox. Only classify as `BLOCKED_TLS` when the same host answers other probe types successfully and the reset is reproducible. Otherwise treat as DOWN.
+
+An untrusted chain means the server answered and completed the handshake, but its certificate does not validate against our trust store. That is a degraded path, not proof the site is down for everyone, so `tls_cert_untrusted` is `DEGRADED` with medium confidence and the reason "tls_cert_untrusted: the site answered but its certificate chain is not trusted from here". `tls_cert_expired`, `tls_cert_mismatch`, and `tls_cert_invalid` keep their existing `DOWN` classification.
 
 ### 3.5 Certificate pinning — the right way
 
@@ -286,18 +289,18 @@ A status admitted by the range **or** the list is accepted; with neither, the de
 | 200–299 | evaluate semantic | |
 | 300–399 | follow, up to max | |
 | 401 | `BLOCKED` (auth wall) | We are not authenticated; service is fine |
-| 403 | `BLOCKED` after challenge check | Never an outage |
+| 403 | `BLOCKED` after challenge and CloudFront checks | Never an outage |
 | **404** | **`CONFIG_ERROR`** | Your probe path is wrong. **Not** an outage. |
-| 405 | retry with `GET`; then `CONFIG_ERROR` | Often HEAD-only rejection |
+| 405 | challenge check first; retry with `GET`; then `CONFIG_ERROR` | Often HEAD-only rejection |
 | 407 | `CONFIG_ERROR` | Proxy auth |
 | 408 | `DOWN` | Origin gave up |
 | **410** | **`CONFIG_ERROR`** | Path gone |
 | **429** | **`BLOCKED`** | Rate limited. Honour `Retry-After`. |
 | **451** | **`BLOCKED`** | Unavailable for legal reasons |
 | 500 | `DOWN` | |
-| 502 | `DOWN` | |
-| 503 | challenge check first, else `DOWN` | WAFs love 503 |
-| 504 | `DOWN` | |
+| 502 | CloudFront error page first, else `DOWN` | |
+| 503 | challenge and CloudFront checks first, else `DOWN` | WAFs love 503 |
+| 504 | CloudFront error page first, else `DOWN` | |
 | 520–527 | `DOWN` | Cloudflare origin errors (real failures) |
 | 530 | `DOWN` | Cloudflare origin DNS failure |
 | **999** | **`BLOCKED`** | LinkedIn's non-standard block |
@@ -305,6 +308,8 @@ A status admitted by the range **or** the list is accepted; with neither, the de
 | other 5xx | `DOWN` | |
 
 `CONFIG_ERROR` is a distinct, visible state — the target renders with a wrench badge and appears in a "config problems" list. It never contributes to health. This single rule eliminates the most common source of false alarms in naive monitors: a 404 on a path that used to exist.
+
+A CloudFront generated error page is the edge refusing this client, not the origin failing for everyone. A 403, 502, 503, or 504 whose `x-cache` header is `Error from cloudfront` is `BLOCKED` with medium confidence and the reason "cloudfront error page (edge refused this client)". The same status without that header keeps its normal mapping, so a genuine origin 503 is still `DOWN`.
 
 ### 5.3 Redirect signatures
 
@@ -330,6 +335,7 @@ A redirect target matching any of these means the chain was challenged:
 |---|---|
 | `cf-mitigated: challenge` | Cloudflare |
 | `x-amzn-waf-action: challenge` \| `captcha` | AWS WAF |
+| `x-amzn-waf-action` with any non-empty value on a 202 | AWS WAF |
 | `x-iinfo` present **and** status is not 2xx | Imperva (a bare `x-iinfo` on a 200/206 is normal; a real challenge also has a body/redirect marker or a blocking status) |
 | `x-datadome` present | DataDome |
 | `x-px-*` present | PerimeterX / HUMAN |
@@ -340,7 +346,7 @@ A redirect target matching any of these means the chain was challenged:
 
 ### 6.2 Body markers
 
-Match case-insensitively in the first 32 KB.
+Match case-insensitively in the first 32 KB. AWS WAF answers a blocked request with a 202 or 405 and an integration script; the three AWS markers below are signatures only on those statuses, so an ordinary page that happens to mention them is not a challenge.
 
 | Marker | Vendor |
 |---|---|
@@ -362,6 +368,7 @@ Match case-insensitively in the first 32 KB.
 | `Radware Bot Manager Captcha` | Radware |
 | `Are you a robot?` | generic |
 | `Checking if the site connection is secure` | generic |
+| `awswafintegration`, `aws-waf`, `challenge.js` **+** status 202 or 405 | AWS WAF |
 
 ### 6.3 Cookies
 

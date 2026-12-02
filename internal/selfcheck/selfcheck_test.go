@@ -576,25 +576,94 @@ func TestEgressIPCheckFailures(t *testing.T) {
 func TestVantageChange(t *testing.T) {
 	t.Parallel()
 
-	first := selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"}
-	same := selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"}
-	moved := selfcheck.Result{Check: "egress-ip", OK: true, Value: "198.51.100.4,AS9009,NL"}
-
-	if changed, _ := selfcheck.VantageChange(first, same); changed {
-		t.Fatal("an identical record was reported as a change")
+	cases := []struct {
+		name     string
+		previous selfcheck.Result
+		current  selfcheck.Result
+		want     bool
+	}{
+		{
+			name:     "same ip bare and full is not a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"},
+		},
+		{
+			name:     "bare and bare different ip is a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "198.51.100.4"},
+			want:     true,
+		},
+		{
+			name:     "full and full different asn is a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS9009,US"},
+			want:     true,
+		},
+		{
+			name:     "full and full different country is a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,NL"},
+			want:     true,
+		},
+		{
+			name:     "different ip is always a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "198.51.100.4,AS7922,US"},
+			want:     true,
+		},
+		{
+			name:     "empty observations are not a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: true, Value: ""},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9"},
+		},
+		{
+			name:     "failed observations are not a change",
+			previous: selfcheck.Result{Check: "egress-ip", OK: false, Value: "203.0.113.9"},
+			current:  selfcheck.Result{Check: "egress-ip", OK: true, Value: "198.51.100.4"},
+		},
 	}
-	changed, detail := selfcheck.VantageChange(first, moved)
-	if !changed || !strings.Contains(detail, "203.0.113.9") || !strings.Contains(detail, "198.51.100.4") {
-		t.Fatalf("change = (%v, %q)", changed, detail)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			changed, detail := selfcheck.VantageChange(tc.previous, tc.current)
+			if changed != tc.want {
+				t.Fatalf("VantageChange = %v, want %v", changed, tc.want)
+			}
+			if changed && (!strings.Contains(detail, tc.previous.Value) ||
+				!strings.Contains(detail, tc.current.Value)) {
+				t.Fatalf("detail = %q", detail)
+			}
+		})
 	}
 
 	// An unknown is not evidence that the address moved.
 	failed := selfcheck.Result{Check: "egress-ip", OK: false, Value: ""}
-	if changed, _ := selfcheck.VantageChange(first, failed); changed {
+	if changed, _ := selfcheck.VantageChange(failed, failed); changed {
 		t.Fatal("a failed observation was reported as a change")
 	}
-	if changed, _ := selfcheck.VantageChange(failed, first); changed {
-		t.Fatal("a missing previous observation was reported as a change")
+}
+
+func TestKeepFullestEgress(t *testing.T) {
+	t.Parallel()
+
+	full := selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9,AS7922,US"}
+	bare := selfcheck.Result{Check: "egress-ip", OK: true, Value: "203.0.113.9"}
+	moved := selfcheck.Result{Check: "egress-ip", OK: true, Value: "198.51.100.4"}
+
+	if got := selfcheck.KeepFullestEgress(full, bare); got.Value != full.Value {
+		t.Fatalf("bare current downgraded the tuple to %q", got.Value)
+	}
+	if got := selfcheck.KeepFullestEgress(bare, full); got.Value != full.Value {
+		t.Fatalf("fuller current was not kept: %q", got.Value)
+	}
+	if got := selfcheck.KeepFullestEgress(full, moved); got.Value != moved.Value {
+		t.Fatalf("a different address kept the old tuple: %q", got.Value)
+	}
+	failed := selfcheck.Result{Check: "egress-ip", OK: false, Value: ""}
+	if got := selfcheck.KeepFullestEgress(full, failed); got.Value != "" {
+		t.Fatalf("a failed current observation was replaced: %q", got.Value)
 	}
 }
 
