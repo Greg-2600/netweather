@@ -346,7 +346,15 @@ stay `XN` (not a country, Region unknown).
 
 The IODA feed header timeout was raised to 45s because the feed answers slowly.
 
-### 7.7 Open items
+### 7.7 Bundled SVG country flags: **Implemented (PR #80)**
+
+flag-icons 7.6.0 (MIT) is embedded in the binary and served by the app at `/flag/{cc}.svg`. The flags are used on tiles, country groups, target detail, the atlas and the Tor exit footer. The licence is recorded in `THIRD_PARTY_NOTICES.md`, and a guardrail test covers every SVG.
+
+### 7.8 Target logos: **Implemented (PR #81, migration 0028)**
+
+Each http target gets one polite `GET /favicon.ico` from its own origin through the normal probe path. The fetch has a 64 KB cap and a 5 second timeout, uses the same origin only, accepts sniffed image types only, and caches for 30 days (7 days after a failure). Logos are served from `/logo/{id}` with the generated icon as the fallback. `NETWEATHER_LOGOS=false` disables the feature. `docs/ACCEPTABLE_USE.md` was updated with the owner's approval.
+
+### 7.9 Open items
 
 | Item | Status | Reason |
 |---|---|---|
@@ -357,7 +365,6 @@ The IODA feed header timeout was raised to 45s because the feed answers slowly.
 | Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
 | Quarantine of never up targets, with a badge | **Later** | So a target that has never been UP is not counted in the DOWN totals |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
-| Favicons and bundled SVG flags | **Held** | `internal/ui/icons.go` and `docs/ACCEPTABLE_USE.md` forbid per site fetches, and a vendored asset set needs a licence record first |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |
 | Atlas sections header navigation | **Later** | An open question whether to remove the sections navigation from the Atlas header |
