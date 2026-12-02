@@ -346,6 +346,21 @@ func serve(lg *logging.Logger) error {
 	// The same gate, for the other way a working path can look dead: a low
 	// egress MTU black-holes large handshakes (DESIGN.md §7.5).
 	ag.MTUBlocked = func() bool { return healthGate.Blocked("mtu") }
+	// A wider path failure than either gate above: hostname resolution has
+	// failed, or the reference guard sees the direct vantage failing while Tor
+	// is alive. The store read is cached inside the gate.
+	monitorPathGate := &agent.MonitorPathGate{
+		Resolve: func() bool { return healthGate.Blocked("resolve") },
+		Reference: func() bool {
+			evidence, err := st.MonitorPathEvidence(ctx, "local", time.Now())
+			if err != nil {
+				return false
+			}
+			return store.ReferenceGuard(evidence)
+		},
+		Logger: lg.Logger,
+	}
+	ag.MonitorPathBlocked = monitorPathGate.Blocked
 	if directBudget != nil {
 		ag.Suspend = directBudget.Exhausted
 	}
@@ -382,10 +397,18 @@ func serve(lg *logging.Logger) error {
 	// moves (DESIGN.md §7.5).
 	egressLookup := cymruLookup()
 
+	// The resolve check uses the same system resolver path the probes use for
+	// hostnames, not a private resolver that could outlive a broken path.
+	resolveHosts := splitList(os.Getenv("NETWEATHER_RESOLVE_CHECK_HOSTS"))
+	if len(resolveHosts) == 0 {
+		resolveHosts = selfcheck.DefaultResolveHosts
+	}
+
 	selfRunner := &selfcheck.Runner{Checks: []selfcheck.Check{
 		selfcheck.DiskCheck(dataDir),
 		selfcheck.DNSCheck(instruments.DNS, "1.1.1.1:53", "example.com"),
 		selfcheck.Port53Check(instruments.DNS, instruments.TCP, "1.1.1.1:53", "example.com"),
+		selfcheck.ResolveCheck(directDialer.CheckHost, resolveHosts),
 		selfcheck.MTUCheck(nil),
 		selfcheck.EgressCheck(instruments.TCP, "1.1.1.1:443"),
 		selfcheck.EgressIPCheck(instruments.HTTP, "https://1.1.1.1/cdn-cgi/trace", egressLookup),

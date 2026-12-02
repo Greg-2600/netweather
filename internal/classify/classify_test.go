@@ -605,3 +605,86 @@ func TestPartialContentRequiresTheOptIn(t *testing.T) {
 		t.Error("the default contract did not allow the opt-in")
 	}
 }
+
+func TestMonitorPathGateMakesTransportFailuresUnmeasurable(t *testing.T) {
+	t.Parallel()
+
+	applies := []string{
+		"http_timeout", "http_reset", "dns_timeout", "dns_error",
+		"tcp_timeout", "tls_handshake", "doh_timeout",
+	}
+	for _, class := range applies {
+		got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if got.State != state.Unmeasurable {
+			t.Errorf("%s = %s, want unmeasurable (%s)", class, got.State, got.Reason)
+		}
+		if got.Confidence != classify.High {
+			t.Errorf("%s confidence = %s, want high", class, got.Confidence)
+		}
+		if !strings.Contains(got.Reason, "monitor path") {
+			t.Errorf("%s reason = %q, want the monitor path named", class, got.Reason)
+		}
+		if !strings.HasPrefix(got.Reason, class+":") {
+			t.Errorf("%s reason = %q, want the class prefix", class, got.Reason)
+		}
+
+		// Without the gate the same class is not unmeasurable because of the
+		// monitor path. Some classes have their own visibility rules.
+		plain := classify.Decide(classify.Expected{}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if plain.Reason == got.Reason {
+			t.Errorf("%s without the gate kept the monitor path reason", class)
+		}
+	}
+
+	// An answer proves the path works, and a certificate error or a refused
+	// connection is target truth. None may be hidden by the monitor path gate.
+	for _, class := range []string{
+		"dns_nxdomain", "dns_servfail", "dns_refused", "dns_nodata",
+		"tls_cert_expired", "tls_cert_invalid", "tls_cert_mismatch",
+		"tls_cert_untrusted", "tcp_refused", "doh_nxdomain", "doh_servfail",
+	} {
+		got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("answer"), ErrorClass: class,
+		})
+		if got.State == state.Unmeasurable {
+			t.Errorf("%s under the monitor path gate = %s, want its own state", class, got.State)
+		}
+		if strings.Contains(got.Reason, "monitor path") {
+			t.Errorf("%s reason = %q, want no monitor path claim", class, got.Reason)
+		}
+	}
+
+	// Any received HTTP status is proof the path worked, even a 500.
+	if got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{Status: 500}); got.State != state.Down {
+		t.Fatalf("status 500 = %s, want down", got.State)
+	}
+	if got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{Status: 200}); got.State != state.UpReachability {
+		t.Fatalf("status 200 = %s, want up_reachability", got.State)
+	}
+}
+
+func TestMonitorPathGateKeepsNarrowerGatesFirst(t *testing.T) {
+	t.Parallel()
+
+	// The port 53 reason wins when that gate already applies.
+	got := classify.Decide(classify.Expected{DNSBlocked: true, MonitorPathBlocked: true}, classify.Response{
+		Err: errors.New("timeout"), ErrorClass: "dns_timeout",
+	})
+	if got.State != state.Unmeasurable || !strings.Contains(got.Reason, "port 53") {
+		t.Fatalf("dns_timeout with both gates = (%s, %q), want the port 53 reason", got.State, got.Reason)
+	}
+
+	// The MTU reason wins for the classes it already covers.
+	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake"} {
+		got := classify.Decide(classify.Expected{MTUBlocked: true, MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if got.State != state.Unknown || !strings.Contains(got.Reason, "MTU") {
+			t.Errorf("%s with both gates = (%s, %q), want the MTU reason", class, got.State, got.Reason)
+		}
+	}
+}

@@ -226,6 +226,11 @@ type Agent struct {
 	// where a large handshake can be black-holed. Nil means unknown, treated as
 	// working for the same reason as DNSBlocked.
 	MTUBlocked func() bool
+	// MonitorPathBlocked reports whether the monitor's own path is failing for
+	// more than one reason: hostname resolution has failed its self check, or
+	// the reference guard sees the direct references failing while a Tor
+	// vantage is alive. Nil means unknown, treated as working.
+	MonitorPathBlocked func() bool
 	// Suspend reports whether a self-imposed limit (a daily volume budget, for
 	// example) has stopped this agent. It is not the operator's pause: the
 	// kill switch is Pause/Resume, and this is the vantage's own allowance.
@@ -863,7 +868,11 @@ func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
 	if a.MTUBlocked != nil {
 		mtuBlocked = a.MTUBlocked()
 	}
-	decision := decisionFor(t, res, dnsBlocked, mtuBlocked)
+	monitorPathBlocked := false
+	if a.MonitorPathBlocked != nil {
+		monitorPathBlocked = a.MonitorPathBlocked()
+	}
+	decision := decisionFor(t, res, dnsBlocked, mtuBlocked, monitorPathBlocked)
 
 	detail := decision.Reason
 	if res.Err != nil {
@@ -889,13 +898,16 @@ func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
 // handshake is reachability, not a missing HTTP status. dnsBlocked is the
 // vantage's port-53 health and mtuBlocked its egress MTU health: a transport
 // failure under either measures us, not the target.
-func decisionFor(t Target, res probe.Result, dnsBlocked, mtuBlocked bool) classify.Result {
+func decisionFor(t Target, res probe.Result, dnsBlocked, mtuBlocked, monitorPathBlocked bool) classify.Result {
 	expect := t.Expect
 	if dnsBlocked {
 		expect.DNSBlocked = true
 	}
 	if mtuBlocked {
 		expect.MTUBlocked = true
+	}
+	if monitorPathBlocked {
+		expect.MonitorPathBlocked = true
 	}
 	// NTP is self-health: it can warn about this vantage's clock, but it never
 	// says a target is up or down (CLASSIFIER.md §3.6).

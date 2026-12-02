@@ -350,6 +350,64 @@ func MTUCheck(interfaces func() ([]net.Interface, error)) Check {
 	}
 }
 
+// DefaultResolveHosts are the well known names the resolve check tries. A
+// failure of one name is not a failure of the check; only losing all of them
+// means the monitor cannot resolve names.
+var DefaultResolveHosts = []string{"www.cloudflare.com", "example.com", "www.wikipedia.org"}
+
+// ResolveCheck proves hostname resolution through the same resolver path the
+// probes use. The caller passes the netx dialer's CheckHost method, so this
+// check measures the system resolver instead of a private resolver that could
+// keep working while every hostname probe fails.
+//
+// It fails only when none of the names resolve. One failing name can be a
+// registration or authority problem at that name, not a broken monitor path.
+func ResolveCheck(resolve func(context.Context, string) ([]netip.Addr, error), hosts []string) Check {
+	return Check{
+		Name: "resolve",
+		Run: func(ctx context.Context) (bool, string, string, error) {
+			if resolve == nil {
+				return false, "", "resolver is not configured", nil
+			}
+			if len(hosts) == 0 {
+				hosts = DefaultResolveHosts
+			}
+
+			resolved := 0
+			total := 0
+			details := make([]string, 0, len(hosts))
+			for _, host := range hosts {
+				host = strings.TrimSpace(host)
+				if host == "" {
+					continue
+				}
+				total++
+				addrs, err := resolve(ctx, host)
+				if err != nil {
+					details = append(details, host+": "+errText(err))
+					continue
+				}
+				if len(addrs) == 0 {
+					details = append(details, host+": no addresses")
+					continue
+				}
+				resolved++
+				details = append(details, host+": resolved")
+			}
+			if total == 0 {
+				return false, "", "no hostnames configured", nil
+			}
+
+			value := fmt.Sprintf("%d/%d names resolved", resolved, total)
+			detail := strings.Join(details, "; ")
+			if resolved == 0 {
+				return false, value, detail, nil
+			}
+			return true, value, detail, nil
+		},
+	}
+}
+
 // Port53Check proves both transports to a resolver on port 53 work.
 //
 // A blocked port 53 is the documented false-red source: every DNS anchor times

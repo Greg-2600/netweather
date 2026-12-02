@@ -93,6 +93,13 @@ type Expected struct {
 	// large handshake can be black-holed. A timeout is then a visibility
 	// failure, not proof the target is down (DESIGN.md §7.5).
 	MTUBlocked bool
+
+	// MonitorPathBlocked says the monitor's own path is failing, either because
+	// hostname resolution failed its self check or because the reference guard
+	// sees the direct vantage failing while Tor is alive. Transport failures
+	// that need a working monitor path are then UNMEASURABLE, not target
+	// outages (DESIGN.md §7.5).
+	MonitorPathBlocked bool
 }
 
 var defaultStatuses = []int{200, 203, 204, 301, 302}
@@ -211,6 +218,11 @@ func transport(t Expected, r Response) Result {
 		if t.MTUBlocked && class == "http_timeout" {
 			return Result{state.Unknown, High, class + ": egress MTU is below the floor"}
 		}
+		// A monitor path failure is the other way a working target can look
+		// dead. Keep the MTU reason above when that gate already applies.
+		if t.MonitorPathBlocked {
+			return monitorPathResult(class)
+		}
 		return Result{state.Down, High, class}
 	case class == "http_request":
 		return Result{state.ConfigError, High, class}
@@ -222,6 +234,12 @@ func transport(t Expected, r Response) Result {
 		// firewall turns 250 anchors red (DESIGN.md §7.5).
 		if t.DNSBlocked && (class == "dns_timeout" || class == "dns_error") {
 			return Result{state.Unmeasurable, High, class + ": egress port 53 is blocked"}
+		}
+		// The monitor path gate covers the same classes as the port 53 gate.
+		// It never applies to an answer such as NXDOMAIN or SERVFAIL, because
+		// a reply proves the path works.
+		if t.MonitorPathBlocked && (class == "dns_timeout" || class == "dns_error") {
+			return monitorPathResult(class)
 		}
 		// A resolver that contradicts its own history while the others answer
 		// is an advisory, not an outage (CLASSIFIER.md §3.2).
@@ -235,6 +253,9 @@ func transport(t Expected, r Response) Result {
 		// SERVFAIL means we could not get one, which is visibility, not an
 		// outage. Timeouts arrive as http_timeout above and keep their
 		// endpoint-unreachable meaning.
+		if t.MonitorPathBlocked && strings.HasSuffix(class, "timeout") {
+			return monitorPathResult(class)
+		}
 		if class == "doh_nxdomain" {
 			return Result{state.Down, Medium, class + ": name does not resolve"}
 		}
@@ -251,11 +272,21 @@ func transport(t Expected, r Response) Result {
 		if t.MTUBlocked {
 			return Result{state.Unknown, High, class + ": egress MTU is below the floor"}
 		}
+		if t.MonitorPathBlocked {
+			return monitorPathResult(class)
+		}
 		return Result{state.Down, High, class}
 	case strings.HasPrefix(class, "tcp_"), strings.HasPrefix(class, "tls_"), class == "icmp_unreachable":
 		return Result{state.Down, High, class}
 	default:
 		return Result{state.Unknown, Low, "unclassified transport error: " + class}
+	}
+}
+
+func monitorPathResult(class string) Result {
+	return Result{
+		state.Unmeasurable, High,
+		class + ": monitor path is failing (hostname resolution or the direct vantage), not the target",
 	}
 }
 
