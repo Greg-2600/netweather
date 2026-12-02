@@ -374,7 +374,9 @@ type Control interface {
 }
 
 func loadTemplates() (*template.Template, error) {
-	return template.ParseFS(templateFS, "templates/*.html")
+	return template.New("").Funcs(template.FuncMap{
+		"flagURL": flagURL,
+	}).ParseFS(templateFS, "templates/*.html")
 }
 
 var errNoSource = errors.New("web: Source is required")

@@ -167,6 +167,11 @@ The world view also places its country health markers on a self-contained
 equirectangular projection above the tiles, with approximate city anchors for
 the US hub labels. Those anchors are not verified hosting locations.
 
+Country flags are bundled SVG images from flag-icons, served by the app itself
+at `/flag/{cc}.svg`, so they render on Windows too. They are decorative and
+every country code remains visible as text. The attribution and MIT licence are
+in `THIRD_PARTY_NOTICES.md`.
+
 `/corridors` uses the same projection above its table: configured operator
 labels become approximate city-centre anchors, and a straight line links each
 known pair, wrapping at the antimeridian. The line is a visual link only, not a

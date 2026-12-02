@@ -112,7 +112,18 @@ func New(deps Deps) (http.Handler, error) {
 	}
 	mux.HandleFunc("/icon/", s.requireSession(http.HandlerFunc(s.handleIcon)).ServeHTTP)
 	mux.Handle("/", s.requireSession(http.HandlerFunc(s.handleAtlas)))
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(mux))), nil
+	// /flag/ is public static artwork, like /static: it carries no target or
+	// operator data, so it does not need the session. Dispatch it before mux
+	// path cleaning so a traversal string reaches the strict validator and gets
+	// the same 404 as an unknown code instead of a redirect.
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/flag" || strings.HasPrefix(r.URL.Path, "/flag/") {
+			handleFlag(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(root))), nil
 }
 
 // --- login -----------------------------------------------------------------
@@ -299,9 +310,9 @@ type tileView struct {
 	// LastUp is the "last seen up" timer, set only for a down target.
 	LastUp ageView
 	Aria   string
-	// Flag is the decorative regional indicator pair for the target's learned
-	// country. The country code stays in the aria-label and as text, so the
-	// flag is never the only carrier.
+	// Flag is the bundled flag-icons code for the target's learned country, or
+	// empty when no flag is embedded. The country code stays in the aria-label
+	// and as text, so the flag is never the only carrier.
 	Flag                 string
 	Badge                string
 	BadgeTitle           string
@@ -561,8 +572,8 @@ type groupView struct {
 	// styled quietly: it is a visibility fact, not a failure (DESIGN.md §10.2).
 	Muted   bool
 	Targets []tileView
-	// Flag is the decorative flag for a group built by country. Empty for every
-	// other grouping and for a bucket that is not a real country code.
+	// Flag is the bundled flag-icons code for a group built by country. Empty
+	// for every other grouping and for a code with no embedded flag.
 	Flag string
 	// UpCount is how many members are up (including up by reachability). It is
 	// counted before paging, so a collapsed header can say how many are fine.
@@ -844,7 +855,7 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			LongestDown: longestDown(members, time.Now().UTC()),
 		}
 		if mode == "country" {
-			group.Flag = flagFor(name)
+			group.Flag = flagCode(name)
 		}
 		for _, t := range members {
 			if isUpState(t.State) {
@@ -1413,7 +1424,7 @@ func toTile(t board.Target) tileView {
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagFor(t.Country),
+		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagCode(t.Country),
 		Badge: badge, BadgeTitle: badgeTitle, Icon: iconURL(t.ID),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
@@ -2919,9 +2930,9 @@ type countryView struct {
 	Healthy  bool
 	Counts   []countView
 	Href     string
-	// Flag is the regional-indicator pair for the code. It is decorative: the
-	// code is always rendered as text, so a platform without flag glyphs loses
-	// nothing (DESIGN.md §10.7).
+	// Flag is the bundled flag-icons code, or empty when no flag is embedded.
+	// It is decorative: the code is always rendered as text, so a missing image
+	// loses nothing (DESIGN.md §10.7).
 	Flag string
 	// Feed is the world-view overlay: the highest-severity external event for
 	// this country, labelled with its feed and kind. It is evidence, never a
@@ -3077,23 +3088,6 @@ func corridorLineSegments(from, to [2]float64) []corridorSegment {
 	}
 }
 
-// flagFor maps an ISO-3166-1 alpha-2 code to its regional-indicator pair. An
-// invalid code gets an empty string rather than a guessed flag.
-func flagFor(code string) string {
-	if len(code) != 2 {
-		return ""
-	}
-	code = strings.ToUpper(code)
-	runes := make([]rune, 0, 2)
-	for _, r := range code {
-		if r < 'A' || r > 'Z' {
-			return ""
-		}
-		runes = append(runes, 0x1F1E6+(r-'A'))
-	}
-	return string(runes)
-}
-
 // handleWorld aggregates the board by country. A target with no learned
 // country is counted separately rather than folded into a real code, because
 // "unknown" is not a country.
@@ -3193,7 +3187,7 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			WorstCls: worst.CSSClass(),
 			Glyph:    worst.Glyph(),
 			Healthy:  healthy,
-			Flag:     flagFor(code),
+			Flag:     flagCode(code),
 			Href:     "/?group=country&country=" + url.QueryEscape(code),
 		}
 		for _, st := range []board.State{
@@ -5235,7 +5229,7 @@ func (s *server) torFooter(ctx context.Context) torFooterView {
 	view := torFooterView{Active: true}
 	seen := 0
 	for _, e := range exits {
-		row := torExitView{Country: e.Country, Targets: e.Targets, Flag: flagFor(e.Country)}
+		row := torExitView{Country: e.Country, Targets: e.Targets, Flag: flagCode(e.Country)}
 		if e.Country == "" {
 			row.Label = "Exit country not pinned"
 		} else {

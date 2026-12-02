@@ -1385,7 +1385,7 @@ func TestWorldGroupsByCountry(t *testing.T) {
 		`href="/?group=country&amp;country=US"`,
 		"Down</span>", // the US bucket's worst state is named on the tile
 		// The flag is decorative; the code is the text that always renders.
-		`data-testid="country-flag"`, "🇺🇸",
+		`data-testid="country-flag"`, `src="/flag/us.svg"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("world page missing %q", want)

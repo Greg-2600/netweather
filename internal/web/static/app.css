@@ -326,12 +326,9 @@ body.auth {
   letter-spacing: 0.06em;
 }
 
-/* Decorative: the code is always rendered as text, so a platform without flag
-   glyphs still shows the country (DESIGN.md §10.7). */
-.tile.country .flag {
-  font-size: 1.3rem;
-  line-height: 1;
-}
+/* Decorative: the code is always rendered as text, so a missing image still
+   shows the country (DESIGN.md §10.7). */
+.tile.country .flag { margin-bottom: 0.05rem; }
 
 .tile.country .country-count {
   color: var(--muted);
@@ -1484,9 +1481,19 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
 .tor-footer > summary { cursor: pointer; }
 .tor-footer > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tor-exits { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.2rem; }
-/* Decorative flags next to text that already names the country. */
-.flag { font-style: normal; line-height: 1; }
-.tile .host .flag, .sector-title .flag { font-size: 0.95em; }
+/* Decorative flags next to text that already names the country. The thin
+   neutral border keeps a white flag visible on a light panel and a dark flag
+   visible on a dark one without changing the 20 by 15 box. */
+.flag {
+  display: inline-block;
+  width: 20px;
+  height: 15px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  border: 1px solid rgba(127, 127, 127, 0.45);
+  object-fit: cover;
+  flex: none;
+}
 /* "Last seen up" timers for down items: text first, colour is only a helper. */
 .last-up { display: block; font-size: 0.72rem; color: var(--muted); }
 .sector-down-age { font-size: 0.72rem; font-weight: 500; text-transform: none; color: var(--down); }
