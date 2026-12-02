@@ -32,6 +32,7 @@ func (s *StoreSource) Snapshot(ctx context.Context) ([]Target, error) {
 			Country:              r.Country,
 			State:                r.State,
 			Since:                r.Since,
+			LastUp:               r.LastUp,
 			Stage:                r.Stage,
 			ErrorClass:           r.ErrorClass,
 			HTTPStatus:           r.HTTPStatus,

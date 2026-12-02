@@ -37,6 +37,9 @@ type Target struct {
 	Country string
 	State   State
 	Since   time.Time
+	// LastUp is when the target was last observed up. Zero means no up
+	// observation is on record; the UI says so instead of guessing.
+	LastUp time.Time
 	// Last observation, for the tile's corner badge.
 	Stage      string
 	ErrorClass string

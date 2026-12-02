@@ -260,6 +260,14 @@ changed between two images without it.
   before, no new asset or dependency. The country code stays as text and in the
   tile's `aria-label` (", country DE"), so a flag is never the only carrier, and
   a target without a learned country or with an invalid code gets no flag.
+- Down items show when they were last seen up ("last seen up 3h 12m ago", the
+  absolute time in the title and in a `<time datetime>`) on board tiles, the
+  target detail panel and the incident's affected targets, and group headers
+  show the longest down time. The timer ticks in the browser from a server
+  rendered age with no per second request. **Database migration `0027`** adds
+  the nullable `target_state.last_up_at` and backfills it from retained probes;
+  a pre-migration backup is taken first. A target with no up observation on
+  record says so instead of showing a time.
 
 ### Fixed
 

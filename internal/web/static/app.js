@@ -50,6 +50,10 @@
         if (p.tagName === "DETAILS") p.open = true;
       }
     }
+    // The "last seen up" timer belongs to a down target only; a live update to
+    // any other state removes it rather than leaving a stale line.
+    const lastUp = el.querySelector(".last-up");
+    if (lastUp) lastUp.hidden = d.state !== "down";
 
     const glyph = el.querySelector(".glyph");
     if (glyph) glyph.textContent = d.glyph;

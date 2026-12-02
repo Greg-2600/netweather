@@ -266,6 +266,22 @@ func applyFlapConfidence(ctx context.Context, tx *sql.Tx, p Probe, ts, probeID i
 	return nil
 }
 
+// isUpObservation is true for a probe that reached the target: a full up, or
+// an up by reachability only. It is the raw observation, not the confirmed
+// state, so a single good probe during an outage still counts as "seen up".
+func isUpObservation(st state.State) bool {
+	return st == state.Up || st == state.UpReachability
+}
+
+// lastUpOnInsert is the first last_up_at for a new target_state row: the probe
+// time when it was up, otherwise NULL (no up observation on record).
+func lastUpOnInsert(st state.State, ts int64) any {
+	if isUpObservation(st) {
+		return ts
+	}
+	return nil
+}
+
 func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail string) (*Transition, error) {
 	var (
 		class       string
@@ -340,9 +356,10 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO target_state (
 				target_id, vantage_id, state, since, fail_streak, ok_streak,
-				last_probe_at, last_error
-			) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-			p.TargetID, p.VantageID, next, ts, decision.FailStreak, decision.OKStreak, ts, lastError)
+				last_probe_at, last_error, last_up_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)`,
+			p.TargetID, p.VantageID, next, ts, decision.FailStreak, decision.OKStreak, ts, lastError,
+			lastUpOnInsert(p.State, ts))
 		if err != nil {
 			return nil, fmt.Errorf("store: initial state %s: %w", p.TargetID, err)
 		}
@@ -366,9 +383,14 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE target_state SET
 			state = ?, since = ?, prev_state = COALESCE(?, prev_state),
-			fail_streak = ?, ok_streak = ?, last_probe_at = ?, last_error = NULLIF(?, '')
+			fail_streak = ?, ok_streak = ?, last_probe_at = ?, last_error = NULLIF(?, ''),
+			last_up_at = CASE
+				WHEN ? THEN MAX(COALESCE(last_up_at, 0), ?)
+				ELSE last_up_at
+			END
 		WHERE target_id = ? AND vantage_id = ?`,
 		next, since, prevForRow, decision.FailStreak, decision.OKStreak, ts, lastError,
+		isUpObservation(p.State), ts,
 		p.TargetID, p.VantageID); err != nil {
 		return nil, fmt.Errorf("store: update state %s: %w", p.TargetID, err)
 	}

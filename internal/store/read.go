@@ -133,6 +133,9 @@ type TargetRow struct {
 	Target
 	State state.State
 	Since time.Time
+	// LastUp is the newest probe that observed the target up. Zero means no up
+	// observation is on record.
+	LastUp time.Time
 	// Last observation, for the board's corner badge. Empty stage means
 	// "never probed".
 	Stage      string
@@ -176,7 +179,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), t.measurability,
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
-		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
+		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0), COALESCE(ts.last_up_at, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
 		       EXISTS(SELECT 1 FROM cert_pin cp WHERE cp.target_id = t.id),
@@ -206,6 +209,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		var (
 			row      TargetRow
 			since    int64
+			lastUp   int64
 			notAfter int64
 			dnsAt    int64
 		)
@@ -214,7 +218,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 			&row.Sector, &row.Country, &row.Tier, &row.IntervalS,
 			&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 			&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
-			&row.State, &since,
+			&row.State, &since, &lastUp,
 			&row.Stage, &row.ErrorClass, &row.HTTPStatus,
 			&row.CertIssuer, &notAfter, &row.CertPinned,
 			&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
@@ -224,6 +228,9 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		}
 		if since > 0 {
 			row.Since = time.UnixMilli(since).UTC()
+		}
+		if lastUp > 0 {
+			row.LastUp = time.UnixMilli(lastUp).UTC()
 		}
 		if notAfter > 0 {
 			row.CertNotAfter = time.UnixMilli(notAfter).UTC()

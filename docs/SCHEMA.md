@@ -234,6 +234,7 @@ CREATE TABLE target_state (
     last_probe_at INTEGER NOT NULL,
     last_error    TEXT,
     attributed_to TEXT,                       -- reserved: NULL; LOCAL is presentation (DESIGN.md 3.3)
+    last_up_at    INTEGER,                    -- migration 0027: newest probe that observed the target up (ms); NULL = none on record
     PRIMARY KEY (target_id, vantage_id)
 ) WITHOUT ROWID;
 
@@ -451,6 +452,8 @@ CREATE TABLE maintenance_window (
 ```
 
 A row is a declaration, never a detector verdict: the incidents page shows the window as context so planned work is not read as an outage. State is derived from `completed_at` rather than a separate column that could disagree with it. Completing an already-completed window is a no-op; an unknown id is an error, never a silent discard. The API caps components at 200 characters, reason at 500, the window at 30 days, and any list at 200 rows; the store enforces the list cap independently. These rows stay with the incident log and are not pruned.
+
+**Migration `0027` — `target_state.last_up_at`:** one nullable column, added with `ALTER TABLE ... ADD COLUMN` and backfilled once from the retained `probe` rows (`MAX(ts)` of `up` or `up_reachability` observations per target and vantage, through `probe_target_ts`). It is written by the same transaction that writes `target_state` and only ever moves forward: an `up` or `up_reachability` observation sets it to `MAX(last_up_at, ts)`, any other observation leaves it alone. It is the raw observation, not the confirmed state, so one good probe during an outage counts as "seen up". `NULL` means no up observation is on record (the raw probes are kept for 72 hours, so the backfill cannot see further back), and the UI says "no up observation on record" rather than "never". The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and rolling back is restoring that copy.
 
 ---
 
