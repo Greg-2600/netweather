@@ -90,8 +90,11 @@ type Result struct {
 	// apex answer carried NS/SOA instead of addresses. It is evidence the
 	// zone is served, not a separate target state.
 	Authoritative bool
-	ErrorClass    string
-	Err           error
+	// Server is the DNS nameserver that answered when a target has fallbacks.
+	// It is evidence for the probe detail and is not stored as a target field.
+	Server     string
+	ErrorClass string
+	Err        error
 }
 
 // Failed reports whether the exchange produced a transport-class failure.

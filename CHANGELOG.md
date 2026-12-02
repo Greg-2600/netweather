@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- Country DNS anchors can list up to two fallback nameservers with
+  `nameservers:`. The agent asks them only after the primary fails at the
+  transport, records the answering server in the probe detail, and treats the
+  anchor as down only when every server fails. `netweather seed
+  --country-anchors` fills the list from the delegation and the generator emits
+  it. The 61 IDN country code TLDs now carry their real IANA country code
+  instead of the `XN` placeholder, so region views place them on the map. The
+  90 IDN generic TLDs keep `XN` because they are not tied to a country, and
+  their anchors are named generic TLD rather than ccTLD. No schema, dependency,
+  or outbound call was added.
 - A `resolve` self-check asks the same system resolver path the hostname probes
   use for several well known names and fails only when none resolve. The names
   are configurable with `NETWEATHER_RESOLVE_CHECK_HOSTS`. A new monitor path

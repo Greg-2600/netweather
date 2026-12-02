@@ -63,6 +63,12 @@ type Target struct {
 	// Resolvers is the optional set of DNS servers a dns target asks. Empty
 	// means "just the target's own address". Each entry is host:port on 53.
 	Resolvers []string `yaml:"resolvers"`
+	// Nameservers is the optional fallback list for a dns target. The primary
+	// server stays in Host+Port. The agent asks these in order only when the
+	// primary fails at the transport, so one unreachable nameserver does not
+	// hide an answer from its peers. Each entry is a hostname and the probe
+	// uses port 53.
+	Nameservers []string `yaml:"nameservers"`
 	// StatusURL is the operator's status page for this target, in the same
 	// shape the Statuspage feed accepts. Empty means "no provider mapping",
 	// which the drawer states rather than guessing.
@@ -404,6 +410,30 @@ func validateTarget(t *Target) error {
 			}
 			seen[addr] = struct{}{}
 			t.Resolvers[i] = addr
+		}
+	}
+
+	// nameservers are DNS-only fallbacks. The primary is Host:Port, so an entry
+	// must not repeat it. They are hostnames rather than host:port values
+	// because an anchor's fallbacks always use port 53.
+	if len(t.Nameservers) > 0 {
+		if t.Probe != "dns" {
+			return fmt.Errorf("nameservers are only valid for dns targets, not %q", t.Probe)
+		}
+		if len(t.Nameservers) > 2 {
+			return fmt.Errorf("%d nameservers exceeds the limit of 2", len(t.Nameservers))
+		}
+		seen := map[string]struct{}{t.Host: {}}
+		for i, raw := range t.Nameservers {
+			host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+			if !validHostname(host) {
+				return fmt.Errorf("nameserver %d: invalid host %q", i+1, host)
+			}
+			if _, dup := seen[host]; dup {
+				return fmt.Errorf("nameserver %d duplicates %q", i+1, host)
+			}
+			seen[host] = struct{}{}
+			t.Nameservers[i] = host
 		}
 	}
 

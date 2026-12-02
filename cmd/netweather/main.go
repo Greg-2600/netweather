@@ -745,9 +745,10 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 	out := make([]agent.Target, 0, len(f.Targets))
 	for _, t := range f.Targets {
 		var (
-			url       string
-			address   string
-			resolvers []string
+			url         string
+			address     string
+			resolvers   []string
+			nameservers []string
 		)
 		switch t.Probe {
 		case "http":
@@ -770,6 +771,12 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 			for _, extra := range t.Resolvers {
 				if extra != address {
 					resolvers = append(resolvers, extra)
+				}
+			}
+			for _, ns := range t.Nameservers {
+				fallback := net.JoinHostPort(ns, "53")
+				if fallback != address {
+					nameservers = append(nameservers, fallback)
 				}
 			}
 		}
@@ -809,6 +816,7 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 			Address:      address,
 			Query:        t.QName,
 			Resolvers:    resolvers,
+			Nameservers:  nameservers,
 			Instrument:   t.Probe,
 			Vantage:      "local",
 			Tier:         schedule.Tier(t.Tier),
@@ -931,8 +939,9 @@ func payloadSHA(text string) string {
 func seedPayloadSHA(entries []seed.Entry) string {
 	var b strings.Builder
 	for _, e := range entries {
-		fmt.Fprintf(&b, "%s|%s|%d|%s|%s|%s|%d\n",
-			e.ID, e.Host, e.Port, e.Probe, e.Class, e.Sector, e.Tier)
+		fmt.Fprintf(&b, "%s|%s|%d|%s|%s|%s|%s|%s|%d\n",
+			e.ID, e.Host, e.Port, e.Probe, e.Class, e.Sector, e.Country,
+			strings.Join(e.Nameservers, ","), e.Tier)
 	}
 	return payloadSHA(b.String())
 }
@@ -1015,9 +1024,10 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 		}
 
 		var (
-			url       string
-			address   string
-			resolvers []string
+			url         string
+			address     string
+			resolvers   []string
+			nameservers []string
 		)
 		switch probe {
 		case "http":
@@ -1038,6 +1048,12 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 			// The target server is the first resolver; a second entry enables
 			// the divergence check, exactly as a configured target does.
 			resolvers = append(resolvers, address)
+			for _, ns := range e.Nameservers {
+				fallback := net.JoinHostPort(ns, "53")
+				if fallback != address {
+					nameservers = append(nameservers, fallback)
+				}
+			}
 		}
 
 		// A generated HTTP target has no content assertion, so it is probed
@@ -1057,6 +1073,7 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 			Name:      e.Name,
 			Class:     e.Class,
 			Sector:    e.Sector,
+			Country:   e.Country,
 			Tier:      int(e.Tier),
 			IntervalS: int(interval / time.Second),
 		}); err != nil {
@@ -1067,18 +1084,19 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 		}
 
 		out = append(out, agent.Target{
-			ID:         e.ID,
-			Name:       e.Name,
-			Host:       e.Host,
-			URL:        url,
-			Address:    address,
-			Query:      e.Query,
-			Resolvers:  resolvers,
-			Instrument: probe,
-			Vantage:    "local",
-			Tier:       e.Tier,
-			Interval:   interval,
-			Expect:     expect,
+			ID:          e.ID,
+			Name:        e.Name,
+			Host:        e.Host,
+			URL:         url,
+			Address:     address,
+			Query:       e.Query,
+			Resolvers:   resolvers,
+			Nameservers: nameservers,
+			Instrument:  probe,
+			Vantage:     "local",
+			Tier:        e.Tier,
+			Interval:    interval,
+			Expect:      expect,
 		})
 	}
 	return out, nil

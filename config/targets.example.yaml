@@ -51,11 +51,14 @@ targets:
 
   # An anchor may use an IP literal; a service target may not. A dns target
   # asks its listed server about qname rather than using the host resolver.
+  # nameservers is optional: up to two hostnames on port 53, tried in order
+  # only when the primary fails at the transport.
   - name: Root server A
     host: 198.41.0.4
     port: 53
     probe: dns
     qname: example.com
+    nameservers: ["b.root-servers.net", "c.root-servers.net"]
     class: network
     tier: 3
     interval_s: 120
