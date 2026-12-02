@@ -1,4 +1,4 @@
-package web
+package web //nolint:testpackage // exercises the unexported age helpers
 
 import (
 	"testing"
