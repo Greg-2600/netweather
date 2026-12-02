@@ -271,6 +271,14 @@ changed between two images without it.
 
 ### Fixed
 
+- External feeds now wait up to 45 seconds for response headers, with a 60
+  second deadline per request, instead of the probe transport's 10 seconds. The
+  IODA events endpoint answers in 13 to 15 seconds from the Azure VM, so the
+  `ioda` feed timed out on every poll even though IODA was healthy. The change
+  applies to a copy of the transport, so the validated dialer, HTTPS only
+  redirects, TLS floor, connection limits and body size limits are unchanged,
+  and target probes keep their 10 second header timeout. No configuration,
+  dependency or secret was added.
 - The shared "latest probe at this vantage" join now pins `probe_target_ts`, so
   the 1000-target fleet's `/api/v1/targets`, `/map`, `/atlas`, and field-trial
   checker stay fast as probe history grows. SQLite was choosing the

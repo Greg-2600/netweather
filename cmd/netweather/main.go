@@ -2880,14 +2880,40 @@ func buildRISStreams(st *store.Store, lg *logging.Logger) []*feeds.RISLiveWS {
 	return []*feeds.RISLiveWS{stream}
 }
 
+// Feed timeouts. The probe transport waits 10 seconds for response headers,
+// which is right for a target but too short for some public feed APIs: IODA's
+// events endpoint answers in 13 to 15 seconds from the Azure VM. A feed polls
+// every 5 to 10 minutes and a stale feed is shown as stale, so a slower, still
+// bounded wait costs nothing and stops a healthy upstream from looking dead.
+const (
+	// feedHeaderTimeout bounds the wait for response headers on one request.
+	feedHeaderTimeout = 45 * time.Second
+	// feedRequestTimeout is the overall deadline for one request, including
+	// the body read, which the body size limits keep small.
+	feedRequestTimeout = 60 * time.Second
+)
+
+// feedTransport returns a copy of base with the feed header timeout. The
+// validated dialer, TLS floor and connection limits are inherited unchanged.
+func feedTransport(base *http.Transport, headerTimeout time.Duration) *http.Transport {
+	tr := base.Clone()
+	tr.ResponseHeaderTimeout = headerTimeout
+	return tr
+}
+
 // feedClient is the HTTP client every feed uses. TLS is required, not assumed:
 // a status page is evidence, and plaintext evidence can be rewritten in
 // transit (THREAT_MODEL.md T32). Redirects are re-checked because the scheme
 // can change mid-chain.
 func feedClient() *http.Client {
+	return newFeedClient(feedTransport(probe.Transport(netx.New()), feedHeaderTimeout))
+}
+
+// newFeedClient wraps a transport with the feed deadline and redirect policy.
+func newFeedClient(tr http.RoundTripper) *http.Client {
 	client := &http.Client{
-		Transport: probe.Transport(netx.New()),
-		Timeout:   20 * time.Second,
+		Transport: tr,
+		Timeout:   feedRequestTimeout,
 	}
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if !strings.EqualFold(req.URL.Scheme, "https") {
