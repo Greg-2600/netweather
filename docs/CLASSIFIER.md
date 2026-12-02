@@ -60,7 +60,7 @@ A lone failure from a corroborating vantage is not even a signal. Tor exits are 
 | `dns_nodata` | RCODE 0, 0 answers, no authoritative NS/SOA | DOWN | **Implemented.** Name exists but has no A/AAAA and the answerer is not a zone authority |
 | `dns_servfail` | RCODE 2 | DOWN | **Implemented.** The wire client reads the RCODE instead of collapsing it |
 | `dns_refused` | RCODE 5 | DOWN | **Implemented.** The resolver answered, so the path works |
-| `dns_timeout` | no response in the target timeout | DOWN | **Implemented.** Default 5s total; one retry on timeout shares that window. `UNMEASURABLE` instead while the `port53` self-check reports this vantage's egress port 53 blocked |
+| `dns_timeout` | no response in the target timeout | DOWN | **Implemented.** Default 5s total; one retry on timeout shares that window. `UNMEASURABLE` instead while the `port53` self-check reports this vantage's egress port 53 blocked, or while the `resolve` self-check or the reference guard reports the monitor path failing |
 | `dns_divergence` | answer outside that resolver's own baseline | **DNS_ANOMALY**; `TAMPER` only with a second signal | **Implemented** for address sets and RCODEs; see §3.2 |
 
 The port-53 gate is a narrow, honest exception: a timeout or transport error while our own `:53` is unreachable measures the vantage, not the destination. It never applies to `dns_nxdomain`, `dns_nodata`, `dns_servfail`, or `dns_refused`, because those are answers rather than silence. A resolver that replied has proven the path works.
@@ -131,7 +131,7 @@ Baselines are per-resolver, per-target, rebuilt on every answer, and reset when 
 | Class | Condition | Candidate state |
 |---|---|---|
 | `tcp_refused` | RST on connect | DOWN |
-| `tcp_timeout` | no SYN-ACK within timeout | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
+| `tcp_timeout` | no SYN-ACK within timeout | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
 | `tcp_reset` | RST mid-stream | DOWN |
 | `tcp_unreachable` | ICMP unreachable | DOWN |
 | `policy_blocked` | destination refused by this monitor's outbound policy | **UNMEASURABLE** |
@@ -143,7 +143,7 @@ Everything except the two policy classes is DOWN. A policy refusal means the pro
 
 | Class | Condition | Candidate state |
 |---|---|---|
-| `tls_handshake` | generic handshake failure | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
+| `tls_handshake` | generic handshake failure | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
 | `tls_cert_expired` | `NotAfter` in the past | DOWN |
 | `tls_cert_not_yet_valid` | `NotBefore` in the future | DOWN |
 | `tls_cert_mismatch` | SAN does not cover host | DOWN |
@@ -202,14 +202,45 @@ after the TLS classes, because Go wraps TLS failures inside `*url.Error`.
 
 | Class | Condition | Candidate state |
 |---|---|---|
-| `http_timeout` | response deadline exceeded | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
-| `http_reset` | connection reset while reading/writing | DOWN |
+| `http_timeout` | response deadline exceeded | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
+| `http_reset` | connection reset while reading/writing | DOWN, or **UNMEASURABLE** while the monitor path gate is on |
 | `http_request` | request could not be constructed (bad URL) | CONFIG_ERROR |
 | `http_error` | any other HTTP-layer failure | UNKNOWN |
 
 A redirect budget of 5 that is exhausted is **not** an error class: the
 instrument returns the last 3xx so the status table can say "unexpected
 redirect", which is more accurate than "network failure".
+
+### 3.8 Monitor path gate
+
+Two facts about the monitor can make a target look dead when it is not. The
+`resolve` self check asks the system resolver for several well known names and
+fails only when none resolve. The reference guard asks the store whether at
+least three reference targets have a state on the direct vantage, at least two
+thirds of them are `DOWN`, `UNKNOWN`, or `UNMEASURABLE`, and at least five
+`target_state` rows on vantages named `tor` or `tor-*` were refreshed in the
+last fifteen minutes with at least half of them up. A missing Tor vantage can
+never trigger the guard.
+
+The agent caches the reference guard for 30 seconds and fails open on a read
+error. While either signal says the monitor path is failing, these classes
+classify `UNMEASURABLE` with high confidence and the reason names the class,
+then "monitor path is failing (hostname resolution or the direct vantage), not
+the target":
+
+- `http_timeout`
+- `http_reset`
+- `dns_timeout`
+- `dns_error`
+- `tcp_timeout`
+- `tls_handshake`
+- a DoH timeout
+
+The gate never applies to an answer such as `dns_nxdomain`, `dns_servfail`,
+`dns_refused`, or `dns_nodata`, to certificate errors, to a received HTTP
+status, or to `tcp_refused`. Those are evidence about the target or proof that
+the path works. When the port 53 or MTU gate already applies, its narrower
+reason wins.
 
 ---
 

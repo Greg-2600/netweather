@@ -724,3 +724,59 @@ func TestRedactEgressValue(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveCheckFailsOnlyWhenNoNameResolves(t *testing.T) {
+	t.Parallel()
+
+	hosts := []string{"one.example", "two.example", "three.example"}
+	resolved := netip.MustParseAddr("203.0.113.10")
+
+	cases := []struct {
+		name       string
+		fail       map[string]bool
+		wantOK     bool
+		wantDetail string
+	}{
+		{name: "all fail", fail: map[string]bool{"one.example": true, "two.example": true, "three.example": true}, wantOK: false, wantDetail: "one.example"},
+		{name: "some fail", fail: map[string]bool{"two.example": true}, wantOK: true, wantDetail: "two.example"},
+		{name: "none fail", fail: map[string]bool{}, wantOK: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolve := func(_ context.Context, host string) ([]netip.Addr, error) {
+				if tc.fail[host] {
+					return nil, errors.New("lookup timed out")
+				}
+				return []netip.Addr{resolved}, nil
+			}
+			ok, value, detail, err := selfcheck.ResolveCheck(resolve, hosts).Run(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v (value %q detail %q)", ok, tc.wantOK, value, detail)
+			}
+			if tc.wantDetail != "" && !strings.Contains(detail, tc.wantDetail) {
+				t.Fatalf("detail = %q, want %q named", detail, tc.wantDetail)
+			}
+			if tc.wantOK && !strings.Contains(value, "/3 names resolved") {
+				t.Fatalf("value = %q, want the resolved count", value)
+			}
+			if !tc.wantOK && value != "0/3 names resolved" {
+				t.Fatalf("value = %q, want zero resolved", value)
+			}
+		})
+	}
+
+	if ok, _, _, _ := selfcheck.ResolveCheck(nil, hosts).Run(context.Background()); ok {
+		t.Fatal("a missing resolver reported success")
+	}
+	if ok, _, _, _ := selfcheck.ResolveCheck(func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{resolved}, nil
+	}, nil).Run(context.Background()); !ok {
+		t.Fatal("the default host set did not resolve")
+	}
+}

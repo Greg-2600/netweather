@@ -277,6 +277,7 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_RATE_LIMIT` | `20` | global probe ceiling in req/s (fractional allowed; cold ramp starts at 2 req/s for 10 min) |
 | `NETWEATHER_DNS_RETRIES` | `1` | extra UDP DNS attempts on timeout, clamped 0–2; shares the 5s budget, never retries answers |
 | `NETWEATHER_DNS_RETRY_DELAY_MS` | `25` | pause between DNS attempts, clamped 0–200ms |
+| `NETWEATHER_RESOLVE_CHECK_HOSTS` | `www.cloudflare.com,example.com,www.wikipedia.org` | comma-separated names the `resolve` self-check tries through the system resolver; the check fails only when none resolve |
 | `NETWEATHER_ENRICH` | on | `false` disables ASN, prefix, and CDN learning |
 | `NETWEATHER_PEERINGDB` / `NETWEATHER_PEERINGDB_URL` | on | exchange-membership labels; `_URL` points at a mirror |
 | `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `ris-live`/`ris` |

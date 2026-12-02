@@ -10,6 +10,20 @@ changed between two images without it.
 
 ### Added
 
+- A `resolve` self-check asks the same system resolver path the hostname probes
+  use for several well known names and fails only when none resolve. The names
+  are configurable with `NETWEATHER_RESOLVE_CHECK_HOSTS`. A new monitor path
+  gate combines that check with a reference guard: at least three direct
+  reference targets, at least two thirds failing, and at least five fresh Tor
+  rows with at least half up. The store read is cached for 30 seconds and fails
+  open. A missing Tor vantage cannot trigger the guard. On the 2026-12-01
+  incident the direct path lost DNS for about eleven hours while Tor kept
+  resolving names; 438 targets were confirmed `DOWN` in one hour because the
+  monitor could not see. This gate makes that condition visible instead of
+  turning the board red.
+- The agent logs `event=monitor_path_blocked` and
+  `event=monitor_path_recovered` once per transition, with the resolve check or
+  reference guard as the reason.
 - An offline accessibility rules pass covers the Atlas, board, login, incidents
   list, incident detail, and target detail pages on every change: one heading,
   a skip link to the main landmark, scoped table headers, labelled controls, and
@@ -197,6 +211,11 @@ changed between two images without it.
 
 ### Changed
 
+- While the monitor path gate is on, `http_timeout`, `http_reset`,
+  `dns_timeout`, `dns_error`, `tcp_timeout`, `tls_handshake`, and DoH timeouts
+  classify `UNMEASURABLE` with high confidence rather than `DOWN`. Answers such
+  as NXDOMAIN, certificate errors, received HTTP statuses, and `tcp_refused`
+  are unchanged, and the port 53 and MTU reasons keep precedence.
 - Atlas live updates no longer reload the whole page: state and snapshot events
   patch tiles and counts in place, so filters, dialogs, and scroll position stay
   put. Corridors now include a 24-hour RTT history graph with baseline markers.

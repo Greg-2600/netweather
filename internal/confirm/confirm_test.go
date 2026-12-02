@@ -221,3 +221,31 @@ func TestFirstObservationEstablishesTheState(t *testing.T) {
 		t.Fatalf("bootstrap = %+v, want the candidate adopted", d)
 	}
 }
+
+func TestUnmeasurableIsVisibilityAndNeverPromotedToDown(t *testing.T) {
+	t.Parallel()
+
+	now := base()
+	rule := confirm.RuleFor(confirm.Service)
+	prev := state.Up
+
+	for i := 0; i < 5; i++ {
+		d := confirm.Decide(confirm.Inputs{
+			Rule: rule, Prev: prev, PrevSince: now.Add(-time.Hour),
+			Candidate: state.Unmeasurable, Now: now,
+		})
+		if d.State == state.Down {
+			t.Fatalf("observation %d promoted UNMEASURABLE to DOWN", i+1)
+		}
+		if d.State != state.Unmeasurable {
+			t.Fatalf("observation %d = %+v, want UNMEASURABLE", i+1, d)
+		}
+		if i == 0 && !d.Changed {
+			t.Fatalf("the first UNMEASURABLE observation did not establish the state: %+v", d)
+		}
+		if d.FailStreak != 0 {
+			t.Fatalf("observation %d fail streak = %d, want 0", i+1, d.FailStreak)
+		}
+		prev = d.State
+	}
+}
