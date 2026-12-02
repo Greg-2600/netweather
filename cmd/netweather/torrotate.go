@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/agent"
@@ -33,6 +34,9 @@ const (
 	torRotateUnavailableGap = 30 * time.Second
 	torRotateVerifyTimeout  = 60 * time.Second
 	torRotateVerifyRetry    = 3 * time.Second
+
+	torRotatePinAttempts = 5
+	torRotatePinRetry    = 5 * time.Second
 )
 
 // torRotation is the one-process exit rotation configuration. Every country is
@@ -235,10 +239,41 @@ func (c torController) pinExit(ctx context.Context, cc string) error {
 		return fmt.Errorf("exit country %q is not a two-letter code", cc)
 	}
 	_, err := c.command(ctx,
-		"SETCONF ExitNodes="+cc+" StrictNodes=1",
+		"SETCONF ExitNodes={"+cc+"} StrictNodes=1",
 		"SIGNAL NEWNYM",
 	)
 	return err
+}
+
+// torPinConnectionError reports whether a pin failed because the control port
+// was not reachable rather than because Tor rejected the request. A Tor process
+// that has just started refuses connections for a few seconds before its
+// control port is ready.
+func torPinConnectionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "use of closed network connection")
 }
 
 // torRotationVerifier checks the country through the same SOCKS hop the probes
@@ -329,8 +364,15 @@ func (r *torRotor) Run(ctx context.Context) {
 				return
 			}
 
-			if err := r.pin(ctx, member.cc); err != nil {
-				warnUnavailable(logger, member, err)
+			pinErr := r.pin(ctx, member.cc)
+			for attempt := 1; pinErr != nil && torPinConnectionError(pinErr) && attempt < torRotatePinAttempts; attempt++ {
+				if err := sleep(ctx, torRotatePinRetry); err != nil {
+					return
+				}
+				pinErr = r.pin(ctx, member.cc)
+			}
+			if pinErr != nil {
+				warnUnavailable(logger, member, pinErr)
 				if err := sleep(ctx, torRotateUnavailableGap); err != nil {
 					return
 				}
