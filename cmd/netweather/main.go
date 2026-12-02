@@ -2686,12 +2686,14 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 		return nil
 	}
 
-	client := feedClient()
+	tuning := feedTuningFromEnv(lg)
+	baseClient := feedClient()
 
 	var out []*feeds.Poller
 	for _, name := range strings.Split(enabled, ",") {
 		switch strings.TrimSpace(name) {
 		case "ioda":
+			client := tuning.clientFor(baseClient, "ioda")
 			ioda := feeds.NewIODA(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2709,9 +2711,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				// DESIGN.md §8.1: IODA is the build-first feed and polls every
 				// five minutes. The other feeds stay at ten, the slow end of
 				// their documented range, because they are corroboration.
-				Every: 5 * time.Minute,
+				Every: tuning.interval("ioda", 5*time.Minute),
 			})
 		case "radar":
+			client := tuning.clientFor(baseClient, "radar")
 			token := strings.TrimSpace(os.Getenv("NETWEATHER_RADAR_TOKEN"))
 			if token == "" {
 				// A feed without its credential is a configuration mistake, not
@@ -2734,9 +2737,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "radar",
 				Source: radar,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("radar", 10*time.Minute),
 			})
 		case "statuspage":
+			client := tuning.clientFor(baseClient, "statuspage")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_STATUSPAGE_URLS"))
 			if raw == "" {
 				lg.Warn("statuspage feed requested without NETWEATHER_STATUSPAGE_URLS",
@@ -2762,9 +2766,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "statuspage",
 				Source: feeds.NewStatuspage(client, urls),
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("statuspage", 5*time.Minute),
 			})
 		case "aws-status":
+			client := tuning.clientFor(baseClient, "aws-status")
 			aws := feeds.NewAWSStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_AWS_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2779,9 +2784,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "aws-status",
 				Source: aws,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("aws-status", 5*time.Minute),
 			})
 		case "gcp-status":
+			client := tuning.clientFor(baseClient, "gcp-status")
 			gcp := feeds.NewGCPStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_GCP_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2796,9 +2802,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "gcp-status",
 				Source: gcp,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("gcp-status", 5*time.Minute),
 			})
 		case "azure-status":
+			client := tuning.clientFor(baseClient, "azure-status")
 			azure := feeds.NewAzureStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_AZURE_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2813,9 +2820,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "azure-status",
 				Source: azure,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("azure-status", 5*time.Minute),
 			})
 		case "atlas":
+			client := tuning.clientFor(baseClient, "atlas")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_ATLAS_MEASUREMENTS"))
 			if raw == "" {
 				lg.Warn("atlas feed requested without NETWEATHER_ATLAS_MEASUREMENTS",
@@ -2852,9 +2860,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "atlas",
 				Source: atlas,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("atlas", 10*time.Minute),
 			})
 		case "ris-live", "ris":
+			client := tuning.clientFor(baseClient, "ris-live")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_RIS_ASNS"))
 			if raw == "" {
 				lg.Warn("ris-live feed requested without NETWEATHER_RIS_ASNS",
@@ -2891,7 +2900,7 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "ris-live",
 				Source: ris,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("ris-live", 10*time.Minute),
 			})
 		}
 	}
@@ -2907,7 +2916,8 @@ func buildLevelPollers(st *store.Store, lg *logging.Logger) []*feeds.LevelPoller
 		return nil
 	}
 
-	client := feedClient()
+	tuning := feedTuningFromEnv(lg)
+	client := tuning.clientFor(feedClient(), "ioda-level")
 	ioda := feeds.NewIODA(client)
 	if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_SUMMARY_URL")); endpoint != "" {
 		if feedURLIsHTTPS(endpoint) {
@@ -2937,7 +2947,7 @@ func buildLevelPollers(st *store.Store, lg *logging.Logger) []*feeds.LevelPoller
 		Feed:   "ioda-level",
 		Source: ioda,
 		Sink:   st,
-		Every:  5 * time.Minute,
+		Every:  tuning.interval("ioda-level", 5*time.Minute),
 	}}
 }
 
@@ -2996,7 +3006,93 @@ const (
 	// feedRequestTimeout is the overall deadline for one request, including
 	// the body read, which the body size limits keep small.
 	feedRequestTimeout = 60 * time.Second
+	// Per-feed overrides stay inside bounds that keep a feed polite and a stale
+	// feed visible. A value outside them is ignored rather than clamped, so a
+	// typo is obvious in the startup warning.
+	minFeedInterval = time.Minute
+	maxFeedInterval = 24 * time.Hour
+	minFeedTimeout  = 5 * time.Second
+	maxFeedTimeout  = 5 * time.Minute
 )
+
+// feedTuning holds per-feed interval and timeout overrides. Both maps are
+// keyed by the feed name used in NETWEATHER_FEEDS.
+type feedTuning struct {
+	intervals map[string]time.Duration
+	timeouts  map[string]time.Duration
+}
+
+// feedTuningFromEnv reads the two override maps. An invalid entry is a startup
+// warning, never a fatal error: the compiled defaults are always safe.
+func feedTuningFromEnv(lg *logging.Logger) feedTuning {
+	return feedTuning{
+		intervals: parseFeedDurations("NETWEATHER_FEED_INTERVALS", minFeedInterval, maxFeedInterval, lg),
+		timeouts:  parseFeedDurations("NETWEATHER_FEED_TIMEOUTS", minFeedTimeout, maxFeedTimeout, lg),
+	}
+}
+
+// parseFeedDurations parses a comma list of feed=duration entries. Unknown
+// feed names are kept: the map is consulted only for feeds that are enabled,
+// so an override for a feed that is off is harmless.
+func parseFeedDurations(setting string, min, max time.Duration, lg *logging.Logger) map[string]time.Duration {
+	raw := strings.TrimSpace(os.Getenv(setting))
+	if raw == "" {
+		return nil
+	}
+	out := make(map[string]time.Duration)
+	for _, entry := range splitList(raw) {
+		name, value, ok := strings.Cut(entry, "=")
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = strings.TrimSpace(value)
+		if !ok || name == "" || value == "" {
+			lg.Warn("feed override is not feed=duration; ignoring it",
+				"event", "feed_config_invalid", "component", "feeds",
+				"setting", setting, "value", entry)
+			continue
+		}
+		d, err := time.ParseDuration(value)
+		if err != nil || d < min || d > max {
+			lg.Warn("feed override duration is invalid or out of range; ignoring it",
+				"event", "feed_config_invalid", "component", "feeds",
+				"setting", setting, "feed", name, "value", value,
+				"min", min, "max", max)
+			continue
+		}
+		out[name] = d
+	}
+	return out
+}
+
+// interval returns the override for a feed, or the compiled default.
+func (t feedTuning) interval(feed string, fallback time.Duration) time.Duration {
+	if d := t.intervals[feed]; d > 0 {
+		return d
+	}
+	return fallback
+}
+
+// clientFor returns a client with the feed's timeout override, or the shared
+// default client when none is set. The transport keeps the same guarded dialer
+// and TLS floor in either case.
+func (t feedTuning) clientFor(base *http.Client, feed string) *http.Client {
+	if d := t.timeouts[feed]; d > 0 {
+		return feedClientWithTimeout(d)
+	}
+	return base
+}
+
+// feedClientWithTimeout builds a feed client whose overall deadline is timeout.
+// The header wait cannot exceed that deadline, so a short override still fails
+// promptly rather than waiting for the default header timeout.
+func feedClientWithTimeout(timeout time.Duration) *http.Client {
+	headerTimeout := feedHeaderTimeout
+	if timeout < headerTimeout {
+		headerTimeout = timeout
+	}
+	client := newFeedClient(feedTransport(probe.Transport(netx.New()), headerTimeout))
+	client.Timeout = timeout
+	return client
+}
 
 // feedTransport returns a copy of base with the feed header timeout. The
 // validated dialer, TLS floor and connection limits are inherited unchanged.

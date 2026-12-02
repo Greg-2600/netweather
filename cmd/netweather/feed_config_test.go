@@ -35,6 +35,8 @@ func clearFeedEnv(t *testing.T) {
 		"NETWEATHER_ATLAS_URL",
 		"NETWEATHER_RIS_ASNS",
 		"NETWEATHER_RIS_URL",
+		"NETWEATHER_FEED_INTERVALS",
+		"NETWEATHER_FEED_TIMEOUTS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -140,6 +142,72 @@ func TestBuildFeedPollersUsesCompiledDefaults(t *testing.T) {
 		if pollers[i].Every != every {
 			t.Errorf("%s interval = %v, want %v", pollers[i].Feed, pollers[i].Every, every)
 		}
+	}
+}
+
+func TestBuildFeedPollersAppliesPerFeedOverrides(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Setenv("NETWEATHER_FEEDS",
+		"ioda,radar,statuspage,aws-status,gcp-status,azure-status,atlas,ris-live")
+	t.Setenv("NETWEATHER_RADAR_TOKEN", "radar-token")
+	t.Setenv("NETWEATHER_STATUSPAGE_URLS", "https://status.example")
+	t.Setenv("NETWEATHER_ATLAS_MEASUREMENTS", "1001")
+	t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+	// The invalid and out-of-range entries must be ignored, not clamped, and
+	// must leave the compiled default in place.
+	t.Setenv("NETWEATHER_FEED_INTERVALS",
+		"ioda=15m, radar=30m, statuspage=soon, aws-status=30s, "+
+			"gcp-status=90m, azure-status=25h, atlas=2h, ris-live=45m, unknown=3m")
+	t.Setenv("NETWEATHER_FEED_TIMEOUTS",
+		"ioda=90s, radar=5s, statuspage=1s, aws-status=10m, "+
+			"gcp-status=20s, azure-status=20s, atlas=20s, ris-live=20s")
+
+	pollers := buildFeedPollers(st, lg)
+	if len(pollers) != 8 {
+		t.Fatalf("pollers = %d, want 8: %+v", len(pollers), pollers)
+	}
+
+	wantEvery := []time.Duration{
+		15 * time.Minute, 30 * time.Minute, 5 * time.Minute, 5 * time.Minute,
+		90 * time.Minute, 5 * time.Minute, 2 * time.Hour, 45 * time.Minute,
+	}
+	wantTimeout := []time.Duration{
+		90 * time.Second, 5 * time.Second, feedRequestTimeout, feedRequestTimeout,
+		20 * time.Second, 20 * time.Second, 20 * time.Second, 20 * time.Second,
+	}
+	for i, p := range pollers {
+		if p.Every != wantEvery[i] {
+			t.Errorf("%s interval = %v, want %v", p.Feed, p.Every, wantEvery[i])
+		}
+		if got := feedSourceClient(t, p.Source).Timeout; got != wantTimeout[i] {
+			t.Errorf("%s timeout = %v, want %v", p.Feed, got, wantTimeout[i])
+		}
+	}
+}
+
+func feedSourceClient(t *testing.T, source feeds.Fetcher) *http.Client {
+	t.Helper()
+	switch s := source.(type) {
+	case *feeds.IODA:
+		return s.Client
+	case *feeds.Radar:
+		return s.Client
+	case *feeds.Statuspage:
+		return s.Client
+	case *feeds.RSSStatus:
+		return s.Client
+	case *feeds.GCPStatus:
+		return s.Client
+	case *feeds.Atlas:
+		return s.Client
+	case *feeds.RISLive:
+		return s.Client
+	default:
+		t.Fatalf("unexpected feed source %T", source)
+		return nil
 	}
 }
 
@@ -355,6 +423,36 @@ func TestFeedTransportRaisesOnlyTheHeaderTimeout(t *testing.T) {
 	tr, ok := client.Transport.(*http.Transport)
 	if !ok || tr.ResponseHeaderTimeout != feedHeaderTimeout {
 		t.Fatal("feedClient does not use the feed header timeout")
+	}
+}
+
+func TestFeedClientWithTimeoutClampsTheHeaderWait(t *testing.T) {
+	t.Parallel()
+
+	short := feedClientWithTimeout(5 * time.Second)
+	shortTransport, ok := short.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", short.Transport)
+	}
+	if short.Timeout != 5*time.Second {
+		t.Errorf("client deadline = %v, want 5s", short.Timeout)
+	}
+	if shortTransport.ResponseHeaderTimeout != 5*time.Second {
+		t.Errorf("header timeout = %v, want the shorter 5s deadline",
+			shortTransport.ResponseHeaderTimeout)
+	}
+
+	long := feedClientWithTimeout(2 * time.Minute)
+	longTransport, ok := long.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport = %T, want *http.Transport", long.Transport)
+	}
+	if long.Timeout != 2*time.Minute {
+		t.Errorf("client deadline = %v, want 2m", long.Timeout)
+	}
+	if longTransport.ResponseHeaderTimeout != feedHeaderTimeout {
+		t.Errorf("header timeout = %v, want the default %v",
+			longTransport.ResponseHeaderTimeout, feedHeaderTimeout)
 	}
 }
 

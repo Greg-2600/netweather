@@ -364,14 +364,31 @@ normal stage badge. The live count uses the same rule as the server-rendered
 count. The quarantine is a presentation rule derived from the existing state
 row; it does not change the stored state or the classifier.
 
-### 7.10 Open items
+### 7.10 Per feed overrides: **Implemented**
+
+**Outcome:** an operator can tune one slow or chatty feed without changing the
+compiled cadence for every feed.
+
+- `NETWEATHER_FEED_INTERVALS` and `NETWEATHER_FEED_TIMEOUTS` accept a comma list
+  of `feed=duration` entries, keyed by the `NETWEATHER_FEEDS` name (`ioda`,
+  `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`,
+  `azure-status`, `atlas`, `ris-live`). The interval bounds are 1m–24h and the
+  request deadline bounds are 5s–5m; an invalid or out-of-range entry is a
+  startup warning and the compiled default stays in force.
+- The timeout override rebuilds only that feed's client, so the guarded dialer,
+  TLS floor, redirect policy, and body caps are unchanged. A header wait never
+  exceeds the overall deadline.
+- Acceptance: `TestBuildFeedPollersAppliesPerFeedOverrides` and the
+  `ioda-level` override branch cover valid, malformed, and out-of-range entries
+  offline.
+
+### 7.11 Open items
 
 | Item | Status | Reason |
 |---|---|---|
 | Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
 | Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
 | Faster IODA lookback tuning | **Later** | The IODA feed answers slowly, and PR #72 raised its timeout |
-| Per feed overrides | **Later** | Timeouts and intervals per external feed, not built now |
 | Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |

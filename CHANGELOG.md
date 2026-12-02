@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- Feed polling cadence and request deadlines can be tuned per feed with
+  `NETWEATHER_FEED_INTERVALS` and `NETWEATHER_FEED_TIMEOUTS` (`feed=duration`
+  entries keyed by the `NETWEATHER_FEEDS` name, bounded to 1m–24h and 5s–5m).
+  An invalid entry warns and leaves the compiled default, and the guarded
+  dialer, TLS floor, redirect policy, and body caps are unchanged.
 - DOWN targets that have been probed but have never been observed up are
   quarantined: the board shows a `NEVER UP` badge and counts them as
   `Quarantined` instead of `DOWN`, so a permanently broken target cannot
