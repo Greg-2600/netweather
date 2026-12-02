@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -242,19 +244,135 @@ func TestTargetURL(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		host string
 		port int
 		path string
 		want string
 	}{
-		{443, "", "https://example.com:443/"},
-		{80, "", "http://example.com:80/"},
-		{443, "/robots.txt", "https://example.com:443/robots.txt"},
-		{80, "/health", "http://example.com:80/health"},
+		{"example.com", 443, "", "https://example.com/"},
+		{"example.com", 80, "", "http://example.com/"},
+		{"example.com", 8443, "", "https://example.com:8443/"},
+		{"example.com", 443, "/robots.txt", "https://example.com/robots.txt"},
+		{"example.com", 80, "/health", "http://example.com/health"},
+		{"example.com", 8443, "/status", "https://example.com:8443/status"},
+		{"2001:db8::1", 443, "/", "https://[2001:db8::1]/"},
+		{"2001:db8::1", 8443, "/", "https://[2001:db8::1]:8443/"},
+		{"[2001:db8::1]", 80, "/", "http://[2001:db8::1]/"},
+		{"Example.COM", 443, "", "https://Example.COM/"},
 	}
 	for _, tc := range tests {
-		if got := targetURL("example.com", tc.port, tc.path); got != tc.want {
-			t.Errorf("targetURL(%d, %q) = %q, want %q", tc.port, tc.path, got, tc.want)
+		if got := targetURL(tc.host, tc.port, tc.path); got != tc.want {
+			t.Errorf("targetURL(%q, %d, %q) = %q, want %q", tc.host, tc.port, tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestDoHEndpoint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		host     string
+		port     int
+		explicit string
+		want     string
+	}{
+		{"dns.google", 443, "", "https://dns.google/dns-query"},
+		{"dns.google", 8443, "", "https://dns.google:8443/dns-query"},
+		{"2001:db8::1", 443, "", "https://[2001:db8::1]/dns-query"},
+		{"2001:db8::1", 8443, "", "https://[2001:db8::1]:8443/dns-query"},
+		{"dns.google", 443, "https://dns.google/resolve", "https://dns.google/resolve"},
+	}
+	for _, tc := range tests {
+		if got := dohEndpoint(tc.host, tc.port, tc.explicit); got != tc.want {
+			t.Errorf("dohEndpoint(%q, %d, %q) = %q, want %q", tc.host, tc.port, tc.explicit, got, tc.want)
+		}
+	}
+}
+
+// TestTargetURLKeepsTheDialPortAndDropsTheDefaultHostPort proves the two sides
+// of the URL change: the request URL omits a default port so the Host header is
+// plain, while the transport still dials the scheme's default port. A local
+// listener stands in for the target and records the address the dial received.
+func TestTargetURLKeepsTheDialPortAndDropsTheDefaultHostPort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		port     int
+		tls      bool
+		wantURL  string
+		wantDial string
+		wantHost string
+	}{
+		{"https default", 443, true, "https://example.com/", "example.com:443", "example.com"},
+		{"http default", 80, false, "http://example.com/", "example.com:80", "example.com"},
+		{"https non default", 8443, true, "https://example.com:8443/", "example.com:8443", "example.com:8443"},
+	}
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu      sync.Mutex
+				gotHost string
+				gotDial string
+				dialErr error
+				srv     *httptest.Server
+				handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					gotHost = r.Host
+					mu.Unlock()
+					w.WriteHeader(http.StatusOK)
+				})
+			)
+			if tc.tls {
+				srv = httptest.NewTLSServer(handler)
+			} else {
+				srv = httptest.NewServer(handler)
+			}
+			t.Cleanup(srv.Close)
+			serverAddr := srv.Listener.Addr().String()
+
+			dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+				mu.Lock()
+				gotDial = address
+				mu.Unlock()
+				var d net.Dialer
+				conn, err := d.DialContext(ctx, network, serverAddr)
+				mu.Lock()
+				dialErr = err
+				mu.Unlock()
+				return conn, err
+			}
+			tr := probe.TransportForDial(dial)
+			if tc.tls {
+				pool := x509.NewCertPool()
+				pool.AddCert(srv.Certificate())
+				tr.TLSClientConfig.RootCAs = pool
+			}
+
+			gotURL := targetURL("example.com", tc.port, "")
+			if gotURL != tc.wantURL {
+				t.Fatalf("targetURL = %q, want %q", gotURL, tc.wantURL)
+			}
+			res := probe.NewHTTPWithTransport(tr).Do(context.Background(), gotURL)
+			if res.Failed() {
+				t.Fatalf("probe failed: %s: %v", res.ErrorClass, res.Err)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if dialErr != nil {
+				t.Fatalf("dial: %v", dialErr)
+			}
+			if gotDial != tc.wantDial {
+				t.Errorf("dial address = %q, want %q", gotDial, tc.wantDial)
+			}
+			if gotHost != tc.wantHost {
+				t.Errorf("Host header = %q, want %q", gotHost, tc.wantHost)
+			}
+		})
 	}
 }
 
@@ -290,7 +408,8 @@ targets:
 	if len(got) != 1 {
 		t.Fatalf("targets = %d", len(got))
 	}
-	if got[0].URL != "https://example.com:443/" {
+	// A default HTTPS port is omitted so the Host header stays plain.
+	if got[0].URL != "https://example.com/" {
 		t.Errorf("URL = %q", got[0].URL)
 	}
 	if len(got[0].Expect.Status) != 1 || got[0].Expect.Status[0] != 200 {

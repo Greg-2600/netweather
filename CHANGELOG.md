@@ -271,6 +271,14 @@ changed between two images without it.
 
 ### Fixed
 
+- HTTP and DoH target URLs now omit the port when it is the scheme default
+  (`443` for HTTPS, `80` for HTTP), so the request Host header is
+  `www.example.com` rather than `www.example.com:443`. An explicit non default
+  port is still kept in both the URL and the Host header, IPv6 literals stay
+  bracketed, and the probe still dials the target's port. The old form made
+  several sites reject an otherwise healthy target with 503, 404, 400, 403, or
+  a redirect to an invalid port: `www.usp.br`, `www.du.ae`, `www.ethz.ch`,
+  `www.tim.it`, `www.yna.co.kr`, `www.a1.at`, and `www.australia.gov.au`.
 - External feeds now wait up to 45 seconds for response headers, with a 60
   second deadline per request, instead of the probe transport's 10 seconds. The
   IODA events endpoint answers in 13 to 15 seconds from the Azure VM, so the
