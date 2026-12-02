@@ -317,6 +317,7 @@ type tileView struct {
 	Flag                 string
 	Badge                string
 	BadgeTitle           string
+	Quarantined          bool
 	Icon                 string
 	Port                 int
 	Probe                string
@@ -984,9 +985,14 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// last confirmed state is BLOCKED, so the summary agrees with the quiet
 	// section it is rendered in (DESIGN.md §3.2).
 	counts := make(map[board.State]int)
+	quarantined := 0
 	for _, t := range targets {
 		if t.Measurability == "unmeasurable" {
 			counts[board.StateUnmeasurable]++
+			continue
+		}
+		if neverUp(t) {
+			quarantined++
 			continue
 		}
 		counts[t.State]++
@@ -1133,6 +1139,12 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 				State: string(st), Label: st.Text(), Glyph: st.Glyph(), Class: st.CSSClass(), Count: n,
 			})
 		}
+	}
+	if quarantined > 0 {
+		view.Counts = append(view.Counts, countView{
+			State: "quarantined", Label: "Quarantined", Glyph: "⊘",
+			Class: "state-quarantined", Count: quarantined,
+		})
 	}
 
 	// A dead feed is a failure mode, not a blank space (DESIGN.md P5). The strip
@@ -1433,7 +1445,7 @@ func toTile(t board.Target) tileView {
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagCode(t.Country),
-		Badge: badge, BadgeTitle: badgeTitle, Icon: tileIcon(t),
+		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
 		ASCountry: t.ASCountry, ASName: t.ASName, IXNames: t.IXNames,
@@ -1535,9 +1547,23 @@ func dnsLabel(verdict, confidence, detail, at string) string {
 	return label
 }
 
+// neverUp reports a DOWN target that has been probed but has no up observation
+// on record. Such a target is quarantined from the DOWN total and marked on its
+// tile, so a permanently broken target cannot inflate the outage count
+// (ROADMAP §7.9). A target that has not been probed yet is UNKNOWN, not
+// quarantined.
+func neverUp(t board.Target) bool {
+	return t.State == board.StateDown && t.LastUp.IsZero() && t.Stage != ""
+}
+
 // badgeFor is the corner marker from DESIGN.md §10.2: the stage or status that
-// produced the current state, so a tile says "TLS" or "403" at a glance.
+// produced the current state, so a tile says "TLS" or "403" at a glance. A
+// never-up target shows the quarantine marker instead, because that is the
+// fact a reader needs before treating the red tile as a new outage.
 func badgeFor(t board.Target) (string, string) {
+	if neverUp(t) {
+		return "NEVER UP", "no up observation on record; excluded from the DOWN total"
+	}
 	if t.ErrorClass != "" {
 		switch {
 		case strings.HasPrefix(t.ErrorClass, "dns_"):
@@ -4922,13 +4948,14 @@ func baselineOf(samples []store.CorridorSample) string {
 // --- events ----------------------------------------------------------------
 
 type stateEvent struct {
-	Target string `json:"target"`
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Text   string `json:"state_text"`
-	Glyph  string `json:"glyph"`
-	Class  string `json:"class"`
-	Since  string `json:"since,omitempty"`
+	Target      string `json:"target"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Text        string `json:"state_text"`
+	Glyph       string `json:"glyph"`
+	Class       string `json:"class"`
+	Since       string `json:"since,omitempty"`
+	Quarantined bool   `json:"quarantined,omitempty"`
 }
 
 // stateEventFor is the one wire shape for a tile's state, used by both the
@@ -4941,7 +4968,7 @@ func stateEventFor(t board.Target) stateEvent {
 	return stateEvent{
 		Target: t.Host, Name: t.Name, State: string(t.State),
 		Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since,
+		Class: t.State.CSSClass(), Since: since, Quarantined: neverUp(t),
 	}
 }
 

@@ -354,7 +354,17 @@ flag-icons 7.6.0 (MIT) is embedded in the binary and served by the app at `/flag
 
 Each http target gets one polite `GET /favicon.ico` from its own origin through the normal probe path. The fetch has a 64 KB cap and a 5 second timeout, uses the same origin only, accepts sniffed image types only, and caches for 30 days (7 days after a failure). Logos are served from `/logo/{id}` with the generated icon as the fallback. `NETWEATHER_LOGOS=false` disables the feature. `docs/ACCEPTABLE_USE.md` was updated with the owner's approval.
 
-### 7.9 Open items
+### 7.9 Quarantine of never-up targets: **Implemented**
+
+A DOWN target with at least one probe but no up observation on record is shown
+with a `NEVER UP` badge and counted as `Quarantined`, not `DOWN`, so a target
+that has never worked cannot inflate the outage total. A target that has not
+been probed yet stays `UNKNOWN`, and a target with an up observation keeps its
+normal stage badge. The live count uses the same rule as the server-rendered
+count. The quarantine is a presentation rule derived from the existing state
+row; it does not change the stored state or the classifier.
+
+### 7.10 Open items
 
 | Item | Status | Reason |
 |---|---|---|
@@ -363,7 +373,6 @@ Each http target gets one polite `GET /favicon.ico` from its own origin through 
 | Faster IODA lookback tuning | **Later** | The IODA feed answers slowly, and PR #72 raised its timeout |
 | Per feed overrides | **Later** | Timeouts and intervals per external feed, not built now |
 | Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
-| Quarantine of never up targets, with a badge | **Later** | So a target that has never been UP is not counted in the DOWN totals |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |

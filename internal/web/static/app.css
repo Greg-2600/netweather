@@ -727,6 +727,7 @@ body.auth {
 
 .chip.state-down b { color: #ff9c97; }
 .chip.state-up b { color: #7ee2a8; }
+.chip.state-quarantined b { color: var(--muted); }
 
 .conn {
   position: fixed;
@@ -1355,6 +1356,7 @@ tr.small-coverage { color: var(--muted); }
 .atlas-stat.state-up { border-left: 3px solid var(--up); }
 .atlas-stat.state-down { border-left: 3px solid var(--down); }
 .atlas-stat.state-blocked { border-left: 3px solid var(--unknown); }
+.atlas-stat.state-quarantined { border-left: 3px solid var(--unknown); }
 
 .atlas-projection { margin: 1rem 0 1.5rem; }
 .atlas-projection .atlas-frame {

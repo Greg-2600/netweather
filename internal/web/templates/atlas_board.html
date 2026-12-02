@@ -5,7 +5,8 @@
              href="/targets/{{.ID}}"
              data-testid="tile"
              data-target="{{.Host}}"
-             data-state="{{.State}}"
+             data-state="{{.State}}"{{if .Quarantined}}
+             data-quarantine="true"{{end}}
              aria-label="{{.Aria}}">
             <img class="favicon" src="{{.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">
             <span class="name">{{.Name}}</span>

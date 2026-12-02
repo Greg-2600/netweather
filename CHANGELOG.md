@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- DOWN targets that have been probed but have never been observed up are
+  quarantined: the board shows a `NEVER UP` badge and counts them as
+  `Quarantined` instead of `DOWN`, so a permanently broken target cannot
+  inflate the outage total. The rule is derived from the existing state row on
+  read, and a target that has not been probed yet stays `UNKNOWN`.
 - Target logos are fetched in the background and cached locally. Each enabled
   `http` target is asked once for `/favicon.ico` on its own origin, through the
   same guarded dialer and User-Agent as a probe, with a 5s deadline, 64 KB cap,

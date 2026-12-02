@@ -277,6 +277,20 @@ func TestBadgeForPrefersErrorClass(t *testing.T) {
 	}
 }
 
+func TestBadgeForQuarantinesNeverUpDownTargets(t *testing.T) {
+	target := board.Target{State: board.StateDown, Stage: "http", ErrorClass: "http_timeout"}
+	badge, title := badgeFor(target)
+	if badge != "NEVER UP" || !strings.Contains(title, "excluded from the DOWN total") {
+		t.Fatalf("badgeFor(never up) = %q %q", badge, title)
+	}
+
+	target.LastUp = time.Now().UTC()
+	badge, title = badgeFor(target)
+	if badge != "HTTP" || title != "http_timeout" {
+		t.Fatalf("badgeFor(recovered) = %q %q, want the stage badge", badge, title)
+	}
+}
+
 func TestTileWeightCapsAndClampsNegativeDuration(t *testing.T) {
 	if tileWeight(board.StateDown, -time.Hour) != tileWeight(board.StateDown, 0) {
 		t.Fatal("negative duration was not treated as zero")
