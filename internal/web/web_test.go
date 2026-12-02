@@ -752,7 +752,7 @@ func TestBoardTileBadgeShowsTheStage(t *testing.T) {
 	m := board.NewMemory(
 		board.Target{
 			ID: "1", Name: "Chase", Host: "chase.com", State: board.StateDown,
-			Stage: "tls", ErrorClass: "tls_cert_expired",
+			Stage: "tls", ErrorClass: "tls_cert_expired", LastUp: time.Now().Add(-time.Hour),
 		},
 		board.Target{
 			ID: "2", Name: "United", Host: "united.com", State: board.StateBlocked,
@@ -777,6 +777,72 @@ func TestBoardTileBadgeShowsTheStage(t *testing.T) {
 			t.Errorf("board missing badge %q", want)
 		}
 	}
+}
+
+func TestBoardQuarantinesNeverUpTargets(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	m := board.NewMemory(
+		board.Target{
+			ID: "1", Name: "Failing", Host: "failing.example", State: board.StateDown,
+			Stage: "http", ErrorClass: "http_timeout",
+		},
+		board.Target{
+			ID: "2", Name: "Recovered", Host: "recovered.example", State: board.StateDown,
+			Stage: "http", ErrorClass: "http_timeout", LastUp: now.Add(-time.Hour),
+		},
+		board.Target{
+			ID: "3", Name: "Fresh", Host: "fresh.example", State: board.StateUnknown,
+		},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	for _, want := range []string{
+		`data-testid="count-quarantined"`,
+		`data-testid="count-down"`,
+		`data-testid="tile-badge"`,
+		`>NEVER UP<`,
+		`data-target="failing.example"`,
+		`data-quarantine="true"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("board missing %q", want)
+		}
+	}
+	if got := countChip(page, "down"); got != 1 {
+		t.Errorf("down count = %d, want only the recovered target", got)
+	}
+	if got := countChip(page, "quarantined"); got != 1 {
+		t.Errorf("quarantined count = %d, want 1", got)
+	}
+	if got := strings.Count(page, `data-quarantine="true"`); got != 1 {
+		t.Errorf("quarantine markers = %d, want 1", got)
+	}
+	if strings.Contains(page, `data-target="recovered.example" data-quarantine`) {
+		t.Error("a target with an up observation was quarantined")
+	}
+}
+
+func countChip(page, state string) int {
+	re := regexp.MustCompile(`(?s)data-testid="count-` + state + `".*?<b>(\d+)</b>`)
+	m := re.FindStringSubmatch(page)
+	if len(m) != 2 {
+		return -1
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 func TestBoardFocusHidesHealthyTargets(t *testing.T) {
