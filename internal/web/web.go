@@ -356,10 +356,9 @@ type IncidentAnnotator interface {
 	AnnotateIncident(ctx context.Context, id, annotation string, at time.Time) error
 }
 
-// Control is the probe kill switch, shared with the API.
+// Control reports the probe kill switch state, which the API owns. The browser
+// surface only displays it: there is no pause or resume control in the UI.
 type Control interface {
-	Pause()
-	Resume()
 	Paused() bool
 }
 

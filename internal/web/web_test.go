@@ -2257,7 +2257,7 @@ func TestCoveragePageUnavailableWithoutSource(t *testing.T) {
 	}
 }
 
-func TestPauseButtonControlsProbing(t *testing.T) {
+func TestNoPauseControlInTheBrowserUI(t *testing.T) {
 	t.Parallel()
 
 	control := &fakeControl{}
@@ -2270,74 +2270,51 @@ func TestPauseButtonControlsProbing(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := body(t, resp)
-	if !strings.Contains(page, `data-testid="probe-toggle"`) || !strings.Contains(page, "Pause probing") {
-		t.Fatalf("pause control missing:\n%s", page)
+	for _, gone := range []string{`data-testid="probe-toggle"`, "Pause probing", "Resume probing", `action="/pause"`, `action="/resume"`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("page still contains %q", gone)
+		}
 	}
 	if strings.Contains(page, `data-testid="paused-banner"`) {
 		t.Fatal("paused banner shown while running")
 	}
 
+	// The browser surface no longer has pause or resume routes.
 	csrf := csrfFrom(t, page)
-	resp, err = client.PostForm(ts.URL+"/pause", url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
+	for _, path := range []string{"/pause", "/resume"} {
+		resp, err = client.PostForm(ts.URL+path, url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = body(t, resp)
+		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s status = %d, want 404 or 405", path, resp.StatusCode)
+		}
 	}
-	page = body(t, resp)
-	if !control.Paused() {
-		t.Fatal("control was not paused")
-	}
-	if !strings.Contains(page, `data-testid="paused-banner"`) || !strings.Contains(page, "Resume probing") {
-		t.Fatalf("paused state not rendered:\n%s", page)
-	}
-
-	resp, err = client.PostForm(ts.URL+"/resume", url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
-	}
-	page = body(t, resp)
 	if control.Paused() {
-		t.Fatal("control was not resumed")
-	}
-	if strings.Contains(page, `data-testid="paused-banner"`) {
-		t.Fatal("banner survived resume")
+		t.Fatal("a browser request paused probing")
 	}
 }
 
-func TestPauseRequiresCSRF(t *testing.T) {
+func TestPausedBannerStillShowsWhenTheAPIPaused(t *testing.T) {
 	t.Parallel()
 
 	control := &fakeControl{}
+	control.Pause()
 	ts := newServerWithControl(t, testToken, fixture(), control)
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.PostForm(ts.URL+"/pause", url.Values{}) //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = body(t, resp)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	page := body(t, resp)
+	if !strings.Contains(page, `data-testid="paused-banner"`) {
+		t.Fatalf("paused banner missing:\n%s", page)
 	}
-	if control.Paused() {
-		t.Fatal("a CSRF-less request paused probing")
-	}
-}
-
-func TestPauseRequiresSession(t *testing.T) {
-	t.Parallel()
-
-	ts := newServerWithControl(t, testToken, fixture(), &fakeControl{})
-	_, jar := newClient(t)
-	client := noRedirectClient(jar)
-
-	resp, err := client.PostForm(ts.URL+"/pause", url.Values{}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = body(t, resp)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status = %d, want a redirect to login", resp.StatusCode)
+	if strings.Contains(page, "Resume probing") {
+		t.Fatal("the UI must not offer a resume button")
 	}
 }
 

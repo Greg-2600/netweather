@@ -234,6 +234,11 @@ changed between two images without it.
 - The Atlas page no longer shows its intro text ("Everything, all tabs", the
   explanatory paragraph, and the "One map, every view" heading). The page
   heading stays in the document as visually hidden text for screen readers.
+- The "Pause probing" and "Resume probing" button is removed from the browser
+  UI, together with the browser only `/pause` and `/resume` routes. The probe
+  kill switch stays available through `POST /api/v1/pause` and
+  `POST /api/v1/resume`, and the "Probing is paused" banner still shows when
+  the API has paused probing.
 
 ### Fixed
 
