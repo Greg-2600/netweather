@@ -42,7 +42,7 @@ func handleFlag(w http.ResponseWriter, r *http.Request) {
 	// The image is inert artwork: no script, no network, no navigation. This
 	// replaces the page policy for this response only.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	_, _ = w.Write(data)
+	_, _ = w.Write(data) //nolint:gosec // data is an embedded static SVG asset, not user input.
 }
 
 // flagCode normalises a country code to the lower-case flag-icons stem used by

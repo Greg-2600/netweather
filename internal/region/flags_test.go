@@ -1,4 +1,4 @@
-package region
+package region //nolint:testpackage // white-box test iterates the unexported byCountry map
 
 import (
 	"testing"
