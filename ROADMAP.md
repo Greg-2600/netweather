@@ -12,7 +12,8 @@ Legend: **Shipped** · **Now** (release hardening) · **Next** (phase 3) ·
 
 ## 1. Where we are
 
-**MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later).
+**MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later). The
+2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
 Verified on the current project tree:
 
@@ -298,7 +299,74 @@ status-page capabilities need separate data and delivery boundaries.
 
 ---
 
-## 7. How work is accepted
+## 7. Monitor accuracy and Tor exits (2026-12-01 DOWN analysis)
+
+On 2026-12-01 about 438 of 1000 targets showed DOWN for roughly 11 hours. The
+direct vantage lost DNS (cluster DNS), while Tor kept resolving, and a bad
+target list added false DOWNs. The entries below record what shipped and what
+stays open, limited to what the evidence showed.
+
+### 7.1 Tor exit rotation: **Implemented (PR #75)**
+
+One Tor process cycles through real exit countries. `NETWEATHER_TOR_EXIT_COUNTRIES`
+defaults to `US,DE,NL,JP,SG,AU,BR`, and `NETWEATHER_TOR_EXIT_SLOT` defaults to
+`5m`. Rotation is country level only, uses Tor's own GeoIP, stores no exit IPs,
+and leaves memory unchanged.
+
+### 7.2 Host header fix: **Implemented (PR #73)**
+
+The default `:443` and `:80` are omitted from the request URL, which fixed seven
+targets that mishandled `Host: name:443`: `www.usp.br`, `www.du.ae`,
+`www.ethz.ch`, `www.tim.it`, `www.yna.co.kr`, `www.a1.at`, and
+`www.australia.gov.au`.
+
+### 7.3 Monitor outage guard and hostname resolve self check: **Implemented (PR #74)**
+
+When the monitor path is failing, confirmations are `UNMEASURABLE` with reason
+`monitor path`, not DOWN. A hostname resolve self check covers the same class of
+failure.
+
+### 7.4 List and classifier fixes: **Implemented (PR #76)**
+
+The Houston airport target is now `www.fly2houston.com`. AWS WAF 202 and
+CloudFront error pages are `BLOCKED`, `tls_cert_untrusted` is `DEGRADED`, false
+`VANTAGE_CHANGED` events are fixed, and the HTTP header timeout is 14s for
+Cathay Pacific and other slow first byte sites. Cathay Pacific is only partly
+fixed: the longer header timeout helps, but first byte can still take 8 to 10
+seconds from the Azure vantage.
+
+### 7.5 Multi nameserver country anchors and IDN country labels: **Implemented (PR #77)**
+
+Up to 3 nameservers are used per ccTLD, and a country anchor is DOWN only when
+all fail. IDN ccTLD anchors now carry real country labels instead of `XN`. The
+61 IDN country code TLDs got their real country while the 90 IDN generic TLDs
+stay `XN` (not a country, Region unknown).
+
+### 7.6 IODA feed header timeout: **Implemented (PR #72)**
+
+The IODA feed header timeout was raised to 45s because the feed answers slowly.
+
+### 7.7 Open items
+
+| Item | Status | Reason |
+|---|---|---|
+| Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
+| Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
+| Faster IODA lookback tuning | **Later** | The IODA feed answers slowly, and PR #72 raised its timeout |
+| Per feed overrides | **Later** | Timeouts and intervals per external feed, not built now |
+| Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
+| Quarantine of never up targets, with a badge | **Later** | So a target that has never been UP is not counted in the DOWN totals |
+| Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
+| Favicons and bundled SVG flags | **Held** | `internal/ui/icons.go` and `docs/ACCEPTABLE_USE.md` forbid per site fetches, and a vendored asset set needs a licence record first |
+| Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
+| Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |
+| Atlas sections header navigation | **Later** | An open question whether to remove the sections navigation from the Atlas header |
+| `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
+| k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
+
+---
+
+## 8. How work is accepted
 
 1. `go run ./internal/devtool verify` is green (format, vet, lint, tests,
    coverage gates, build).
