@@ -313,7 +313,7 @@ SERVICES: list[tuple[str, str, str, str]] = [
     # their history survives.
     ("united", "Skyscanner", "www.skyscanner.com", "airline"),
     ("delta", "WestJet", "www.westjet.com", "airline"),
-    ("american", "Houston, TX hub — IAH airport", "www.flyiah.com", "us/hub"),
+    ("american", "Houston, TX hub — IAH airport", "www.fly2houston.com", "us/hub"),
     ("southwest", "Southwest", "www.southwest.com", "airline"),
     ("jetblue", "JetBlue", "www.jetblue.com", "airline"),
     ("alaska", "Alaska Airlines", "www.alaskaair.com", "airline"),

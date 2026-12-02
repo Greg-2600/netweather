@@ -308,13 +308,37 @@ changed between two images without it.
   several sites reject an otherwise healthy target with 503, 404, 400, 403, or
   a redirect to an invalid port: `www.usp.br`, `www.du.ae`, `www.ethz.ch`,
   `www.tim.it`, `www.yna.co.kr`, `www.a1.at`, and `www.australia.gov.au`.
+- The Houston airport target `svc-american` now uses `www.fly2houston.com`,
+  replacing a host that fails the TLS handshake for everyone. The id, name,
+  sector, and fleet size are unchanged, and both
+  `scripts/gen_fieldtrial_targets.py` and `config/fieldtrial-targets.yaml` were
+  updated so a regeneration reproduces the same file.
+- Egress vantage changes no longer fire when the same address is recorded as a
+  bare IP on one run and `ip,AS<n>,<CC>` on another. The comparison now parses
+  the tuple, compares the address always and the ASN and country only when both
+  sides carry them, and keeps the fullest known tuple for the same address.
+  This prevents the repeated false vantage change rows, 44 for one unchanged
+  address in the live database, which also reset baselines.
+- `tls_cert_untrusted` is now `DEGRADED` with medium confidence and the reason
+  "tls_cert_untrusted: the site answered but its certificate chain is not
+  trusted from here". Expired, mismatched, and otherwise invalid certificates
+  keep their existing `DOWN` classification.
+- AWS WAF challenges on a 202 or 405, and CloudFront generated error pages on a
+  403, 502, 503, or 504, now classify `BLOCKED` instead of `DEGRADED` or
+  `DOWN`. This includes the Booking.com 202 case, the vodafone.com.au CloudFront
+  503 case, and the uonbi.ac.ke case. A 503 without the CloudFront error header
+  stays `DOWN`.
+- The HTTP response header timeout is now 14 seconds, still below the 15 second
+  overall deadline, so a site whose first byte takes 8 to 10 seconds, such as
+  Cathay Pacific's `/cx/en_US.html`, gets the full overall bound instead of
+  failing on the shorter header timeout.
 - External feeds now wait up to 45 seconds for response headers, with a 60
   second deadline per request, instead of the probe transport's 10 seconds. The
   IODA events endpoint answers in 13 to 15 seconds from the Azure VM, so the
   `ioda` feed timed out on every poll even though IODA was healthy. The change
   applies to a copy of the transport, so the validated dialer, HTTPS only
   redirects, TLS floor, connection limits and body size limits are unchanged,
-  and target probes keep their 10 second header timeout. No configuration,
+  and target probes keep their 14 second header timeout. No configuration,
   dependency or secret was added.
 - The shared "latest probe at this vantage" join now pins `probe_target_ts`, so
   the 1000-target fleet's `/api/v1/targets`, `/map`, `/atlas`, and field-trial
@@ -386,7 +410,18 @@ changed between two images without it.
 
 ## Classifier
 
-- No classification rule changed. The recorded fixtures pin the existing table:
-  a challenge signature outranks status, a plain 403/429/451 is `BLOCKED`, an
-  origin 5xx is `DOWN`, a 404/405/407/410 is `CONFIG_ERROR`, and a status the
-  contract admits with a missing body marker is `DEGRADED` rather than `DOWN`.
+- `tls_cert_untrusted` is `DEGRADED` with medium confidence, because the server
+  answered and only the chain failed to validate from this vantage. Expired,
+  mismatched, and otherwise invalid certificates remain `DOWN`.
+- AWS WAF is recognised from an `x-amzn-waf-action` header with any non-empty
+  value on a 202, and from the `awswafintegration`, `aws-waf`, or `challenge.js`
+  body markers on a 202 or 405. These are `BLOCKED` signatures like the existing
+  challenge headers and bodies.
+- A CloudFront generated error page on a 403, 502, 503, or 504 with `x-cache:
+  Error from cloudfront` is `BLOCKED` with medium confidence and the reason
+  "cloudfront error page (edge refused this client)". The same status without
+  that header keeps its normal mapping, so a genuine origin 503 is still `DOWN`.
+- The recorded fixtures still pin the existing table: a challenge signature
+  outranks status, a plain 403/429/451 is `BLOCKED`, an origin 5xx is `DOWN`, a
+  404/405/407/410 is `CONFIG_ERROR`, and a status the contract admits with a
+  missing body marker is `DEGRADED` rather than `DOWN`.

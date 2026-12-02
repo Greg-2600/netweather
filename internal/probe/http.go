@@ -157,7 +157,7 @@ func TransportForDial(dial DialFunc) *http.Transport {
 		MaxIdleConnsPerHost:   1,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
+		ResponseHeaderTimeout: 14 * time.Second,
 		ExpectContinueTimeout: time.Second,
 	}
 }

@@ -131,7 +131,7 @@ func TestTLSDefectsAreClassified(t *testing.T) {
 	}{
 		{"expired.test:443", "tls_cert_expired", state.Down},
 		{"mismatch.test:443", "tls_cert_mismatch", state.Down},
-		{"untrusted.test:443", "tls_cert_untrusted", state.Down},
+		{"untrusted.test:443", "tls_cert_untrusted", state.Degraded},
 	}
 
 	for _, tc := range tests {

@@ -25,3 +25,24 @@ func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 		}
 	}
 }
+
+func TestHoustonAirportTargetUsesTheVerifiedHost(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+	found := false
+	for _, target := range f.Targets {
+		if target.ID == "svc-american" {
+			found = true
+			if target.Host != "www.fly2houston.com" {
+				t.Fatalf("svc-american host = %q, want www.fly2houston.com", target.Host)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("svc-american is missing from the field-trial fleet")
+	}
+}
