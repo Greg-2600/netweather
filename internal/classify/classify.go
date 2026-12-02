@@ -284,8 +284,10 @@ func transport(t Expected, r Response) Result {
 }
 
 func monitorPathResult(class string) Result {
-	return Result{state.Unmeasurable, High,
-		class + ": monitor path is failing (hostname resolution or the direct vantage), not the target"}
+	return Result{
+		state.Unmeasurable, High,
+		class + ": monitor path is failing (hostname resolution or the direct vantage), not the target",
+	}
 }
 
 func statusResult(status int) Result {
