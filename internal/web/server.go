@@ -287,16 +287,20 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 // --- board -----------------------------------------------------------------
 
 type tileView struct {
-	ID                   string
-	Name                 string
-	Host                 string
-	Sector               string
-	State                string
-	Text                 string
-	Glyph                string
-	Class                string
-	Since                string
-	Aria                 string
+	ID     string
+	Name   string
+	Host   string
+	Sector string
+	State  string
+	Text   string
+	Glyph  string
+	Class  string
+	Since  string
+	Aria   string
+	// Flag is the decorative regional indicator pair for the target's learned
+	// country. The country code stays in the aria-label and as text, so the
+	// flag is never the only carrier.
+	Flag                 string
 	Badge                string
 	BadgeTitle           string
 	Icon                 string
@@ -555,6 +559,9 @@ type groupView struct {
 	// styled quietly: it is a visibility fact, not a failure (DESIGN.md §10.2).
 	Muted   bool
 	Targets []tileView
+	// Flag is the decorative flag for a group built by country. Empty for every
+	// other grouping and for a bucket that is not a real country code.
+	Flag string
 	// UpCount is how many members are up (including up by reachability). It is
 	// counted before paging, so a collapsed header can say how many are fine.
 	UpCount int
@@ -829,6 +836,9 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			Glyph:    worst.Glyph(),
 			Healthy:  healthy,
 			Targets:  make([]tileView, 0, len(members)),
+		}
+		if mode == "country" {
+			group.Flag = flagFor(name)
 		}
 		for _, t := range members {
 			if isUpState(t.State) {
@@ -1377,6 +1387,10 @@ func toTile(t board.Target) tileView {
 		aria += ", since " + since
 	}
 
+	if t.Country != "" {
+		aria += ", country " + strings.ToUpper(t.Country)
+	}
+
 	badge, badgeTitle := badgeFor(t)
 	if badge != "" {
 		aria += ", " + badgeTitle
@@ -1385,7 +1399,7 @@ func toTile(t board.Target) tileView {
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, Aria: aria,
+		Class: t.State.CSSClass(), Since: since, Aria: aria, Flag: flagFor(t.Country),
 		Badge: badge, BadgeTitle: badgeTitle, Icon: iconURL(t.ID),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,

@@ -18,7 +18,7 @@
   <main id="main">
     <article class="card target-card" data-testid="target-detail">
       <h1>{{.Tile.Name}}</h1>
-      <p class="mono muted">{{.Tile.Host}}</p>
+      <p class="mono muted">{{if .Tile.Flag}}<span class="flag" aria-hidden="true" data-testid="target-flag">{{.Tile.Flag}}</span> {{end}}{{.Tile.Host}}</p>
       <p class="detail-state {{.Tile.Class}}">
         <span class="glyph" aria-hidden="true">{{.Tile.Glyph}}</span>
         <b data-testid="target-state">{{.Tile.Text}}</b>
