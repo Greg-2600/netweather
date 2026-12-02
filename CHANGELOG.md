@@ -239,6 +239,14 @@ changed between two images without it.
   kill switch stays available through `POST /api/v1/pause` and
   `POST /api/v1/resume`, and the "Probing is paused" banner still shows when
   the API has paused probing.
+- Large groups of up targets collapse to save screen space. On the board, a
+  group that has a problem and more than 5 up targets keeps every down,
+  degraded, blocked or otherwise non up tile visible and puts the up tiles in a
+  closed "N up" disclosure; every group header shows its up count. On the
+  Atlas and `/world` country grids, more than 5 countries that are entirely up
+  collapse into a "N countries up" disclosure. A live update that turns an up
+  tile into a problem opens the disclosure, and a search hit opens the
+  enclosing groups.
 
 ### Fixed
 

@@ -1097,6 +1097,19 @@ The page uses three same-origin script tags, no inline script, no external
 reference, and the bounded projection CSP:
 `default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
 
+**Collapsed up groups.** Up items never hide a problem. A board group that has
+any non up target is open by default and shows every non up tile first; when it
+also has more than 5 up targets (`upCollapseThreshold`), those up tiles move into
+a closed native `<details>` disclosure headed "N up". A group that is entirely
+up stays closed as a whole. Every group header shows its up count next to the
+total, so a collapsed header reads group name, total and "N up". The country
+grids apply the same rule: more than 5 countries whose targets are all up sit in
+a "N countries up" disclosure and countries with a problem stay visible. The
+disclosure is plain `<details>/<summary>`, so it is keyboard and screen reader
+accessible without extra ARIA, and its state is not stored. `app.js` opens every
+enclosing `<details>` when a live update turns an up tile into a problem, and
+the Atlas filter opens the enclosing groups of a matching tile.
+
 ### 10.5 Target drawer
 
 Click any tile:

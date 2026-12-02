@@ -97,6 +97,14 @@
         const match = !q || (el.textContent || "").toLowerCase().includes(q);
         el.dataset.filtered = match ? "visible" : "hidden";
       }
+      // A search hit inside a collapsed group must be reachable.
+      if (q) {
+        for (const el of document.querySelectorAll('[data-testid="tile"][data-filtered="visible"]')) {
+          for (let p = el.parentElement; p; p = p.parentElement) {
+            if (p.tagName === "DETAILS") p.open = true;
+          }
+        }
+      }
     };
     input.addEventListener("input", apply);
     document.addEventListener("keydown", (ev) => {

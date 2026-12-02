@@ -552,6 +552,13 @@ type groupView struct {
 	// styled quietly: it is a visibility fact, not a failure (DESIGN.md §10.2).
 	Muted   bool
 	Targets []tileView
+	// UpCount is how many members are up (including up by reachability). It is
+	// counted before paging, so a collapsed header can say how many are fine.
+	UpCount int
+	// CollapseUp is set for a group that has a problem and more than
+	// upCollapseThreshold up members: the up tiles then sit behind a nested
+	// details element while every other state stays visible.
+	CollapseUp bool
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -736,6 +743,49 @@ func normaliseGroupMode(mode string) string {
 	return "sector"
 }
 
+// upCollapseThreshold is the largest number of up targets a group with a
+// problem shows inline. Above it, the up tiles collapse behind a summary so the
+// down, degraded and other attention states stay on screen.
+const upCollapseThreshold = 5
+
+func isUpState(st board.State) bool {
+	return st == board.StateUp || st == board.StateUpReachability
+}
+
+// AttentionTargets are the tiles that stay visible. For a group that does not
+// collapse its up tiles it is every tile.
+func (g groupView) AttentionTargets() []tileView {
+	if !g.CollapseUp {
+		return g.Targets
+	}
+	out := make([]tileView, 0, len(g.Targets))
+	for _, t := range g.Targets {
+		if !isUpTile(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// UpTargets are the up tiles that sit behind the nested disclosure. It is
+// empty unless CollapseUp is set.
+func (g groupView) UpTargets() []tileView {
+	if !g.CollapseUp {
+		return nil
+	}
+	out := make([]tileView, 0, len(g.Targets))
+	for _, t := range g.Targets {
+		if isUpTile(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func isUpTile(t tileView) bool {
+	return t.State == string(board.StateUp) || t.State == string(board.StateUpReachability)
+}
+
 // groupBy groups severity-ordered targets by mode, preserving the incoming
 // order inside each group and putting the group with the worst state first.
 func groupBy(targets []board.Target, mode string) []groupView {
@@ -778,8 +828,12 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			Targets:  make([]tileView, 0, len(members)),
 		}
 		for _, t := range members {
+			if isUpState(t.State) {
+				group.UpCount++
+			}
 			group.Targets = append(group.Targets, toTile(t))
 		}
+		group.CollapseUp = !healthy && group.UpCount > upCollapseThreshold
 		groups = append(groups, group)
 	}
 
@@ -2756,6 +2810,36 @@ type worldView struct {
 	// separate from OverlayNote: an event overlay can be healthy while the level
 	// feed is not, and the page must not silence either fact.
 	LevelNote string
+}
+
+// AttentionCountries are the country tiles that stay visible: any country with
+// a target that is not up.
+func (v worldView) AttentionCountries() []countryView {
+	out := make([]countryView, 0, len(v.Countries))
+	for _, c := range v.Countries {
+		if !c.Healthy {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// UpCountries are the countries whose targets are all up.
+func (v worldView) UpCountries() []countryView {
+	out := make([]countryView, 0, len(v.Countries))
+	for _, c := range v.Countries {
+		if c.Healthy {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CollapseUpCountries is set when more than upCollapseThreshold countries are
+// entirely up, so they sit behind a disclosure and attention countries stay in
+// view.
+func (v worldView) CollapseUpCountries() bool {
+	return len(v.UpCountries()) > upCollapseThreshold
 }
 
 // countryView is one country tile. State is carried as text and glyph as well
