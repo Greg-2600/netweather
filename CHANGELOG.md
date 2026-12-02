@@ -254,6 +254,12 @@ changed between two images without it.
   not active." when Tor is off and "No Tor exit has been used yet." before the
   first probe. Country level only: no exit address or relay fingerprint is read,
   stored or shown. No schema change and no new network call.
+- Country flags are shown consistently: on board tiles beside the host, in the
+  header of a group built by country, and on the target detail page, as well as
+  on the country grids. They are the same decorative regional indicator pairs as
+  before, no new asset or dependency. The country code stays as text and in the
+  tile's `aria-label` (", country DE"), so a flag is never the only carrier, and
+  a target without a learned country or with an invalid code gets no flag.
 
 ### Fixed
 

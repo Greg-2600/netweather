@@ -7,7 +7,7 @@
              aria-label="{{.Aria}}">
             <img class="favicon" src="{{.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">
             <span class="name">{{.Name}}</span>
-            <span class="host">{{.Host}}</span>
+            <span class="host">{{if .Flag}}<span class="flag" aria-hidden="true" data-testid="tile-flag">{{.Flag}}</span> {{end}}{{.Host}}</span>
             {{if .Spark}}<span class="tile-spark mono" data-testid="tile-spark"
                   title="24-hour availability shape" aria-hidden="true">{{.Spark}}</span>{{end}}
             <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> <span class="state-text">{{.Text}}</span>{{if .Local}} <span class="local-path-label" data-testid="local-path">your connection</span>{{end}}</span>
@@ -196,6 +196,7 @@
       <details class="sector{{if .Muted}} muted-group{{end}}" data-testid="sector" data-sector="{{.Name}}" {{if not .Healthy}}open{{end}}>
         <summary class="sector-title {{.WorstCls}}">
           <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
+          {{if .Flag}}<span class="flag" aria-hidden="true" data-testid="sector-flag">{{.Flag}}</span>{{end}}
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
           {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}

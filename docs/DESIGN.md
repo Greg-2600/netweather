@@ -1121,6 +1121,8 @@ country not pinned" instead of guessing a country. Only vantages this process is
 configured to run are shown. The panel never reads, stores or renders an exit IP
 or relay fingerprint, and it makes no GeoIP or other external lookup.
 
+**Flags and icons.** Flags are regional indicator emoji from `flagFor`, decorative (`aria-hidden`) and always paired with the country code as text; an unknown or invalid code gets no flag rather than a guess. Target icons stay the generated initial icons of `/icon/<id>.svg`. Fetching favicons or logos from the targets is deliberately not done: it would add an outbound request per probed site with no measurement justification, which ACCEPTABLE_USE.md forbids, so it needs an explicit decision from the operator and its own guardrail test before anyone builds it. A bundled SVG flag set (for platforms whose fonts have no flag glyphs, such as Windows) would be a vendored third party asset and needs a licence decision first.
+
 ### 10.5 Target drawer
 
 Click any tile:
