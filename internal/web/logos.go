@@ -59,7 +59,7 @@ func (s *server) handleLogo(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "private, max-age=86400")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'")
-			_, _ = w.Write(data)
+			_, _ = w.Write(data) //nolint:gosec // cached image bytes verified by magic number at fetch time, served with a fixed image Content-Type and nosniff, not an HTML context.
 			return
 		}
 	}
