@@ -1607,6 +1607,17 @@ func TestBuildLevelPollersIsOptInAndBounded(t *testing.T) {
 		t.Errorf("summary endpoint = %q, want the compiled default", source.SummaryEndpoint)
 	}
 
+	t.Setenv("NETWEATHER_FEED_INTERVALS", "ioda-level=20m")
+	t.Setenv("NETWEATHER_FEED_TIMEOUTS", "ioda-level=30s")
+	got = buildLevelPollers(st, lg)
+	if got[0].Every != 20*time.Minute {
+		t.Errorf("level interval = %v, want the override 20m", got[0].Every)
+	}
+	source = got[0].Source.(*feeds.IODA)
+	if source.Client.Timeout != 30*time.Second {
+		t.Errorf("level timeout = %v, want the override 30s", source.Client.Timeout)
+	}
+
 	// An out-of-range limit is a warning plus the bounded default, never an
 	// unbounded scrape of every country IODA knows.
 	t.Setenv("NETWEATHER_IODA_LEVEL_LIMIT", "9999")
