@@ -2,6 +2,8 @@ package logo_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -205,5 +207,126 @@ func TestConfigFromEnv(t *testing.T) {
 	t.Setenv("NETWEATHER_LOGOS", "not-a-bool")
 	if _, err := logo.ConfigFromEnv(); err == nil {
 		t.Fatal("malformed NETWEATHER_LOGOS did not fail")
+	}
+}
+
+func TestLoopStopsImmediatelyOnCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	fetcher := &fakeFetcher{result: logo.Result{Status: logo.StatusOK}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	loop := &logo.Loop{Store: &fakeStore{}, Fetcher: fetcher}
+	loop.Run(ctx)
+	if got := fetcher.callCount(); got != 0 {
+		t.Fatalf("fetches = %d, want 0 after cancellation", got)
+	}
+}
+
+func TestLoopLogsAndContinuesAfterStoreError(t *testing.T) {
+	t.Parallel()
+
+	st := &fakeStore{err: errStore}
+	fetcher := &fakeFetcher{result: logo.Result{Status: logo.StatusOK}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var logs []string
+	loop := &logo.Loop{
+		Store: st, Fetcher: fetcher,
+		Logger: slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+			logs = append(logs, string(p))
+			return len(p), nil
+		}), nil)),
+		Sleep: func(time.Duration) { cancel() },
+	}
+	loop.Run(ctx)
+	if got := fetcher.callCount(); got != 0 {
+		t.Fatalf("fetches = %d, want 0 when target lookup fails", got)
+	}
+	if len(logs) == 0 {
+		t.Fatal("store error was not logged")
+	}
+}
+
+func TestLoopUsesInjectedFailureRefreshAndLogger(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	st := &fakeStore{due: []store.LogoTarget{{ID: "a", Host: "a.example", Port: 443}}}
+	fetcher := &fakeFetcher{result: logo.Result{Status: logo.StatusBadType}}
+	loop := &logo.Loop{
+		Store: st, Fetcher: fetcher, FailureRefresh: 3 * 24 * time.Hour,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:    func() time.Time { return now },
+	}
+	if err := loop.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rows := st.savedRows()
+	if len(rows) != 1 {
+		t.Fatalf("saved rows = %d", len(rows))
+	}
+	if !rows[0].NextFetchAt.Equal(now.Add(3 * 24 * time.Hour)) {
+		t.Fatalf("next fetch = %v, want the injected three days", rows[0].NextFetchAt)
+	}
+}
+
+type errStoreType struct{}
+
+func (errStoreType) Error() string { return "store failed" }
+
+var errStore error = errStoreType{}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestConfigFromEnvRejectsMalformedRefreshDays(t *testing.T) {
+	t.Setenv("NETWEATHER_LOGOS", "")
+	t.Setenv("NETWEATHER_LOGO_REFRESH_DAYS", "soon")
+	if _, err := logo.ConfigFromEnv(); err == nil {
+		t.Fatal("malformed NETWEATHER_LOGO_REFRESH_DAYS did not fail")
+	}
+}
+
+type cancelStore struct {
+	calls    int
+	cancelOn int
+	cancel   context.CancelFunc
+}
+
+func (s *cancelStore) TargetsNeedingLogo(context.Context, time.Time, int) ([]store.LogoTarget, error) {
+	s.calls++
+	if s.calls == s.cancelOn {
+		s.cancel()
+	}
+	return nil, nil
+}
+
+func (s *cancelStore) SaveTargetLogo(context.Context, store.TargetLogo) error { return nil }
+
+func TestLoopUsesTimerAndStopsWhenContextIsCancelled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := &cancelStore{cancelOn: 2, cancel: cancel}
+	loop := &logo.Loop{Store: st, Fetcher: &fakeFetcher{}, Interval: time.Nanosecond}
+	loop.Run(ctx)
+	if st.calls != 2 {
+		t.Fatalf("store calls = %d, want the timer then the cancelled wait", st.calls)
+	}
+}
+
+func TestLoopStopsWhenContextIsCancelledDuringWait(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := &cancelStore{cancelOn: 1, cancel: cancel}
+	loop := &logo.Loop{Store: st, Fetcher: &fakeFetcher{}, Interval: time.Hour}
+	loop.Run(ctx)
+	if st.calls != 1 {
+		t.Fatalf("store calls = %d, want a single turn before the cancelled wait", st.calls)
 	}
 }

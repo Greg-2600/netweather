@@ -11,6 +11,7 @@ import (
 
 	"github.com/Greg-2600/netweather/internal/logo"
 	"github.com/Greg-2600/netweather/internal/netx"
+	"github.com/Greg-2600/netweather/internal/probe"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -276,3 +277,144 @@ type errBody struct{}
 
 func (errBody) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 func (errBody) Close() error             { return nil }
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+func TestNewHTTPFetcherUsesProductionDefaults(t *testing.T) {
+	t.Parallel()
+
+	fetcher := logo.NewHTTPFetcher(netx.New(), "netweather/test")
+	if fetcher.Transport == nil {
+		t.Fatal("transport is nil")
+	}
+	if fetcher.UserAgent != "netweather/test" {
+		t.Fatalf("user agent = %q", fetcher.UserAgent)
+	}
+	if fetcher.MaxBytes != logo.MaxBytes || fetcher.Timeout != logo.Timeout {
+		t.Fatalf("limits = %d/%v, want %d/%v", fetcher.MaxBytes, fetcher.Timeout, logo.MaxBytes, logo.Timeout)
+	}
+}
+
+func TestFetchFillsZeroValueLimitsAndUserAgent(t *testing.T) {
+	t.Parallel()
+
+	fetcher := &logo.HTTPFetcher{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if got := req.Header.Get("User-Agent"); got != probe.DefaultUserAgent {
+			t.Errorf("User-Agent = %q, want the probe default", got)
+		}
+		return response(http.StatusOK, "image/png", pngBytes), nil
+	})}
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if !got.OK() {
+		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestFetchRejectsInvalidTargetBeforeDialing(t *testing.T) {
+	t.Parallel()
+
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("dialed an invalid target")
+		return nil, nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "bad host", Port: 443})
+	if got.Status != logo.StatusError || got.Err == nil {
+		t.Fatalf("result = %+v, want a URL error", got)
+	}
+}
+
+func TestFetchRejectsDeclaredOversizeWithoutReading(t *testing.T) {
+	t.Parallel()
+
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		resp := response(http.StatusOK, "image/png", pngBytes)
+		resp.ContentLength = logo.MaxBytes + 1
+		return resp, nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if got.Status != logo.StatusTooLarge {
+		t.Fatalf("status = %q, want too_large", got.Status)
+	}
+}
+
+func TestFetchRejectsStreamedOversizeBody(t *testing.T) {
+	t.Parallel()
+
+	body := make([]byte, logo.MaxBytes+1)
+	copy(body, pngBytes)
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		resp := response(http.StatusOK, "image/png", body)
+		resp.ContentLength = -1
+		return resp, nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if got.Status != logo.StatusTooLarge {
+		t.Fatalf("status = %q, want too_large", got.Status)
+	}
+}
+
+func TestFetchClassifiesTransportTimeoutAsTimeout(t *testing.T) {
+	t.Parallel()
+
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, timeoutErr{}
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if got.Status != logo.StatusTimeout {
+		t.Fatalf("status = %q, want timeout (%v)", got.Status, got.Err)
+	}
+}
+
+func TestFetchRejectsMalformedContentType(t *testing.T) {
+	t.Parallel()
+
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusOK, "image/png; charset=", pngBytes), nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if got.Status != logo.StatusBadType {
+		t.Fatalf("status = %q, want bad_type", got.Status)
+	}
+}
+
+func TestFetchAllowsDefaultHTTPPortRedirect(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			resp := response(http.StatusFound, "text/plain", nil)
+			resp.Header.Set("Location", "http://example.test/favicon.ico")
+			return resp, nil
+		}
+		return response(http.StatusOK, "image/png", pngBytes), nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 80})
+	if !got.OK() || calls != 2 {
+		t.Fatalf("same-origin http redirect = %+v, calls %d", got, calls)
+	}
+}
+
+func TestFetchTreatsExplicitDefaultPortAsSameOrigin(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	fetcher := logo.NewHTTPFetcherWithTransport(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			resp := response(http.StatusFound, "text/plain", nil)
+			resp.Header.Set("Location", "https://example.test:443/favicon.ico")
+			return resp, nil
+		}
+		return response(http.StatusOK, "image/png", pngBytes), nil
+	}), "netweather/test")
+	got := fetcher.Fetch(context.Background(), logo.Target{ID: "t", Host: "example.test", Port: 443})
+	if !got.OK() || calls != 2 {
+		t.Fatalf("explicit default-port redirect = %+v, calls %d", got, calls)
+	}
+}
