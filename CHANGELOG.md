@@ -24,6 +24,16 @@ changed between two images without it.
 - The agent logs `event=monitor_path_blocked` and
   `event=monitor_path_recovered` once per transition, with the resolve check or
   reference guard as the reason.
+- Tor exit rotation lets one Tor process present several real exit countries
+  without starting more sidecars. When `NETWEATHER_TOR=true` and neither
+  `NETWEATHER_TOR_VANTAGES` nor `NETWEATHER_TOR_EXIT_COUNTRY` is set, the
+  monitor switches the exit over the control port one country at a time and
+  probes during each turn. `NETWEATHER_TOR_EXIT_COUNTRIES` sets the list
+  (default `US,DE,NL,JP,SG,AU,BR`) and `NETWEATHER_TOR_EXIT_SLOT` sets the turn
+  length (default `5m`, minimum `30s`, maximum `1h`). The footer then lists
+  several real exit countries with their last seen times. A country that cannot
+  be pinned or verified is skipped and never listed. Memory is unchanged
+  because there is still one Tor process.
 - An offline accessibility rules pass covers the Atlas, board, login, incidents
   list, incident detail, and target detail pages on every change: one heading,
   a skip link to the main landmark, scoped table headers, labelled controls, and
