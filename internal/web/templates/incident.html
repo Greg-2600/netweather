@@ -64,7 +64,7 @@
       <h2 class="section-title">Affected targets</h2>
       {{if .Targets}}
       <ul class="targets mono" data-testid="incident-targets">
-        {{range .Targets}}<li>{{.}}</li>{{end}}
+        {{range .Targets}}<li data-testid="incident-target" data-target-id="{{.ID}}">{{.Label}} {{template "last-up" .LastUp}}</li>{{end}}
       </ul>
       {{else}}
       <p class="muted">No targets recorded.</p>
@@ -142,6 +142,7 @@
       <p><a href="/incidents">← Back to incidents</a></p>
     </article>
   </main>
+  <script src="/static/age.js" defer></script>
 </body>
 </html>
 

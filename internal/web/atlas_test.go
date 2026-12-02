@@ -172,10 +172,10 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 		t.Error("atlas added an IHI chip without a health builder; board omits it")
 	}
 
-	// Same-origin assets only: three external scripts and no inline script,
+	// Same-origin assets only: four external scripts and no inline script,
 	// external references, or stylesheet import.
-	if got := strings.Count(page, "<script"); got != 3 {
-		t.Errorf("script tags = %d, want 3 same-origin files", got)
+	if got := strings.Count(page, "<script"); got != 4 {
+		t.Errorf("script tags = %d, want 4 same-origin files", got)
 	}
 	for _, unwanted := range []string{
 		`<script>`, `src="http`, `href="http`, "@import", `onclick=`, `onload=`,
@@ -184,7 +184,7 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 			t.Errorf("atlas page contains %q; assets must stay same-origin and script-free of inline code", unwanted)
 		}
 	}
-	for _, asset := range []string{`<script src="/static/map.js" defer></script>`, `<script src="/static/app.js" defer></script>`, `<script src="/static/atlas.js" defer></script>`} {
+	for _, asset := range []string{`<script src="/static/map.js" defer></script>`, `<script src="/static/age.js" defer></script>`, `<script src="/static/app.js" defer></script>`, `<script src="/static/atlas.js" defer></script>`} {
 		if !strings.Contains(page, asset) {
 			t.Errorf("atlas page missing %q", asset)
 		}

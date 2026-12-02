@@ -1487,3 +1487,6 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
 /* Decorative flags next to text that already names the country. */
 .flag { font-style: normal; line-height: 1; }
 .tile .host .flag, .sector-title .flag { font-size: 0.95em; }
+/* "Last seen up" timers for down items: text first, colour is only a helper. */
+.last-up { display: block; font-size: 0.72rem; color: var(--muted); }
+.sector-down-age { font-size: 0.72rem; font-weight: 500; text-transform: none; color: var(--down); }

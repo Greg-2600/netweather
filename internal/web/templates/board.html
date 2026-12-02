@@ -214,6 +214,7 @@
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
           {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}
+          {{with .LongestDown}}{{if .Known}}<span class="sector-down-age" data-testid="sector-longest-down">longest down <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="since {{.Title}}">{{.Ago}}</time></span>{{end}}{{end}}
           <span class="sector-worst">{{.Worst}}</span>
         </summary>
         {{template "group-tiles" .}}
@@ -234,6 +235,7 @@
     <a href="/diagnostics">Diagnostics</a> - log ring, backpressure, and active debug scopes.
   </p>
   {{template "tor-footer" .TorFooter}}
+  <script src="/static/age.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

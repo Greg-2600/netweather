@@ -296,6 +296,8 @@ type tileView struct {
 	Glyph  string
 	Class  string
 	Since  string
+	// LastUp is the "last seen up" timer, set only for a down target.
+	LastUp ageView
 	Aria   string
 	// Flag is the decorative regional indicator pair for the target's learned
 	// country. The country code stays in the aria-label and as text, so the
@@ -569,6 +571,9 @@ type groupView struct {
 	// upCollapseThreshold up members: the up tiles then sit behind a nested
 	// details element while every other state stays visible.
 	CollapseUp bool
+	// LongestDown is the longest down duration among the group's members, for
+	// the header. It is the zero value when nothing is down.
+	LongestDown ageView
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -828,14 +833,15 @@ func groupBy(targets []board.Target, mode string) []groupView {
 		}
 
 		group := groupView{
-			Name:     name,
-			Label:    labels[name],
-			Count:    len(members),
-			Worst:    worst.Text(),
-			WorstCls: worst.CSSClass(),
-			Glyph:    worst.Glyph(),
-			Healthy:  healthy,
-			Targets:  make([]tileView, 0, len(members)),
+			Name:        name,
+			Label:       labels[name],
+			Count:       len(members),
+			Worst:       worst.Text(),
+			WorstCls:    worst.CSSClass(),
+			Glyph:       worst.Glyph(),
+			Healthy:     healthy,
+			Targets:     make([]tileView, 0, len(members)),
+			LongestDown: longestDown(members, time.Now().UTC()),
 		}
 		if mode == "country" {
 			group.Flag = flagFor(name)
@@ -1386,6 +1392,14 @@ func toTile(t board.Target) tileView {
 	if since != "" {
 		aria += ", since " + since
 	}
+	lastUp := lastUpAge(t, time.Now().UTC())
+	if lastUp.Show {
+		if lastUp.Known {
+			aria += ", last seen up " + lastUp.Ago + " ago"
+		} else {
+			aria += ", no up observation on record"
+		}
+	}
 
 	if t.Country != "" {
 		aria += ", country " + strings.ToUpper(t.Country)
@@ -1399,7 +1413,7 @@ func toTile(t board.Target) tileView {
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, Aria: aria, Flag: flagFor(t.Country),
+		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagFor(t.Country),
 		Badge: badge, BadgeTitle: badgeTitle, Icon: iconURL(t.ID),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
@@ -2229,7 +2243,7 @@ type incidentDetailView struct {
 	ClosedReason      string
 	Timeline          []incidentTimelineView
 	Attribution       []attributionView
-	Targets           []string
+	Targets           []incidentTargetView
 	Corroboration     []corroborationView
 	CorroborationNote string
 	Annotation        string
@@ -2240,6 +2254,39 @@ type incidentDetailView struct {
 	// keeps an old incident readable after the raw 72-hour window is pruned.
 	Archive     []probeView
 	ArchiveNote string
+}
+
+// incidentTargetView is one affected target on the incident page. LastUp is set
+// only while the target is currently down.
+type incidentTargetView struct {
+	ID     string
+	Label  string
+	LastUp ageView
+}
+
+// incidentTargets labels the incident's target ids and adds the "last seen up"
+// timer for those that are down right now. An unreadable board just means no
+// timers: the ids are still listed.
+func (s *server) incidentTargets(ctx context.Context, ids []string) []incidentTargetView {
+	byID := make(map[string]board.Target)
+	if s.deps.Source != nil {
+		if snapshot, err := s.deps.Source.Snapshot(ctx); err == nil {
+			for _, t := range snapshot {
+				byID[t.ID] = t
+			}
+		}
+	}
+	now := time.Now().UTC()
+	out := make([]incidentTargetView, 0, len(ids))
+	for _, id := range ids {
+		row := incidentTargetView{ID: id, Label: id}
+		if t, ok := byID[id]; ok {
+			row.Label = t.Name + " (" + t.Host + ")"
+			row.LastUp = lastUpAge(t, now)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 type incidentTimelineView struct {
@@ -2371,7 +2418,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		ID:       inc.ID, Headline: inc.Headline, Scope: inc.Scope, ScopeValue: inc.ScopeValue,
 		OpenedAt:   inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
 		Confidence: inc.Confidence, Closed: !inc.ClosedAt.IsZero(),
-		Targets: targets,
+		Targets: s.incidentTargets(r.Context(), targets),
 	}
 	view.Timeline = append(view.Timeline, incidentTimelineView{
 		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
