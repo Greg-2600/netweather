@@ -312,7 +312,7 @@ func serve(lg *logging.Logger) error {
 	}
 	userAgent := probe.BuildUserAgent(version.Version, contact)
 
-	torAgents, torBudgets, torSpecs, err := newTorAgents(ctx, st, targets, lg, userAgent)
+	torAgents, torBudgets, torSpecs, rotor, err := newTorAgents(ctx, st, targets, lg, userAgent)
 	if err != nil {
 		lg.Error("tor vantages unavailable", "event", "tor_unavailable", "error", err)
 		return err
@@ -646,8 +646,15 @@ func serve(lg *logging.Logger) error {
 	}
 
 	go probeLoop(ctx, lg, ag, changes)
-	for _, torAgent := range torAgents {
-		go probeLoop(ctx, lg, torAgent, changes)
+	if rotor != nil {
+		// The rotor owns the Tor agents' Step calls so a probe is never labelled
+		// with the wrong country while the process is being switched.
+		rotor.notify = changes.Notify
+		go rotor.Run(ctx)
+	} else {
+		for _, torAgent := range torAgents {
+			go probeLoop(ctx, lg, torAgent, changes)
+		}
 	}
 
 	incidentInterval := 5 * time.Minute
@@ -2509,17 +2516,30 @@ func buildTorVantage(ctx context.Context, st *store.Store, direct []agent.Target
 // primary vantage or the other continents down with it.
 func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, lg *logging.Logger,
 	userAgent string,
-) ([]*agent.Agent, []*bytecap.Budget, []torSpec, error) {
+) ([]*agent.Agent, []*bytecap.Budget, []torSpec, *torRotor, error) {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("NETWEATHER_TOR")), "true") {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
+	}
+	rotation, rotating, err := parseTorRotation()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if rotating {
+		// Rotation has no startup verification, so an unreachable country or a
+		// cold circuit cannot delay or fail the dashboard.
+		agents, budgets, specs, rotor, err := buildTorRotation(ctx, st, direct, lg, userAgent, rotation)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return agents, budgets, specs, rotor, nil
 	}
 	specs, err := parseTorSpecs()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	maxTargets, dailyMB, err := torLimits()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	// Verification talks through each proxy, so build them concurrently: a
@@ -2560,9 +2580,9 @@ func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, l
 		live = append(live, specs[i])
 	}
 	if len(agents) == 0 {
-		return nil, nil, nil, errors.New("no tor vantage could be started")
+		return nil, nil, nil, nil, errors.New("no tor vantage could be started")
 	}
-	return agents, budgets, live, nil
+	return agents, budgets, live, nil, nil
 }
 
 // newTorAgent is the strict single-vantage form used by the unit tests. The

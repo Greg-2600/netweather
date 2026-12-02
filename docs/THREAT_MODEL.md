@@ -228,7 +228,7 @@ Residual: encryption at rest is the host's responsibility. The document says so 
 | T54 | Writable rootfs persistence | `read_only`, `/tmp` tmpfs, `/data` the only volume | Enforced |
 | T55 | Host path mount exposes secrets | Compose mounts exactly three paths; the image runs as one UID and cannot read what that UID cannot read | Enforced |
 | T56 | Tor sidecar becomes a relay | The sidecar image is built here (`Dockerfile.tor`) with `ClientOnly 1`, `ExitPolicy reject *:*`, `BridgeRelay 0`, and `PublishServerDescriptor 0` baked into `torrc`, and a unit test fails if any is missing. The app checks that the SOCKS endpoint answers, not the peer's config, because it cannot read it | Enforced by the image; reachability checked |
-| T57 | Tor control port exposed | Control port disabled or cookie-authenticated on a private plane only; `SocksPort` never published to the host | Enforced |
+| T57 | Tor control port exposed | The control port is password-authenticated and kept on a private plane only; `SocksPort` is never published to the host. In rotation mode this client writes only `SETCONF ExitNodes`/`StrictNodes` and `SIGNAL NEWNYM` with the shared deployment constant, so the control port must stay off any untrusted network. | Enforced |
 
 ### 5.6 Supply chain (B5 → build)
 

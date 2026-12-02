@@ -297,10 +297,12 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_IODA_SUMMARY_URL`, `NETWEATHER_IODA_URL`, `NETWEATHER_RADAR_URL`, `NETWEATHER_AWS_STATUS_URL`, `NETWEATHER_GCP_STATUS_URL`, `NETWEATHER_AZURE_STATUS_URL` | upstream defaults | endpoint overrides; **HTTPS only**, plaintext ignored with `event=feed_url_insecure` |
 | `NETWEATHER_TOR` | off | enables Tor corroboration vantages |
 | `NETWEATHER_TOR_SOCKS` | `127.0.0.1:9050` | single SOCKS5 entry point (`socks5h` only); compose uses `tor:9050` |
-| `NETWEATHER_TOR_VANTAGES` | none | comma-separated `CC=host:port` list for pinned exits; shipped field-trial list: `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050` |
+| `NETWEATHER_TOR_VANTAGES` | none | comma-separated `CC=host:port` list for pinned exits; takes precedence over exit country rotation; shipped field-trial list: `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050` |
 | `NETWEATHER_TOR_MAX` | `25` | maximum Tor targets **per exit** |
 | `NETWEATHER_TOR_DAILY_MB` | `50` | Tor daily volume budget **per exit**; `0` disables it |
-| `NETWEATHER_TOR_EXIT_COUNTRY` | none | single-vantage code; the exit is verified through the proxy and a mismatch refuses that vantage |
+| `NETWEATHER_TOR_EXIT_COUNTRY` | none | single-vantage code; takes precedence over `NETWEATHER_TOR_EXIT_COUNTRIES`; the exit is verified through the proxy and a mismatch refuses that vantage |
+| `NETWEATHER_TOR_EXIT_COUNTRIES` | `US,DE,NL,JP,SG,AU,BR` | comma-separated ISO 3166 alpha 2 codes for one-process rotation; `none` or `off` disables rotation; lowest precedence after the two settings above |
+| `NETWEATHER_TOR_EXIT_SLOT` | `5m` | rotation turn length as a Go duration; minimum `30s`, maximum `1h` |
 
 ---
 

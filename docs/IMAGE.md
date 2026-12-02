@@ -275,6 +275,23 @@ The optional unpinned sidecar at `tor:9050` stays idle while that list is set.
 A `tor-<cc>` label is trusted only after the app verifies the real exit through
 that proxy.
 
+Rotation is the default when `NETWEATHER_TOR=true` and neither
+`NETWEATHER_TOR_VANTAGES` nor `NETWEATHER_TOR_EXIT_COUNTRY` is set, unless
+`NETWEATHER_TOR_EXIT_COUNTRIES` is `none` or `off`. It uses the one unpinned
+`tor` sidecar already present. The app changes that sidecar's exit country over
+its control port one country at a time, then probes through the same SOCKS hop
+during the country's turn. The default country list is `US,DE,NL,JP,SG,AU,BR`;
+`NETWEATHER_TOR_EXIT_COUNTRIES` sets the list and `NETWEATHER_TOR_EXIT_SLOT`
+sets the turn length. No extra Tor process is started, so memory use is
+unchanged.
+
+Rotation also makes the control port a write surface: it now accepts
+`SETCONF ExitNodes`/`StrictNodes` and `SIGNAL NEWNYM` from this client only,
+after the client authenticates with the shared control password, which is a
+deployment constant rather than an operator secret. Keep the control port off
+any network you do not trust. It is pod local in Kubernetes and the egress
+network in compose.
+
 `netweather doctor` adds a `tor socks (optional)` check when the Tor vantage is enabled: it proves the SOCKS port answers. It does **not** audit the effective exit policy, because the app container cannot read the sidecar's config, and claiming a runtime policy check would imply a control channel the deployment does not have. The policy is guaranteed by the image, which is why the image is built here.
 
 The app's UI token file is a separate startup prerequisite. Manual Compose
