@@ -238,7 +238,7 @@ func TestTorControllerAuthenticatesAndSendsCommands(t *testing.T) {
 		switch {
 		case strings.HasPrefix(line, "AUTHENTICATE"):
 			return "250 OK\r\n"
-		case line == "SETCONF ExitNodes=DE StrictNodes=1":
+		case line == "SETCONF ExitNodes={DE} StrictNodes=1":
 			return "250 OK\r\n"
 		case line == "SIGNAL NEWNYM":
 			return "250 OK\r\n"
@@ -248,7 +248,7 @@ func TestTorControllerAuthenticatesAndSendsCommands(t *testing.T) {
 	})
 
 	lines, err := (torController{addr: server.addr()}).command(context.Background(),
-		"SETCONF ExitNodes=DE StrictNodes=1", "SIGNAL NEWNYM")
+		"SETCONF ExitNodes={DE} StrictNodes=1", "SIGNAL NEWNYM")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestTorControllerAuthenticatesAndSendsCommands(t *testing.T) {
 	}
 	want := []string{
 		`AUTHENTICATE "nwverify"`,
-		"SETCONF ExitNodes=DE StrictNodes=1",
+		"SETCONF ExitNodes={DE} StrictNodes=1",
 		"SIGNAL NEWNYM",
 	}
 	if got := server.commands(); !reflect.DeepEqual(got, want) {
@@ -282,7 +282,7 @@ func TestTorControllerNon2xxIsAnError(t *testing.T) {
 		}
 		return "552 Unrecognized configuration key\r\n"
 	})
-	_, err := (torController{addr: server.addr()}).command(context.Background(), "SETCONF ExitNodes=DE StrictNodes=1")
+	_, err := (torController{addr: server.addr()}).command(context.Background(), "SETCONF ExitNodes={DE} StrictNodes=1")
 	if err == nil || !strings.Contains(err.Error(), "552") || !strings.Contains(err.Error(), "Unrecognized configuration key") {
 		t.Fatalf("err = %v, want the 552 status line", err)
 	}
@@ -332,7 +332,7 @@ func TestTorControllerPinExitTextAndValidation(t *testing.T) {
 	}
 	want := []string{
 		`AUTHENTICATE "nwverify"`,
-		"SETCONF ExitNodes=DE StrictNodes=1",
+		"SETCONF ExitNodes={DE} StrictNodes=1",
 		"SIGNAL NEWNYM",
 	}
 	if got := server.commands(); !reflect.DeepEqual(got, want) {
@@ -342,6 +342,42 @@ func TestTorControllerPinExitTextAndValidation(t *testing.T) {
 	for _, bad := range []string{"usa", "1x", ""} {
 		if err := (torController{addr: "127.0.0.1:1"}).pinExit(context.Background(), bad); err == nil {
 			t.Fatalf("pinExit accepted %q", bad)
+		}
+	}
+}
+
+func TestTorControllerPinExitBracesAndRejectsInvalid(t *testing.T) {
+	server := newFakeControlServer(t, func(line string) string {
+		if strings.HasPrefix(line, "AUTHENTICATE") {
+			return "250 OK\r\n"
+		}
+		return "250 OK\r\n"
+	})
+
+	if err := (torController{addr: server.addr()}).pinExit(context.Background(), "de"); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, cmd := range server.commands() {
+		if !strings.Contains(cmd, "SETCONF ExitNodes=") {
+			continue
+		}
+		found = true
+		if cmd != "SETCONF ExitNodes={DE} StrictNodes=1" {
+			t.Fatalf("pinExit sent %q, want the country in braces", cmd)
+		}
+	}
+	if !found {
+		t.Fatal("pinExit sent no SETCONF command")
+	}
+
+	for _, bad := range []string{"1X", "USA", "{DE}", "D E", ""} {
+		before := len(server.commands())
+		if err := (torController{addr: server.addr()}).pinExit(context.Background(), bad); err == nil {
+			t.Fatalf("pinExit accepted %q", bad)
+		}
+		if after := len(server.commands()); after != before {
+			t.Fatalf("pinExit sent a command for invalid code %q: %v", bad, server.commands()[before:])
 		}
 	}
 }
@@ -526,6 +562,62 @@ func TestTorRotorSkipsFailingCountryAndKeepsGoing(t *testing.T) {
 	}
 	if strings.Contains(text, "127.0.0.1") || strings.Contains(text, "9050") {
 		t.Errorf("log leaked an address:\n%s", text)
+	}
+}
+
+func TestTorRotorRetriesPinConnectionErrorThenUsesCountry(t *testing.T) {
+	logger, _ := newRotorTestLogger()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var events []string
+	var sleeps []time.Duration
+	pins := 0
+	r := &torRotor{
+		members: []torMember{{
+			cc: "DE", id: "tor-de",
+			step: fakeRotorStep(func(context.Context) (int, error) {
+				events = append(events, "step:DE")
+				cancel()
+				return 0, nil
+			}),
+		}},
+		pin: func(_ context.Context, cc string) error {
+			pins++
+			events = append(events, "pin:"+cc)
+			if pins < 3 {
+				return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+			}
+			return nil
+		},
+		verify: func(_ context.Context, cc string) error {
+			events = append(events, "verify:"+cc)
+			return nil
+		},
+		ensure: func(_ context.Context, id string) error {
+			events = append(events, "ensure:"+id)
+			return nil
+		},
+		sleep: func(_ context.Context, d time.Duration) error {
+			sleeps = append(sleeps, d)
+			return nil
+		},
+		now:    time.Now,
+		logger: logger,
+	}
+	r.Run(ctx)
+
+	want := []string{"pin:DE", "pin:DE", "pin:DE", "verify:DE", "ensure:tor-de", "step:DE"}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+	if len(sleeps) != 2 {
+		t.Fatalf("sleeps = %v, want two retry waits", sleeps)
+	}
+	for _, d := range sleeps {
+		if d != torRotatePinRetry {
+			t.Fatalf("sleeps = %v, want each wait to be %v", sleeps, torRotatePinRetry)
+		}
 	}
 }
 

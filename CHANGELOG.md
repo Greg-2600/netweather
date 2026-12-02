@@ -330,6 +330,13 @@ changed between two images without it.
 
 ### Fixed
 
+- Tor exit rotation now sends the country inside braces,
+  `SETCONF ExitNodes={DE} StrictNodes=1`, instead of a bare `DE`. Tor reads a
+  bare value as a relay nickname, so no circuit could be built in 1.0.7, every
+  country waited for a circuit and was reported unavailable, and no Tor exit was
+  ever pinned. A controller that refuses the connection while Tor starts is now
+  retried for the same country, up to five attempts five seconds apart, before
+  that country is skipped.
 - HTTP and DoH target URLs now omit the port when it is the scheme default
   (`443` for HTTPS, `80` for HTTP), so the request Host header is
   `www.example.com` rather than `www.example.com:443`. An explicit non default
