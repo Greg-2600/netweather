@@ -44,6 +44,12 @@ changed between two images without it.
   several real exit countries with their last seen times. A country that cannot
   be pinned or verified is skipped and never listed. Memory is unchanged
   because there is still one Tor process.
+- Country flags are now bundled SVG images served by the app at `/flag/{cc}.svg`
+  instead of regional indicator emoji, so they render on Windows. The flag is
+  decorative and the country code stays as text. The artwork is flag-icons
+  7.6.0 (MIT), credited in `THIRD_PARTY_NOTICES.md`, and a guardrail test checks
+  every embedded file for active content or external references.
+
 - An offline accessibility rules pass covers the Atlas, board, login, incidents
   list, incident detail, and target detail pages on every change: one heading,
   a skip link to the main landmark, scoped table headers, labelled controls, and
@@ -295,10 +301,11 @@ changed between two images without it.
   stored or shown. No schema change and no new network call.
 - Country flags are shown consistently: on board tiles beside the host, in the
   header of a group built by country, and on the target detail page, as well as
-  on the country grids. They are the same decorative regional indicator pairs as
-  before, no new asset or dependency. The country code stays as text and in the
-  tile's `aria-label` (", country DE"), so a flag is never the only carrier, and
-  a target without a learned country or with an invalid code gets no flag.
+  on the country grids. They are the same decorative flag on every surface and
+  now use the bundled SVG set served by the app, so they render on Windows as
+  well. The country code stays as text and in the tile's `aria-label`
+  (", country DE"), so a flag is never the only carrier, and a target without a
+  learned country or with an invalid code gets no flag.
 - Down items show when they were last seen up ("last seen up 3h 12m ago", the
   absolute time in the title and in a `<time datetime>`) on board tiles, the
   target detail panel and the incident's affected targets, and group headers

@@ -82,9 +82,11 @@ func TestTorFooterListsRealExitCountries(t *testing.T) {
 	for _, want := range []string{
 		`data-active="true"`,
 		`data-country="DE"`,
+		`src="/flag/de.svg"`,
 		"12 target(s)",
 		`<time datetime="2026-12-01T15:30:00Z" title="2026-12-01 15:30 UTC">`,
 		`data-country="JP"`,
+		`src="/flag/jp.svg"`,
 		"no probes yet",
 		"No Tor exit has been used yet",
 		"Country level only",

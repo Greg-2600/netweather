@@ -203,17 +203,23 @@ func TestCorridorEndpointAndProjectionHelpers(t *testing.T) {
 	}
 }
 
-func TestFlagForRejectsInvalidCodes(t *testing.T) {
-	if got := flagFor("US"); got == "" {
-		t.Fatal("flagFor(US) is empty")
+func TestFlagCodeUsesOnlyEmbeddedAssets(t *testing.T) {
+	if got := flagCode("US"); got != "us" {
+		t.Fatalf("flagCode(US) = %q, want the lower-case embedded code", got)
 	}
-	if flagFor("us") != flagFor("US") {
-		t.Fatal("flagFor is case sensitive")
+	if flagCode(" us ") != flagCode("US") {
+		t.Fatal("flagCode is not case and space insensitive")
 	}
-	for _, code := range []string{"", "USA", "U1", "1S", "  "} {
-		if got := flagFor(code); got != "" {
-			t.Fatalf("flagFor(%q) = %q, want empty", code, got)
+	if got := flagCode("EU"); got != "eu" {
+		t.Fatalf("flagCode(EU) = %q, want the embedded EU code", got)
+	}
+	for _, code := range []string{"", "USA", "U1", "1S", "  ", "zz"} {
+		if got := flagCode(code); got != "" {
+			t.Fatalf("flagCode(%q) = %q, want empty", code, got)
 		}
+	}
+	if got := flagURL("de"); got != "/flag/de.svg" {
+		t.Fatalf("flagURL(de) = %q", got)
 	}
 }
 
