@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/feeds"
 	"github.com/Greg-2600/netweather/internal/logging"
+	"github.com/Greg-2600/netweather/internal/netx"
+	"github.com/Greg-2600/netweather/internal/probe"
 	"github.com/Greg-2600/netweather/internal/store"
 )
 
@@ -311,5 +316,85 @@ func TestBuildFeedPollersSkipsUnconfiguredFeeds(t *testing.T) {
 				t.Fatalf("%s produced %+v", tc.name, got)
 			}
 		})
+	}
+}
+
+func TestFeedTransportRaisesOnlyTheHeaderTimeout(t *testing.T) {
+	t.Parallel()
+
+	base := probe.Transport(netx.New())
+	got := feedTransport(base, feedHeaderTimeout)
+
+	if got == base {
+		t.Fatal("feedTransport changed the shared probe transport instead of a copy")
+	}
+	if base.ResponseHeaderTimeout == feedHeaderTimeout {
+		t.Fatal("the probe transport header timeout was changed")
+	}
+	if got.ResponseHeaderTimeout != feedHeaderTimeout {
+		t.Fatalf("header timeout = %v, want %v", got.ResponseHeaderTimeout, feedHeaderTimeout)
+	}
+	if feedHeaderTimeout < 45*time.Second || feedHeaderTimeout >= feedRequestTimeout {
+		t.Fatalf("header timeout %v must be at least 45s and below the request deadline %v",
+			feedHeaderTimeout, feedRequestTimeout)
+	}
+	if got.TLSClientConfig == nil || got.TLSClientConfig.MinVersion != tls.VersionTLS12 {
+		t.Fatal("the TLS floor was not inherited")
+	}
+	if got.DialContext == nil {
+		t.Fatal("the validated dialer was not inherited")
+	}
+	if got.MaxConnsPerHost != base.MaxConnsPerHost || got.TLSHandshakeTimeout != base.TLSHandshakeTimeout {
+		t.Fatal("connection limits or handshake timeout changed")
+	}
+
+	client := feedClient()
+	if client.Timeout != feedRequestTimeout {
+		t.Fatalf("feed client deadline = %v, want %v", client.Timeout, feedRequestTimeout)
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout != feedHeaderTimeout {
+		t.Fatal("feedClient does not use the feed header timeout")
+	}
+}
+
+// TestFeedClientWaitsForASlowUpstream reproduces the IODA failure offline: the
+// server holds the response headers for a fake delay. A header timeout shorter
+// than the delay fails the way production did; the feed timeout setting waits
+// it out. The delay is scaled down, the structure is the same.
+func TestFeedClientWaitsForASlowUpstream(t *testing.T) {
+	t.Parallel()
+
+	const delay = 300 * time.Millisecond
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(delay)
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	// The loopback test server cannot go through the validated dialer, so this
+	// test builds the transport over a plain dialer; what it checks is the
+	// header timeout handling, which feedTransport applies to any transport.
+	base := probe.TransportForDial(nil)
+	base.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	base.TLSClientConfig.MinVersion = tls.VersionTLS12
+
+	get := func(headerTimeout time.Duration) error {
+		client := newFeedClient(feedTransport(base, headerTimeout))
+		client.Timeout = 5 * time.Second
+		resp, err := client.Get(srv.URL)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		_, err = io.ReadAll(resp.Body)
+		return err
+	}
+
+	if err := get(delay / 6); err == nil {
+		t.Fatal("a header timeout shorter than the upstream delay did not fail")
+	}
+	if err := get(5 * time.Second); err != nil {
+		t.Fatalf("a header timeout longer than the upstream delay failed: %v", err)
 	}
 }
