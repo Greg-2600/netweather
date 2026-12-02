@@ -37,22 +37,12 @@
     <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip" title="{{.Health.Note}}">IHI -</a>
     {{end}}
     <span class="muted small" data-testid="version">{{.Version}}</span>
-    {{if or .CSRF .Control}}
+    {{if .CSRF}}
     <div class="controls">
-      {{if .Control}}
-      <form method="post" action="{{if .Paused}}/resume{{else}}/pause{{end}}">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit" class="link" data-testid="probe-toggle">
-          {{if .Paused}}Resume probing{{else}}Pause probing{{end}}
-        </button>
-      </form>
-      {{end}}
-      {{if .CSRF}}
       <form method="post" action="/logout">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button type="submit" class="link" data-testid="logout">Sign out</button>
       </form>
-      {{end}}
     </div>
     {{end}}
   </header>

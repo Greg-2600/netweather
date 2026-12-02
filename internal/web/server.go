@@ -111,8 +111,6 @@ func New(deps Deps) (http.Handler, error) {
 		mux.HandleFunc(path, legacyPage(http.HandlerFunc(handler)))
 	}
 	mux.HandleFunc("/icon/", s.requireSession(http.HandlerFunc(s.handleIcon)).ServeHTTP)
-	mux.HandleFunc("/pause", s.requireSession(http.HandlerFunc(s.handlePause)).ServeHTTP)
-	mux.HandleFunc("/resume", s.requireSession(http.HandlerFunc(s.handleResume)).ServeHTTP)
 	mux.Handle("/", s.requireSession(http.HandlerFunc(s.handleAtlas)))
 	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(mux))), nil
 }
@@ -286,39 +284,6 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// --- probe control ---------------------------------------------------------
-
-func (s *server) handlePause(w http.ResponseWriter, r *http.Request)  { s.setPaused(w, r, true) }
-func (s *server) handleResume(w http.ResponseWriter, r *http.Request) { s.setPaused(w, r, false) }
-
-func (s *server) setPaused(w http.ResponseWriter, r *http.Request, paused bool) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.deps.Control == nil {
-		http.Error(w, "probe control is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
-	if paused {
-		s.deps.Control.Pause()
-	} else {
-		s.deps.Control.Resume()
-	}
-
-	s.deps.Logger.Info("probe control",
-		"event", "probe_control", "component", "http",
-		"request_id", requestIDFrom(r), "paused", paused)
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
 // --- board -----------------------------------------------------------------
 
 type tileView struct {
@@ -388,7 +353,6 @@ type boardView struct {
 	Groups  []groupView
 	Counts  []countView
 	Paused  bool
-	Control bool
 	// Group is the current grouping key, and GroupOptions is the toggle. The
 	// board is about "airlines are down" only when the reader chose that lens.
 	Group        string
@@ -1018,7 +982,6 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	view := boardView{
 		Version:        s.deps.Version,
 		Groups:         groups,
-		Control:        s.deps.Control != nil,
 		Focus:          focus,
 		Group:          params.Group,
 		GroupOptions:   groupOptions(params.Group, params),
