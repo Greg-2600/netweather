@@ -513,6 +513,15 @@ func serve(lg *logging.Logger) error {
 		// this is only the display total.
 		webDeps.TorBudget = combinedBudget(torBudgets)
 	}
+	if len(torSpecs) > 0 {
+		// The footer lists only the Tor vantages this process runs, with the
+		// country they were pinned and verified to. Read only.
+		ids := make(map[string]bool, len(torSpecs))
+		for _, spec := range torSpecs {
+			ids[spec.ID] = true
+		}
+		webDeps.TorExits = configuredTorExits{src: st, ids: ids}
+	}
 	ui, err := web.New(webDeps)
 	if err != nil {
 		return err
@@ -3164,4 +3173,28 @@ func probeLoop(ctx context.Context, lg *logging.Logger, ag *agent.Agent, changes
 			}
 		}
 	}
+}
+
+// configuredTorExits narrows the stored Tor vantages to the ones this process
+// is configured to run, so a vantage left over from an earlier configuration is
+// not shown as in use.
+type configuredTorExits struct {
+	src interface {
+		TorExits(ctx context.Context) ([]store.TorExit, error)
+	}
+	ids map[string]bool
+}
+
+func (c configuredTorExits) TorExits(ctx context.Context) ([]store.TorExit, error) {
+	all, err := c.src.TorExits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0:0]
+	for _, e := range all {
+		if c.ids[e.VantageID] {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }

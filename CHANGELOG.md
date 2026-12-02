@@ -247,6 +247,13 @@ changed between two images without it.
   collapse into a "N countries up" disclosure. A live update that turns an up
   tile into a problem opens the disclosure, and a search hit opens the
   enclosing groups.
+- The footer has a "Tor exits" disclosure. It lists the Tor exit countries this
+  instance actually uses, with how many targets were probed through each and the
+  last probe time (a `<time>` element with the absolute time in its title), read
+  from the existing `vantage` and `target_state` tables. It says "Tor probing is
+  not active." when Tor is off and "No Tor exit has been used yet." before the
+  first probe. Country level only: no exit address or relay fingerprint is read,
+  stored or shown. No schema change and no new network call.
 
 ### Fixed
 

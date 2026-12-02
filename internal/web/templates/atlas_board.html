@@ -218,4 +218,25 @@
   <p class="muted small footer-nav" data-testid="diagnostics-link">
     <a href="#atlas-diagnostics">Diagnostics</a> - log ring, backpressure, and active debug scopes.
   </p>
+  {{template "tor-footer" .TorFooter}}
+{{end}}
+
+{{define "tor-footer"}}
+  <details class="tor-footer muted small" data-testid="tor-footer" data-active="{{.Active}}">
+    <summary data-testid="tor-footer-summary">Tor exits{{if .Active}} in use{{end}}</summary>
+    {{if .Note}}<p data-testid="tor-footer-note">{{.Note}}</p>{{end}}
+    {{if .Exits}}
+    <ul class="tor-exits" aria-label="Tor exit countries" data-testid="tor-exits">
+      {{range .Exits}}
+      <li data-testid="tor-exit" data-country="{{.Country}}">
+        {{if .Flag}}<span class="flag" aria-hidden="true">{{.Flag}}</span>{{end}}
+        <b class="mono">{{.Label}}</b>:
+        {{.Targets}} target(s),
+        {{if .Seen}}last seen <time datetime="{{.LastSeen}}" title="{{.LastSeenText}}">{{.LastSeenText}}</time>{{else}}no probes yet{{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    <p>Country level only. Exit addresses and relays are never stored or shown.</p>
+  </details>
 {{end}}

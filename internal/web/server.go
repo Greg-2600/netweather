@@ -396,6 +396,9 @@ type boardView struct {
 	// not configured. It is always shown while Tor is on, because a paused
 	// corroboration source explains why regional evidence went quiet.
 	TorBudget string
+	// TorFooter is the footer disclosure of the Tor exit countries in use. It
+	// is always present so the footer can state "not active" honestly.
+	TorFooter torFooterView
 	// ColdStartNote is set when most of the fleet has not been probed yet, so
 	// a fresh install does not read as a quiet or broken monitor. It states
 	// what is happening rather than implying health.
@@ -1169,6 +1172,8 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 				humanBytes(used), humanBytes(allowance))
 		}
 	}
+
+	view.TorFooter = s.torFooter(ctx)
 
 	// A coverage collapse is an advisory, not a tile colour: a mass bot-wall
 	// rollout must not read as a mass outage (DESIGN.md §7.2). The newest one
@@ -5127,4 +5132,64 @@ func (s *server) stateMap(ctx context.Context) map[string]board.Target {
 		out[t.ID] = t
 	}
 	return out
+}
+
+// torFooterView is the footer disclosure of Tor exits. Only country level
+// facts are carried: no exit address, relay fingerprint or circuit detail.
+type torFooterView struct {
+	// Active is true when this process runs Tor vantages.
+	Active bool
+	// Note is the plain sentence for a state with nothing to list.
+	Note  string
+	Exits []torExitView
+}
+
+// torExitView is one Tor exit country with real counts.
+type torExitView struct {
+	Country string
+	Flag    string
+	Label   string
+	Targets int
+	// Seen is false until a probe has gone through the exit.
+	Seen         bool
+	LastSeen     string // RFC 3339 UTC, for the time element
+	LastSeenText string // "2006-01-02 15:04 UTC", for the title and the text
+}
+
+func (s *server) torFooter(ctx context.Context) torFooterView {
+	notActive := torFooterView{Note: "Tor probing is not active."}
+	if s.deps.TorExits == nil {
+		return notActive
+	}
+	exits, err := s.deps.TorExits.TorExits(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("tor exits failed",
+			"event", "tor_exits_failed", "component", "http", "error", err)
+		return torFooterView{Active: true, Note: "Tor exit data is temporarily unavailable."}
+	}
+	if len(exits) == 0 {
+		return notActive
+	}
+
+	view := torFooterView{Active: true}
+	seen := 0
+	for _, e := range exits {
+		row := torExitView{Country: e.Country, Targets: e.Targets, Flag: flagFor(e.Country)}
+		if e.Country == "" {
+			row.Label = "Exit country not pinned"
+		} else {
+			row.Label = e.Country
+		}
+		if !e.LastSeen.IsZero() && e.Targets > 0 {
+			row.Seen = true
+			row.LastSeen = e.LastSeen.UTC().Format(time.RFC3339)
+			row.LastSeenText = e.LastSeen.UTC().Format("2006-01-02 15:04 MST")
+			seen++
+		}
+		view.Exits = append(view.Exits, row)
+	}
+	if seen == 0 {
+		view.Note = "No Tor exit has been used yet. Exits are listed once a probe has gone through them."
+	}
+	return view
 }
