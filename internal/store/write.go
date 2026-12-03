@@ -66,12 +66,17 @@ type Target struct {
 	Measurability string
 }
 
-// EnsureVantage inserts a vantage or updates its labels.
+// EnsureVantage inserts a vantage or updates its labels. Ensuring an id again
+// re-enables it, so a configured vantage comes back after an earlier run
+// disabled it as stale.
 func (s *Store) EnsureVantage(ctx context.Context, id, kind, role string) error {
 	_, err := s.writer.ExecContext(ctx, `
 		INSERT INTO vantage (id, kind, role, enabled, created_at)
 		VALUES (?, ?, ?, 1, ?)
-		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, role = excluded.role`,
+		ON CONFLICT (id) DO UPDATE SET
+			kind = excluded.kind,
+			role = excluded.role,
+			enabled = 1`,
 		id, kind, role, time.Now().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("store: vantage %q: %w", id, err)

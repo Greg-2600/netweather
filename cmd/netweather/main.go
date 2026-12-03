@@ -329,6 +329,19 @@ func serve(lg *logging.Logger) error {
 		lg.Error("tor vantages unavailable", "event", "tor_unavailable", "error", err)
 		return err
 	}
+	var torLiveIDs map[string]bool
+	if len(torSpecs) > 0 {
+		torLiveIDs = make(map[string]bool, len(torSpecs))
+		for _, spec := range torSpecs {
+			torLiveIDs[spec.ID] = true
+		}
+		// A vantage left enabled by an earlier rotation or pinned deployment
+		// must not keep appearing as an unpinned exit. History stays; only the
+		// enabled flag changes.
+		if err := st.DisableUnusedTorVantages(ctx, torLiveIDs); err != nil {
+			return err
+		}
+	}
 
 	changes := board.NewBroadcast()
 	// One signal stream for the board, one for the incident log: a state change
@@ -552,11 +565,7 @@ func serve(lg *logging.Logger) error {
 	if len(torSpecs) > 0 {
 		// The footer lists only the Tor vantages this process runs, with the
 		// country they were pinned and verified to. Read only.
-		ids := make(map[string]bool, len(torSpecs))
-		for _, spec := range torSpecs {
-			ids[spec.ID] = true
-		}
-		webDeps.TorExits = configuredTorExits{src: st, ids: ids}
+		webDeps.TorExits = configuredTorExits{src: st, ids: torLiveIDs}
 	}
 	ui, err := web.New(webDeps)
 	if err != nil {
