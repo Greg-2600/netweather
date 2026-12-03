@@ -36,12 +36,12 @@ type IODA struct {
 const DefaultIODAEndpoint = "https://api.ioda.inetintel.cc.gatech.edu/v2/outages/events"
 
 // IODA lookback bounds keep an events or summary query short enough to answer
-// quickly while leaving a wider window available to operators who want more
-// historical context.
+// quickly. The compiled default uses the widest window, and operators can set a
+// shorter one when they want faster answers.
 const (
 	MinIODALookback     = time.Hour
 	MaxIODALookback     = 24 * time.Hour
-	DefaultIODALookback = 6 * time.Hour
+	DefaultIODALookback = 24 * time.Hour
 )
 
 // NewIODA returns a client with the production defaults. A nil client is a

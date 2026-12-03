@@ -10,11 +10,11 @@ changed between two images without it.
 
 ### Added
 
-- IODA's query window is tunable with `NETWEATHER_IODA_LOOKBACK` (default 6h,
-  bounded 1h–24h). The shorter default makes the slow events and summary
-  endpoints answer faster, and one setting applies to both `ioda` and
-  `ioda-level`. An invalid value warns and keeps the compiled default. No new
-  dependency or outbound call was added.
+- IODA's query window is tunable with `NETWEATHER_IODA_LOOKBACK` (default 24h,
+  bounded 1h–24h). Operators can set a shorter window to make the slow events
+  and summary endpoints answer faster, and one setting applies to both `ioda`
+  and `ioda-level`. An invalid value warns and keeps the compiled 24h default.
+  No new dependency or outbound call was added.
 - Feed polling cadence and request deadlines can be tuned per feed with
   `NETWEATHER_FEED_INTERVALS` and `NETWEATHER_FEED_TIMEOUTS` (`feed=duration`
   entries keyed by the `NETWEATHER_FEEDS` name, bounded to 1m–24h and 5s–5m).
