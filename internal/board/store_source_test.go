@@ -2,6 +2,7 @@ package board_test
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -68,6 +69,65 @@ func TestStoreSourceReadsTheBoard(t *testing.T) {
 	// is indistinguishable from a deleted target.
 	if byID["t2"].State != state.Unknown {
 		t.Errorf("t2 state = %s, want unknown", byID["t2"].State)
+	}
+}
+
+func TestStoreSourceReadsMeasurabilityFromItsVantage(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "board-measurability.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.EnsureVantage(ctx, "local", "direct", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureVantage(ctx, "tor-us", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "wall", Host: "wall.example", Port: 443, Probe: "http",
+		Name: "Wall", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	if err := st.Record(ctx, []store.Probe{
+		{TargetID: "wall", VantageID: "local", TS: now, State: state.Up, Stage: "http", Confidence: "high"},
+		{TargetID: "wall", VantageID: "tor-us", TS: now, State: state.Unmeasurable, Stage: "http", Confidence: "high"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx, `
+		UPDATE target_state SET measurability = 'unmeasurable'
+		WHERE target_id = 'wall' AND vantage_id = 'tor-us'`); err != nil {
+		t.Fatal(err)
+	}
+
+	local, err := (&board.StoreSource{Store: st, Vantage: "local"}).Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(local) != 1 || local[0].Measurability != "ok" {
+		t.Fatalf("local board = %+v, want the Tor-only wall measurable", local)
+	}
+	tor, err := (&board.StoreSource{Store: st, Vantage: "tor-us"}).Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tor) != 1 || tor[0].Measurability != "unmeasurable" {
+		t.Fatalf("tor board = %+v, want the Tor wall unmeasurable", tor)
 	}
 }
 

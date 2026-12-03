@@ -39,7 +39,7 @@ func (s *Store) SnapshotCoverage(ctx context.Context, vantageID string, now time
 			continue
 		}
 
-		unmeasurable, err := s.scopeUnmeasurable(ctx, ref.Scope, ref.Value)
+		unmeasurable, err := s.scopeUnmeasurable(ctx, vantageID, ref.Scope, ref.Value)
 		if err != nil {
 			return err
 		}
@@ -67,32 +67,32 @@ func (s *Store) SnapshotCoverage(ctx context.Context, vantageID string, now time
 // scopeUnmeasurable counts the targets a scope has permanently given up on.
 // ScopeStates excludes them from judgeable on purpose, so the total has to be
 // reconstructed rather than inferred.
-func (s *Store) scopeUnmeasurable(ctx context.Context, scope, value string) (int, error) {
-	var (
-		count int
-		err   error
-	)
+func (s *Store) scopeUnmeasurable(ctx context.Context, vantageID, scope, value string) (int, error) {
+	const base = `
+		SELECT COUNT(*)
+		FROM target t
+		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
+		WHERE t.enabled = 1 AND COALESCE(ts.measurability, 'ok') = 'unmeasurable'`
+
+	query := base
+	args := []any{vantageID}
 	switch scope {
 	case "global":
-		err = s.reader.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM target
-			WHERE enabled = 1 AND measurability = 'unmeasurable'`).Scan(&count)
 	case "sector":
-		err = s.reader.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM target
-			WHERE enabled = 1 AND measurability = 'unmeasurable' AND sector = ?`, value).Scan(&count)
+		query += ` AND t.sector = ?`
+		args = append(args, value)
 	case "country":
-		err = s.reader.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM target
-			WHERE enabled = 1 AND measurability = 'unmeasurable' AND country = ?`, value).Scan(&count)
+		query += ` AND t.country = ?`
+		args = append(args, value)
 	case "asn":
-		err = s.reader.QueryRowContext(ctx, `
-			SELECT COUNT(*) FROM target
-			WHERE enabled = 1 AND measurability = 'unmeasurable' AND CAST(asn AS TEXT) = ?`, value).Scan(&count)
+		query += ` AND CAST(t.asn AS TEXT) = ?`
+		args = append(args, value)
 	default:
 		return 0, fmt.Errorf("store: unknown scope %q", scope)
 	}
-	if err != nil {
+
+	var count int
+	if err := s.reader.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("store: unmeasurable %s: %w", scope, err)
 	}
 	return count, nil

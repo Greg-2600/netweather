@@ -93,7 +93,7 @@ Corroboration crosses vantages without merging them. If another enabled vantage 
 
 The primary is conservative. When `local` is down or timing out while another vantage is up, the disagreement is `REGIONAL`, a path problem rather than a global outage. `local` becomes unmeasurable only for a wall (BLOCKED share above 80%) or a stall (a timeout after a completed TLS handshake with no first byte, typically `http_timeout` at the `http` stage) that also meets the seven-day, ten-sample, 80% bar. A clean connect timeout such as `tcp_timeout` does not flip the primary, even with many samples; its confirmed state may still be `DOWN`. Only `local` updates the transitional `target.measurability` alias, in the same transaction as its per-vantage write. There is no `TOR_HOSTILE` state; `unmeasurable` plus `measurability_reason` carries the answer, and probing continues at the configured interval so a lifted wall can be seen.
 
-The board moves a target whose measurability is `unmeasurable` into the quiet section even while its last confirmed state is `BLOCKED`, and the scope, coverage, and verdict queries already excluded that value from health and from the judgeable denominator.
+The board moves a target whose measurability on the rendered vantage is `unmeasurable` into the quiet section even while its last confirmed state is `BLOCKED`. The board, scope, coverage, health, metrics, doctor, and verdict queries read that vantage's `target_state.measurability`, falling back to `ok` when the vantage has no row yet, so one vantage's wall cannot speak for another. The `target.measurability` column remains only a transitional alias for `local`.
 
 ### 3.3 Global verdict
 

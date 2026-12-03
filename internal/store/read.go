@@ -178,7 +178,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT t.id, t.host, t.port, t.probe, t.name, t.class,
 		       COALESCE(t.sector, ''), COALESCE(t.country, ''), t.tier, t.interval_s,
-		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), t.measurability,
+		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), COALESCE(ts.measurability, 'ok'),
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
 		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0), COALESCE(ts.last_up_at, 0),
@@ -372,7 +372,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 	err := s.reader.QueryRowContext(ctx, `
 		SELECT t.id, t.host, t.port, t.probe, t.name, t.class,
 		       COALESCE(t.sector, ''), COALESCE(t.country, ''), t.tier, t.interval_s,
-		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), t.measurability,
+		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), COALESCE(ts.measurability, 'ok'),
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
 		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),

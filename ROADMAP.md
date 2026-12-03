@@ -421,13 +421,16 @@ target is not re-probed.
 
 Measurability moves from the single `target.measurability` column to
 `target_state`, so each vantage carries its own calibration and one vantage's
-bot wall cannot speak for another. The primary `local` vantage remains the
-`target.measurability` alias until the query cutover.
+bot wall cannot speak for another. The primary `local` vantage keeps writing
+the transitional `target.measurability` alias, but readers use `target_state`.
 
 1. Stale Tor vantage handling at startup: **done (PR #93)**.
 2. Migration `0029` plus store write and read plumbing: **done (PR #96)**.
 3. Refresh and classifier rules (corroboration and timeout): **done (this PR)**. Maintenance refreshes every enabled vantage; the 80% BLOCKED rule is per vantage; a confirmed up/up_reachability corroborator marks a BLOCKED or timing-out vantage unmeasurable; and the primary flips only for a wall or a post-TLS stall, not a clean connect timeout.
-4. Query cutover off the `target.measurability` alias.
+4. Query cutover off the `target.measurability` alias: **done (this PR)**.
+   Health, coverage, verdict, scope sampling, the board snapshot, metrics, and
+   the doctor read the query vantage's `target_state.measurability`; a missing
+   per-vantage row reads as `ok`. The `local` alias is still written.
 5. `skip_vantages` configuration: **Implemented (PR #97)**. A target can be
    omitted from listed vantage ids or kinds (`tor`, `local`) at load and on
    reload, including before the Tor selection cap. It is config-only and adds
@@ -439,8 +442,10 @@ refresh, a non-primary refresh that leaves the alias and local row alone,
 corroboration in both directions, a wall or timeout lifting at one vantage
 without touching another, the conservative primary stall and connect-timeout
 cases, the all-vantage wrapper, unknown `skip_vantages` ids rejected at load,
-and skipped targets omitted from the matching work list. Query cutover,
-health, coverage, verdicts, and the UI stay on later PRs.
+and skipped targets omitted from the matching work list. The query cutover is
+covered by a Tor-only and a local-only wall fixture across the board, health,
+coverage, verdict, scope, metrics, and doctor readers. UI and API exposure stays
+on a later PR.
 
 ---
 

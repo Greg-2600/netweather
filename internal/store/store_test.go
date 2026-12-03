@@ -1551,6 +1551,7 @@ func TestTargetRowsCarryEnrichment(t *testing.T) {
 		WHERE id = 't1'`, 64500, "203.0.113.0/24", "akamai", "mostly_blocked"); err != nil {
 		t.Fatal(err)
 	}
+	setVantageMeasurability(t, path, "local", "t1", "mostly_blocked")
 
 	rows, err := s.TargetsWithState(ctx, "local")
 	if err != nil {
