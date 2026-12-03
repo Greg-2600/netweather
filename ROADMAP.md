@@ -388,14 +388,21 @@ compiled cadence for every feed.
 |---|---|---|
 | Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
 | Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
-| Faster IODA lookback tuning | **Implemented:** `NETWEATHER_IODA_LOOKBACK` bounds the events and summary window to 24h by default (1h–24h); operators can set a shorter window so the slow feed answers faster, and invalid values warn and keep the default | PR #72 raised the timeout; a shorter `from` window also keeps the response small. Offline tests cover the query window and both pollers |
 | Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
-| Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
+| Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | `svc-booking`, `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer` now use path `/robots.txt`; an automatic fallback for every bot-wall target is still later work |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |
 | Atlas sections header navigation | **Later** | An open question whether to remove the sections navigation from the Atlas header |
 | `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
 | k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
+
+### 7.12 Faster IODA lookback tuning: **Implemented (PR #90)**
+
+`NETWEATHER_IODA_LOOKBACK` bounds the events and summary window to 24h by
+default (1h–24h). Operators can set a shorter window so the slow feed answers
+faster, and invalid values warn and keep the default. PR #72 raised the timeout;
+a shorter `from` window also keeps the response small. Offline tests cover the
+query window and both pollers.
 
 ---
 

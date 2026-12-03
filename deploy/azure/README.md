@@ -57,7 +57,7 @@ option stops the VMs on a daily schedule, which can stretch the credit further.
 
 ## Memory note
 
-Each node has only 1 GiB of RAM. The default install runs the full 1000 target
+Each node has only 1 GiB of RAM. The default install runs the full 1002 target
 fleet plus one Tor sidecar, which is tight on 1 GiB even with the 2 GB swap file
 that cloud init creates at `/swapfile`. Both cloud init templates create the
 swap file and set `vm.swappiness=10` before installing k3s. Expect some swapping

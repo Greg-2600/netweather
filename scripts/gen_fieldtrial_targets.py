@@ -656,6 +656,7 @@ SERVICES: list[tuple[str, str, str, str]] = [
     ("govbr", "Government of Brazil", "www.gov.br", "government"),
     ("gobmx", "Government of Mexico", "www.gob.mx", "government"),
     ("govza", "Government of South Africa", "www.gov.za", "government"),
+    ("sars", "South African Revenue Service", "www.sars.gov.za", "government"),
     ("ec", "European Commission", "ec.europa.eu", "government"),
     ("unicef", "UNICEF", "www.unicef.org", "government"),
     ("icrc", "ICRC", "www.icrc.org", "government"),
@@ -668,7 +669,10 @@ SERVICES: list[tuple[str, str, str, str]] = [
     ("unimelb", "University of Melbourne", "www.unimelb.edu.au", "education"),
     ("sydneyu", "University of Sydney", "www.sydney.edu.au", "education"),
     ("uct", "University of Cape Town", "www.uct.ac.za", "education"),
+    # Kept as a certificate canary: www.uonbi.ac.ke presents an incomplete chain
+    # (tls_cert_untrusted), so this target stays in place and is never repointed.
     ("uonbi", "University of Nairobi", "www.uonbi.ac.ke", "education"),
+    ("ku", "Kenyatta University", "www.ku.ac.ke", "education"),
     ("usp", "Universidade de São Paulo", "www.usp.br", "education"),
     ("mcgill", "McGill", "www.mcgill.ca", "education"),
     ("ubc", "UBC", "www.ubc.ca", "education"),
@@ -920,6 +924,22 @@ SERVICE_PATHS: dict[str, str] = {
     "anz": "/sea",
     "sainsburys": "/Home",
     "zhihu": "/city/en.html",
+    # Bot-wall hosts answer /robots.txt even when the apex is challenged.
+    "booking": "/robots.txt",
+    "reddit": "/robots.txt",
+    "wayfair": "/robots.txt",
+    "ap": "/robots.txt",
+    "vodafone": "/robots.txt",
+    "acer": "/robots.txt",
+}
+
+# Emit operator notes for targets that are deliberately kept despite a known
+# probe result. The same comment is preserved by regeneration.
+SERVICE_COMMENTS: dict[str, list[str]] = {
+    "uonbi": [
+        "# Certificate canary: www.uonbi.ac.ke presents an incomplete chain",
+        "# (tls_cert_untrusted), so this target is kept and must not be repointed.",
+    ],
 }
 
 # Service targets: curated real endpoints.
@@ -928,6 +948,8 @@ for sid, name, host, sector in SERVICES:
     if host in seen_hosts:
         continue
     seen_hosts.add(host)
+    for comment in SERVICE_COMMENTS.get(sid, []):
+        w(f"  {comment}")
     w(f"  - id: svc-{sid}")
     w(f"    name: {y(name)}")
     w(f"    host: {y(host)}")

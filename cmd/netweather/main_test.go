@@ -2166,8 +2166,8 @@ func TestLoadTargetsDefaultsToTheFullFleet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadTargets: %v", err)
 	}
-	if len(got) != 1000 {
-		t.Fatalf("targets = %d, want the full 1000-target fleet", len(got))
+	if len(got) != 1002 {
+		t.Fatalf("targets = %d, want the full 1002-target fleet", len(got))
 	}
 	sources, err := st.TargetSources(ctx, got[0].ID)
 	if err != nil {

@@ -2,7 +2,7 @@
 //
 // The default install is the field-trial fleet, not the small starter list in
 // internal/seed. Embedding the file keeps compose, the Kubernetes manifests,
-// and the Helm chart on the same 1000-target default without a ConfigMap or a
+// and the Helm chart on the same 1002-target default without a ConfigMap or a
 // bind mount, and keeps the provenance hash identical to the checked-in file.
 package shipped
 

@@ -265,6 +265,13 @@ changed between two images without it.
 
 ### Changed
 
+- The field-trial fleet now probes `/robots.txt` for `svc-booking`,
+  `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer`, and
+  adds `svc-sars` (`www.sars.gov.za`, government) and `svc-ku`
+  (`www.ku.ac.ke`, education) for 1002 targets (408 services). `svc-uonbi`
+  stays as a certificate canary because the host presents an incomplete chain
+  (`tls_cert_untrusted`). The IODA lookback item is renumbered ROADMAP 7.12 so
+  the still-open 7.11 remains free for the Atlas header navigation work.
 - While the monitor path gate is on, `http_timeout`, `http_reset`,
   `dns_timeout`, `dns_error`, `tcp_timeout`, `tls_handshake`, and DoH timeouts
   classify `UNMEASURABLE` with high confidence rather than `DOWN`. Answers such

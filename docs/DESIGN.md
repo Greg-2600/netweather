@@ -469,7 +469,7 @@ This is the feature most likely to earn the project a bad reputation, so the lim
 
 Hard floor: **30s per host, enforced in code, not configurable below.**
 
-Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cuts are measured in hours; halving the anchor cadence doubles the largest single block of traffic (~584 targets in the expanded fleet) to buy a detection latency improvement nobody can use. At 120s the original 750-target fleet landed near 5 probes/s; the expanded 1000-target fleet lands near 6.8 probes/s, the rate used in the egress estimate in `docs/ACCEPTABLE_USE.md` §4.
+Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cuts are measured in hours; halving the anchor cadence doubles the largest single block of traffic (~584 targets in the expanded fleet) to buy a detection latency improvement nobody can use. At 120s the original 750-target fleet landed near 5 probes/s; the expanded 1002-target fleet lands near 6.8 probes/s, the rate used in the egress estimate in `docs/ACCEPTABLE_USE.md` §4.
 
 ```text
 20  @ 30s   = 0.67/s
@@ -480,12 +480,12 @@ Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cut
                 4.97/s  ≈ 430k probes/day
 ```
 
-The checked-in 1000-target fleet resolves to a slightly different mix:
+The checked-in 1002-target fleet resolves to a slightly different mix:
 
 ```text
  10 @ 600s  = 0.02/s      # references
 693 @ 120s  = 5.78/s      # country/network anchors + critical services
-297 @ 300s  = 0.99/s      # bulk services
+299 @ 300s  = 1.00/s      # bulk services
               ----
               6.79/s  ≈ 586k probes/day
 ```
@@ -500,7 +500,7 @@ The floor is applied **after** jitter, as a final clamp.
 ### 6.2 Concurrency and pacing
 
 - A 1-second dispatcher tick calls one deterministic `Step`; probes run one at a time, in due order, with per-host serialization and the global ceiling below
-- **Deliberately not a worker pool.** The earlier sketch had 64 workers and a `probe.workers` setting. The shipped loop is a single step so the scheduler rules are testable with an injected clock and no sleeping, and 1000 targets at their intervals need under seven probes per second, well inside the ceiling; a pool would add nondeterminism without buying throughput the workload needs
+- **Deliberately not a worker pool.** The earlier sketch had 64 workers and a `probe.workers` setting. The shipped loop is a single step so the scheduler rules are testable with an injected clock and no sleeping, and 1002 targets at their intervals need under seven probes per second, well inside the ceiling; a pool would add nondeterminism without buying throughput the workload needs
 - **Per-host semaphore = 1**, keyed by registrable domain, so `chase.com` and `www.chase.com` share a slot
 - **Global token bucket** ceiling (default 20 req/s) - a bad config cannot melt your connection or look like an attack. **Implemented:** the agent spaces probes by `1/rate`, with the rate from `schedule.RampRate`; `NETWEATHER_RATE_LIMIT` sets the ceiling (fractional values allowed, malformed or non-positive refuses startup), the first probe starts immediately, and a probe slower than the gap simply lowers the effective rate
 - **Single-flight per target** — never two probes of the same target concurrently
@@ -518,7 +518,7 @@ The floor is applied **after** jitter, as a final clamp.
 `netweather doctor` prints, and `/metrics` exports:
 
 ```text
-targets: 1000 (service 406, country 459, network 125, reference 10)
+targets: 1002 (service 408, country 459, network 125, reference 10)
 effective rate: 6.8 probes/s
 blocked share: 0.2%   unmeasurable: 0
 asn coverage: 204   countries: 249   top-ASN share: 3.5% (DoD)
@@ -534,7 +534,7 @@ The sketch's `peak concurrency` is deliberately absent: the shipped probe loop i
 
 Two problems, both solved at `t=0`.
 
-**No burst.** 1000 targets due at the same instant is a 1000-probe spike: it saturates the pool, blows a minute of egress budget, and is the single most scan-like thing this tool ever does. Initial scheduling is spread uniformly across the first interval:
+**No burst.** 1002 targets due at the same instant is a 1002-probe spike: it saturates the pool, blows a minute of egress budget, and is the single most scan-like thing this tool ever does. Initial scheduling is spread uniformly across the first interval:
 
 ```text
 first_run(t) = now + rand(0, 0.95 * interval(t))
@@ -935,7 +935,7 @@ The same state is exposed machine-readably under `/api/v1`; the contract, envelo
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ ● Internet healthy        Health 98.7%  (normal 97.9–99.2%)  │
-│   last cycle 12s ago · 1000 targets · 0 unmeasurable          │
+│   last cycle 12s ago · 1002 targets · 0 unmeasurable          │
 ├──────────────────────────────────────────────────────────────┤
 │ IHI 94  ▁▂▁▃▂▁▁▂▃▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂ 24h           │
 ├──────────────────────────────────────────────────────────────┤
@@ -1225,7 +1225,7 @@ Every probe and rollup row carries `vantage_id`, and rollups are keyed `(target_
 | Self-checks | 30d | small |
 | Atypical days (baseline calendar) | forever | one row per day per scope |
 
-Steady state ≈ **640 MB** for the 1000-target field-trial fleet at ~586k probes/day, with a hard ceiling well under 1 GB. The maintenance tick (ten minutes) folds and prunes in batches of ≤5000 rows, and **one write transaction per dispatcher tick** — never one fsync per probe.
+Steady state ≈ **640 MB** for the 1002-target field-trial fleet at ~586k probes/day, with a hard ceiling well under 1 GB. The maintenance tick (ten minutes) folds and prunes in batches of ≤5000 rows, and **one write transaction per dispatcher tick** — never one fsync per probe.
 
 **Implemented, the prune:** `store.Prune` deletes raw probes in 5,000-row batches, then the archive at one year, then the three rollup tiers at 7/30/365 days, then `anomaly`, `external_event`, and `vantage_change` at 90 days, `self_check` at 30 days, and `scope_sample` at the 28-week baseline window. Feed events are aged on `observed_at`, so an event a feed is still reporting keeps refreshing and a long outage is not deleted while it is current; an anomaly is aged on its own timestamp, and an egress move on `changed_at`. Incidents and the atypical-day calendar are never pruned.
 
@@ -1287,7 +1287,7 @@ should use a named volume or secret.
 - ~20 MB image, ~80 MB RSS at field-trial scale
 - Multi-arch: linux/amd64, linux/arm64
 - Egress only; no inbound required except the UI port (2600)
-- **Ships with the full 1000-target field-trial fleet embedded in the binary.** `netweather seed` generates sector and country lists for operators who want a custom board
+- **Ships with the full 1002-target field-trial fleet embedded in the binary.** `netweather seed` generates sector and country lists for operators who want a custom board
 
 Base image, hardening, capabilities, and supply chain: see [`IMAGE.md`](IMAGE.md). Network topology, MTU, DNS, SSRF reachability, port choice, and access posture: see [`NETWORKING.md`](NETWORKING.md).
 
@@ -1400,7 +1400,7 @@ Phase 0 is the whole thesis in miniature. If phase 0 is noisy, nothing later sav
 **Open:**
 
 1. **Federation.** Tor vantages (§5.7) provide a cheap second path today; true multi-operator federation (a public map) is post-v1 and off by default — the privacy cost is real, and a federated instance leaks its target list to its peers.
-2. **Default seed.** Ship a small curated list, or ship a `seed` command that pulls from public lists? Currently: both — the full 1000-target field-trial fleet is the default, and the generator remains for operators who want a custom board.
+2. **Default seed.** Ship a small curated list, or ship a `seed` command that pulls from public lists? Currently: both — the full 1002-target field-trial fleet is the default, and the generator remains for operators who want a custom board.
 3. **Corridor endpoints.** With the Atlas profile available, Atlas anchors become the default when it is on; country NS hosts remain the self-contained fallback. Which is authoritative when both exist?
 4. **`DEGRADED` thresholds.** Latency-based degradation needs a per-target EWMA baseline; exact multiplier (3× p50? 2× p95?) needs real data before it is codified.
 5. **Dashboard exposure.** Resolved in `NETWORKING.md` §7.1: bind `0.0.0.0:2600`, require auth, and put it on the tailnet via the optional sidecar profile when it should not be on the LAN at all.

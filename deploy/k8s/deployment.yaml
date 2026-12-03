@@ -37,7 +37,7 @@ spec:
               value: "0.0.0.0:2600"
             - name: NETWEATHER_DATA
               value: /data
-            # The binary's built-in default is the full 1000-target field-trial
+            # The binary's built-in default is the full 1002-target field-trial
             # fleet. Set NETWEATHER_CONFIG here to override it.
             - name: NETWEATHER_TOR
               value: "true"
