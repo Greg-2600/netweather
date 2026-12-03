@@ -103,7 +103,7 @@ scripts copy the token into a volume owned by UID 65532 instead. A manual
 Compose deploy must prepare the file or secret volume before startup; otherwise
 the app crash-loops with a token-file permission error.
 
-Open <http://localhost:2600> and log in with the token you just created. That's it — the full 1000-target field-trial fleet with six pinned Tor exits across five continents, each with its own 50 MB/day cap.
+Open <http://localhost:2600> and log in with the token you just created. That's it — the full 1002-target field-trial fleet with six pinned Tor exits across five continents, each with its own 50 MB/day cap.
 
 Want the operator wrapper as well (0600 secret volume, evidence feeds, `/healthz` gate, image rollback)?
 
@@ -114,14 +114,14 @@ Want the operator wrapper as well (0600 secret volume, evidence feeds, `/healthz
 
 ```sh
 ./scripts/deploy_fieldtrial.sh                # Linux/macOS/CI: same deploy
-./scripts/check_fieldtrial.sh                 # health, 1000 targets, auth, map, hubs, corridors, feeds, Tor
+./scripts/check_fieldtrial.sh                 # health, 1002 targets, auth, map, hubs, corridors, feeds, Tor
 ```
 
 ---
 
 ## Screenshots
 
-All shots are from the local field-trial deploy — 1000 real targets, no mocked data.
+All shots are from the local field-trial deploy — 1002 real targets, no mocked data.
 
 ### Atlas — the whole application
 
@@ -183,11 +183,11 @@ Every page is server-rendered HTML + SSE — no JS framework, no build step.
 
 ## 🔍 At a glance
 
-**Targets** — four classes, 1000 probes in the field-trial config:
+**Targets** — four classes, 1002 probes in the field-trial config:
 
 | Class | Count | Job |
 |---|---|---|
-| Service | 406 | Sector health (banking, airlines, telecom, cloud, …) |
+| Service | 408 | Sector health (banking, airlines, telecom, cloud, …) |
 | Country anchor | 459 | ccTLD nameservers — "is country X still on the internet?" |
 | Network anchor | 125 | Root-zone glue DNS servers and public resolvers |
 | Reference | 10 | The "is it me?" baseline |
@@ -198,7 +198,7 @@ Every page is server-rendered HTML + SSE — no JS framework, no build step.
 
 **Stack** — Go, SQLite (pure Go), server-rendered HTML + SSE. One binary. No JS build step, no framework. Browser tests use Playwright.
 
-The early field-trial fleet is pre-generated at [`config/fieldtrial-targets.yaml`](config/fieldtrial-targets.yaml): **1000 real targets** (459 ccTLD anchors, 125 network anchors, 406 services, 10 references), rebuilt from the IANA root zone by [`scripts/gen_fieldtrial_targets.py`](scripts/gen_fieldtrial_targets.py). The extra anchors are second delegated NS records and distinct root-zone glue IPs; the extra services are egress-verified public endpoints that deepen telecom, government, health, and education coverage. Every original id is preserved. Country anchors carry up to two fallback nameservers from the same delegation. The 61 IDN country code TLDs use their IANA country code, while the 90 IDN generic TLDs keep `XN` because they are not tied to a country. `netweather seed --diff` prints what a seed would change without writing anything.
+The early field-trial fleet is pre-generated at [`config/fieldtrial-targets.yaml`](config/fieldtrial-targets.yaml): **1002 real targets** (459 ccTLD anchors, 125 network anchors, 408 services, 10 references), rebuilt from the IANA root zone by [`scripts/gen_fieldtrial_targets.py`](scripts/gen_fieldtrial_targets.py). The extra anchors are second delegated NS records and distinct root-zone glue IPs; the extra services are egress-verified public endpoints that deepen telecom, government, health, and education coverage. Every original id is preserved. Country anchors carry up to two fallback nameservers from the same delegation. The 61 IDN country code TLDs use their IANA country code, while the 90 IDN generic TLDs keep `XN` because they are not tied to a country. `netweather seed --diff` prints what a seed would change without writing anything.
 
 ---
 
@@ -250,7 +250,7 @@ Container networking is not an afterthought here: Docker's bridge defaults, embe
 
 ## ⚙️ Configuration
 
-The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1000 targets); a bare binary with the variable unset uses the same 1000-target field-trial fleet embedded in the binary. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
+The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1002 targets); a bare binary with the variable unset uses the same 1002-target field-trial fleet embedded in the binary. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
 
 Every environment variable the binary reads, including the ones that exist for a mirror or a test:
 
@@ -389,7 +389,7 @@ This tool sends periodic requests to third-party sites. That is dual-use, so the
 - Tor vantages: on by default in compose (six pinned exits, ≤25 targets and ≥2s spacing per exit, 50 MB/day budget per exit); the binary itself leaves Tor off unless enabled
 - **No telemetry, ever**
 
-At the full 1000-target field-trial fleet this is ~586k probes/day and ~1.1 GB/day, dominated by TLS handshakes. Details and arithmetic: [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) §4.
+At the full 1002-target field-trial fleet this is ~586k probes/day and ~1.1 GB/day, dominated by TLS handshakes. Details and arithmetic: [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) §4.
 
 ---
 

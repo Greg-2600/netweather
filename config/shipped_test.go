@@ -6,7 +6,19 @@ import (
 	"testing"
 
 	shipped "github.com/Greg-2600/netweather/config"
+	"github.com/Greg-2600/netweather/internal/config"
 )
+
+func targetByID(t *testing.T, f *config.File, id string) *config.Target {
+	t.Helper()
+	for i := range f.Targets {
+		if f.Targets[i].ID == id {
+			return &f.Targets[i]
+		}
+	}
+	t.Fatalf("%s is missing from the field-trial fleet", id)
+	return nil
+}
 
 func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 	t.Parallel()
@@ -15,8 +27,8 @@ func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FieldtrialFile: %v", err)
 	}
-	if len(f.Targets) != 1000 {
-		t.Fatalf("targets = %d, want the 1000-target fleet", len(f.Targets))
+	if len(f.Targets) != 1002 {
+		t.Fatalf("targets = %d, want the 1002-target fleet", len(f.Targets))
 	}
 	if len(f.Corridors) != 10 {
 		t.Fatalf("corridors = %d, want the ten field-trial corridors", len(f.Corridors))
@@ -67,6 +79,49 @@ func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 		if strings.Contains(target.Name, "ccTLD") {
 			t.Fatalf("IDN generic TLD %s is named %q", target.ID, target.Name)
 		}
+	}
+}
+
+func TestBotWallTargetsUseRobotsTxt(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+	for _, id := range []string{
+		"svc-booking",
+		"svc-reddit",
+		"svc-wayfair",
+		"svc-ap",
+		"svc-vodafone",
+		"svc-acer",
+	} {
+		if got := targetByID(t, f, id).Path; got != "/robots.txt" {
+			t.Errorf("%s path = %q, want /robots.txt", id, got)
+		}
+	}
+}
+
+func TestNewServiceTargetsAndCertificateCanary(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+
+	sars := targetByID(t, f, "svc-sars")
+	if sars.Host != "www.sars.gov.za" || sars.Sector != "government" {
+		t.Fatalf("svc-sars = host %q sector %q, want www.sars.gov.za government", sars.Host, sars.Sector)
+	}
+	ku := targetByID(t, f, "svc-ku")
+	if ku.Host != "www.ku.ac.ke" || ku.Sector != "education" {
+		t.Fatalf("svc-ku = host %q sector %q, want www.ku.ac.ke education", ku.Host, ku.Sector)
+	}
+	uonbi := targetByID(t, f, "svc-uonbi")
+	if uonbi.Host != "www.uonbi.ac.ke" {
+		t.Fatalf("svc-uonbi host = %q, want www.uonbi.ac.ke", uonbi.Host)
 	}
 }
 

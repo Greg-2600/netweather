@@ -6709,6 +6709,7 @@ targets:
     host: "www.booking.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "airline"
     tier: 2
@@ -7033,6 +7034,7 @@ targets:
     host: "www.reddit.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "social"
     tier: 2
@@ -7267,6 +7269,7 @@ targets:
     host: "www.wayfair.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "retail"
     tier: 2
@@ -7411,6 +7414,7 @@ targets:
     host: "www.sf.gov"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "us/hub"
     tier: 2
@@ -7771,6 +7775,7 @@ targets:
     host: "www.vodafone.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "telecom"
     tier: 2
@@ -8258,6 +8263,7 @@ targets:
     host: "www.utoronto.ca"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "education"
     tier: 2
@@ -8794,6 +8800,15 @@ targets:
     sector: "government"
     tier: 2
     interval_s: 300
+  - id: svc-sars
+    name: "South African Revenue Service"
+    host: "www.sars.gov.za"
+    port: 443
+    probe: http
+    class: service
+    sector: "government"
+    tier: 2
+    interval_s: 300
   - id: svc-ec
     name: "European Commission"
     host: "ec.europa.eu"
@@ -8902,9 +8917,20 @@ targets:
     sector: "education"
     tier: 2
     interval_s: 300
+  # Certificate canary: www.uonbi.ac.ke presents an incomplete chain
+  # (tls_cert_untrusted), so this target is kept and must not be repointed.
   - id: svc-uonbi
     name: "University of Nairobi"
     host: "www.uonbi.ac.ke"
+    port: 443
+    probe: http
+    class: service
+    sector: "education"
+    tier: 2
+    interval_s: 300
+  - id: svc-ku
+    name: "Kenyatta University"
+    host: "www.ku.ac.ke"
     port: 443
     probe: http
     class: service

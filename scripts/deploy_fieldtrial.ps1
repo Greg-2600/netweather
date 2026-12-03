@@ -1,6 +1,6 @@
 # scripts/deploy_fieldtrial.ps1
 #
-# Deploys the early field trial: production-sized target fleet (1000 targets),
+# Deploys the early field trial: production-sized target fleet (1002 targets),
 # direct + Tor vantages, hardened runtime, health gate, and rollback.
 #
 # The default stack starts the unpinned tor sidecar from the signed release

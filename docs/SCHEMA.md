@@ -1,6 +1,6 @@
 # netweather — Storage schema
 
-> SQLite, WAL, `modernc.org/sqlite` (pure Go). One writer, many readers, append-only raw probes, incremental rollups. Sized for the 1000-target field-trial fleet; §16 estimates ~640 MB steady state.
+> SQLite, WAL, `modernc.org/sqlite` (pure Go). One writer, many readers, append-only raw probes, incremental rollups. Sized for the 1002-target field-trial fleet; §16 estimates ~640 MB steady state.
 
 ---
 
@@ -709,7 +709,7 @@ A day listed in the operator's calendar, or one the both-direction rule marks wh
 | `external_event` | 90d | 10 min | |
 | `vantage_change` | 90d | 10 min | The board reads the newest row and shows it for 24h |
 | `atypical_day` | forever | - | One row per day per excluded scope; the baseline calendar |
-| `coverage_snapshot` | forever | - | 1000 rows/day worst case |
+| `coverage_snapshot` | forever | - | 1002 rows/day worst case |
 
 Deletion is batched and never a single unbounded `DELETE`:
 
@@ -860,19 +860,19 @@ WHERE t.enabled = 1;
 
 ## 16. Sizing
 
-At the 1000-target field-trial fleet, ~6.8 probes/s, ~586k probes/day:
+At the 1002-target field-trial fleet, ~6.8 probes/s, ~586k probes/day:
 
 | Table | Rows/day | Bytes/row | Steady size |
 |---|---|---|---|
 | `probe` | 586,000 | ~55 + ~75 across indexes | ~230 MB at 72h |
 | `rollup_5m` | ~260,000 | ~60 | ~110 MB at 7d |
 | `rollup_1h` | ~24,000 | ~60 | ~44 MB at 30d |
-| `rollup_1d` | 1000 | ~60 | ~21 MB at 1y |
+| `rollup_1d` | 1002 | ~60 | ~21 MB at 1y |
 | `state_change` | ~270 | ~80 | ~7 MB at 1y |
 | `scope_sample` | ~2,500 | ~70 | ~190 MB at 28 weeks (the hour-of-week window) |
 | `self_check` | ~1,700 | ~60 | ~3 MB at 30d |
 | `external_event` | < 200 | ~1 KB | ~18 MB at 90d |
-| `coverage_snapshot` | 1000 | ~60 | ~21 MB at 1y |
+| `coverage_snapshot` | 1002 | ~60 | ~21 MB at 1y |
 
 Steady state ≈ **640 MB**, with a hard ceiling well under 1 GB. If a deployment exceeds that, the first suspect is a rollup job recomputing instead of incrementing (§6.1). The scope samples are the largest single addition over the raw-probe estimate: 28 weeks of hourly health per scope is what the baseline reads, so the window is policy rather than an accident.
 
