@@ -18,6 +18,50 @@ type VantageState struct {
 	LastProbe time.Time
 }
 
+// VantageMeasurability is one vantage's rolling calibration for a target.
+type VantageMeasurability struct {
+	VantageID     string
+	Measurability string
+	Reason        string
+	At            time.Time
+}
+
+// VantageMeasurability returns the per-vantage calibration rows that exist for
+// one target, primary first and then by id. A target with no rows returns an
+// empty slice.
+func (s *Store) VantageMeasurability(ctx context.Context, targetID string) ([]VantageMeasurability, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT ts.vantage_id, ts.measurability,
+		       COALESCE(ts.measurability_reason, ''), COALESCE(ts.measurability_at, 0)
+		FROM target_state ts
+		JOIN vantage v ON v.id = ts.vantage_id
+		WHERE ts.target_id = ?
+		ORDER BY CASE v.role WHEN 'primary' THEN 0 ELSE 1 END, v.id`, targetID)
+	if err != nil {
+		return nil, fmt.Errorf("store: target measurability: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []VantageMeasurability
+	for rows.Next() {
+		var (
+			row VantageMeasurability
+			at  int64
+		)
+		if err := rows.Scan(&row.VantageID, &row.Measurability, &row.Reason, &at); err != nil {
+			return nil, fmt.Errorf("store: scan target measurability: %w", err)
+		}
+		if at > 0 {
+			row.At = time.UnixMilli(at).UTC()
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: target measurability: %w", err)
+	}
+	return out, nil
+}
+
 // TargetVantages returns every vantage's confirmed state for one target,
 // primary first and then by id so the output is stable. A target with only the
 // direct vantage returns one row; a deployment with Tor returns two.
