@@ -388,7 +388,6 @@ compiled cadence for every feed.
 |---|---|---|
 | Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
 | Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
-| Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | `svc-booking`, `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer` now use path `/robots.txt`; an automatic fallback for every bot-wall target is still later work |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |
@@ -403,6 +402,20 @@ default (1h–24h). Operators can set a shorter window so the slow feed answers
 faster, and invalid values warn and keep the default. PR #72 raised the timeout;
 a shorter `from` window also keeps the response small. Offline tests cover the
 query window and both pollers.
+
+### 7.13 Target sanity check: **Implemented**
+
+`netweather seed --check` probes new or changed targets before writing them. It
+resolves and dials through the same guarded instruments as the monitor, verifies
+the expected HTTP status, and refuses the whole seed when any target fails, so a
+typo or a dead endpoint does not become a scheduled probe. Existing unchanged
+targets are skipped, `--check --diff` is a check-only preview, and the default
+seed path stays offline and unchanged.
+
+Acceptance: offline tests use the fake internet for a healthy target, an
+unexpected status, a transport failure, and a broken TLS handshake, plus
+command-path tests that prove a failed check writes no targets and an unchanged
+target is not re-probed.
 
 ---
 

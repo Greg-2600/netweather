@@ -26,6 +26,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/config"
 	"github.com/Greg-2600/netweather/internal/feeds"
 	"github.com/Greg-2600/netweather/internal/logging"
+	"github.com/Greg-2600/netweather/internal/preflight"
 	"github.com/Greg-2600/netweather/internal/probe"
 	"github.com/Greg-2600/netweather/internal/seed"
 	"github.com/Greg-2600/netweather/internal/state"
@@ -856,6 +857,150 @@ targets:
 	if len(rows) != 1 || rows[0].Host != "example.com" {
 		t.Fatalf("rows = %+v", rows)
 	}
+}
+
+func TestSeedCommandCheckRefusesFailedTargets(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	var checked []string
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		reports := make([]preflight.Report, 0, len(targets))
+		for _, target := range targets {
+			checked = append(checked, target.ID)
+			err := errors.New("unexpected HTTP status 500")
+			reports = append(reports, preflight.Report{Target: target.ID, Detail: err.Error(), Err: err})
+		}
+		return reports
+	}
+
+	var out bytes.Buffer
+	err := run([]string{"seed", "--check"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Fatalf("seed --check error = %v, want a refusal", err)
+	}
+	if len(checked) != 1 {
+		t.Fatalf("checked %v, want the one new target", checked)
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "data", "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ids, err := st.TargetIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Fatalf("a failed check wrote %v", ids)
+	}
+}
+
+func TestSeedCommandCheckPassesAndApplies(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	var checked []string
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		reports := make([]preflight.Report, 0, len(targets))
+		for _, target := range targets {
+			checked = append(checked, target.ID)
+			reports = append(reports, preflight.Report{Target: target.ID, Detail: "ok"})
+		}
+		return reports
+	}
+
+	var out bytes.Buffer
+	if err := run([]string{"seed", "--check"}, &out); err != nil {
+		t.Fatalf("seed --check: %v", err)
+	}
+	if len(checked) != 1 {
+		t.Fatalf("checked %v, want the one new target", checked)
+	}
+	if !strings.Contains(out.String(), "seeded 1 targets") {
+		t.Fatalf("output = %q", out.String())
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "data", "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ids, err := st.TargetIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("targets = %v, want one", ids)
+	}
+}
+
+func TestSeedCommandCheckSkipsUnchangedTargets(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	if err := run([]string{"seed"}, io.Discard); err != nil {
+		t.Fatalf("initial seed: %v", err)
+	}
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	checks := 0
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		checks += len(targets)
+		return nil
+	}
+
+	if err := run([]string{"seed", "--check"}, io.Discard); err != nil {
+		t.Fatalf("seed --check: %v", err)
+	}
+	if checks != 0 {
+		t.Fatalf("checked %d unchanged targets", checks)
+	}
+
+	// A port change keeps the id but changes the target, so it is checked.
+	writeSeedCheckConfig(t, dir, 80)
+	if err := run([]string{"seed", "--check"}, io.Discard); err != nil {
+		t.Fatalf("seed --check after change: %v", err)
+	}
+	if checks != 1 {
+		t.Fatalf("checked %d targets after the change, want 1", checks)
+	}
+}
+
+func writeSeedCheckConfig(t *testing.T, dir string, port int) string {
+	t.Helper()
+
+	cfg := filepath.Join(dir, "targets.yaml")
+	body := fmt.Sprintf(`version: 1
+targets:
+  - name: Example
+    host: example.com
+    port: %d
+    probe: http
+    class: reference
+    tier: 0
+`, port)
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }
 
 func TestSeedCommandRequiresConfig(t *testing.T) {
