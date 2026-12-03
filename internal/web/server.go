@@ -885,11 +885,11 @@ func groupBy(targets []board.Target, mode string) []groupView {
 // unmeasurableGroup is the quiet bucket at the bottom of the board. It is
 // marked healthy so the template leaves it collapsed: a target the monitor
 // cannot see is not an outage to expand.
-func unmeasurableGroup(targets []board.Target) groupView {
+func unmeasurableGroup(targets []board.Target, vantage string) groupView {
 	members := board.Order(targets)
 	state := board.StateUnmeasurable
 	group := groupView{
-		Name: "unmeasurable", Label: "Unmeasurable", Count: len(members),
+		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
 		Worst: state.Text(), WorstCls: state.CSSClass(), Glyph: state.Glyph(),
 		Healthy: true, Muted: true,
 		Targets: make([]tileView, 0, len(members)),
@@ -972,6 +972,10 @@ func worstRank(g groupView) int {
 // / and /atlas share this builder so the combined page cannot drift from the
 // board's grouping, advisories, or state summary.
 func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardView, error) {
+	vantage := s.deps.Vantage
+	if vantage == "" {
+		vantage = "local"
+	}
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
 		return boardView{}, err
@@ -1061,7 +1065,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	}
 	groups := groupBy(measurable, params.Group)
 	if len(unmeasurable) > 0 {
-		groups = append(groups, unmeasurableGroup(unmeasurable))
+		groups = append(groups, unmeasurableGroup(unmeasurable, vantage))
 	}
 
 	// Comfortable tiles are large, so each group shows one page at a time
@@ -1826,16 +1830,18 @@ type sourceView struct {
 
 // vantageStateView is one vantage's row in the drawer.
 type vantageStateView struct {
-	ID        string
-	Kind      string
-	Role      string
-	Country   string
-	Continent string
-	State     string
-	Text      string
-	Glyph     string
-	Since     string
-	Primary   bool
+	ID                  string
+	Kind                string
+	Role                string
+	Country             string
+	Continent           string
+	State               string
+	Text                string
+	Glyph               string
+	Since               string
+	Primary             bool
+	Measurability       string
+	MeasurabilityReason string
 }
 
 // targetCorroborationView is one feed event near the target's scope.
@@ -2005,12 +2011,18 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 				primaryDown, otherUp := false, false
 				for _, row := range rows {
 					st := state.State(row.State)
+					measurability := row.Measurability
+					if measurability == "" {
+						measurability = "ok"
+					}
 					view.Vantages = append(view.Vantages, vantageStateView{
 						ID: row.ID, Kind: row.Kind, Role: row.Role,
 						Country:   vantagegeo.Country(row.ID),
 						Continent: vantagegeo.FromVantage(row.ID),
 						State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
 						Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
+						Measurability:       measurability,
+						MeasurabilityReason: row.MeasurabilityReason,
 					})
 					if row.Role == "primary" && st == state.Down {
 						primaryDown = true

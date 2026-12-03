@@ -632,6 +632,30 @@ type vantageItem struct {
 	State     string `json:"state"`
 	Since     string `json:"since,omitempty"`
 	LastProbe string `json:"last_probe,omitempty"`
+	// Measurability is this vantage's rolling calibration. A missing row reads
+	// as "ok", and the reason is omitted when the vantage is measurable.
+	Measurability       string `json:"measurability"`
+	MeasurabilityReason string `json:"measurability_reason,omitempty"`
+}
+
+func vantageItemFromState(st store.VantageState) vantageItem {
+	measurability := st.Measurability
+	if measurability == "" {
+		measurability = "ok"
+	}
+	v := vantageItem{
+		ID: st.ID, Kind: st.Kind, Role: st.Role, State: st.State,
+		Country: vantagegeo.Country(st.ID), Continent: vantagegeo.FromVantage(st.ID),
+		Measurability:       measurability,
+		MeasurabilityReason: st.MeasurabilityReason,
+	}
+	if !st.Since.IsZero() {
+		v.Since = st.Since.UTC().Format(time.RFC3339)
+	}
+	if !st.LastProbe.IsZero() {
+		v.LastProbe = st.LastProbe.UTC().Format(time.RFC3339)
+	}
+	return v
 }
 
 // handleTargets is the filtered list. Unknown class/sector/country values are
@@ -689,6 +713,17 @@ func (s *server) handleTargets(w http.ResponseWriter, r *http.Request) {
 		}
 		if !t.Since.IsZero() {
 			item.Since = t.Since.UTC().Format(time.RFC3339)
+		}
+		if s.deps.Vantages != nil {
+			states, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
+			if err != nil {
+				s.deps.Logger.Warn("target vantages failed",
+					"event", "target_vantages_failed", "component", "http",
+					"target", t.Host, "error", err)
+			}
+			for _, st := range states {
+				item.Vantages = append(item.Vantages, vantageItemFromState(st))
+			}
 		}
 		out = append(out, item)
 	}
@@ -1028,18 +1063,8 @@ func (s *server) serveTarget(w http.ResponseWriter, r *http.Request, id string) 
 				"event", "vantage_comparison_failed", "component", "http",
 				"target", row.Host, "error", err)
 		}
-		for _, state := range states {
-			v := vantageItem{
-				ID: state.ID, Kind: state.Kind, Role: state.Role, State: state.State,
-				Country: vantagegeo.Country(state.ID), Continent: vantagegeo.FromVantage(state.ID),
-			}
-			if !state.Since.IsZero() {
-				v.Since = state.Since.UTC().Format(time.RFC3339)
-			}
-			if !state.LastProbe.IsZero() {
-				v.LastProbe = state.LastProbe.UTC().Format(time.RFC3339)
-			}
-			item.Vantages = append(item.Vantages, v)
+		for _, st := range states {
+			item.Vantages = append(item.Vantages, vantageItemFromState(st))
 		}
 	}
 

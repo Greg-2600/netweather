@@ -4744,12 +4744,18 @@ func (f *fakeVantageStates) TargetVantages(context.Context, string) ([]store.Van
 
 func newServerWithVantages(t *testing.T, token string, m *board.Memory, v web.VantageStates) *httptest.Server {
 	t.Helper()
+	return newServerWithVantagesAt(t, token, m, v, "local")
+}
+
+func newServerWithVantagesAt(t *testing.T, token string, m *board.Memory, v web.VantageStates, vantage string) *httptest.Server {
+	t.Helper()
 
 	h, err := web.New(web.Deps{
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Source:    m,
 		Watcher:   m,
 		Vantages:  v,
+		Vantage:   vantage,
 		Token:     token,
 		Version:   "test",
 		StartedAt: time.Now(),
@@ -4834,6 +4840,114 @@ func TestTargetDrawerShowsAgreeingVantagesQuietly(t *testing.T) {
 	page := body(t, resp)
 	if strings.Contains(page, "regional path problem") {
 		t.Fatal("agreeing vantages were called regional")
+	}
+}
+
+func TestTargetDrawerShowsMeasurabilityPerVantage(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	reason := `<script>alert("wall")</script>`
+	states := &fakeVantageStates{rows: []store.VantageState{
+		// A missing or empty flag on the primary reads as ok.
+		{ID: "local", Kind: "direct", Role: "primary", State: "down", Since: at},
+		{
+			ID: "tor-us", Kind: "socks5", Role: "corroboration", State: "blocked",
+			Since: at, Measurability: "unmeasurable", MeasurabilityReason: reason,
+		},
+	}}
+	ts := newServerWithVantages(t, testToken, fixture(), states)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if !strings.Contains(page, "<th scope=\"col\">Measurability</th>") {
+		t.Fatalf("the vantages table has no measurability column:\n%s", page)
+	}
+	localStart := strings.Index(page, `data-vantage="local"`)
+	torStart := strings.Index(page, `data-vantage="tor-us"`)
+	if localStart < 0 || torStart < 0 {
+		t.Fatalf("vantage rows missing:\n%s", page)
+	}
+	localEnd := strings.Index(page[localStart:], "</tr>")
+	if localEnd < 0 {
+		t.Fatalf("primary row did not close:\n%s", page)
+	}
+	localRow := page[localStart : localStart+localEnd]
+	if !strings.Contains(localRow, `data-measurability="ok"`) {
+		t.Errorf("primary row did not read as ok:\n%s", localRow)
+	}
+	if strings.Contains(localRow, "unmeasurable") {
+		t.Errorf("primary row inherited another vantage's calibration:\n%s", localRow)
+	}
+
+	torEnd := strings.Index(page[torStart:], "</tr>")
+	if torEnd < 0 {
+		t.Fatalf("tor row did not close:\n%s", page)
+	}
+	torRow := page[torStart : torStart+torEnd]
+	if !strings.Contains(torRow, `data-measurability="unmeasurable"`) {
+		t.Errorf("tor row did not carry its calibration:\n%s", torRow)
+	}
+	if !strings.Contains(torRow, "&lt;script&gt;") || strings.Contains(torRow, reason) {
+		t.Errorf("the reason was not HTML escaped:\n%s", torRow)
+	}
+
+	// A corroborating badge cannot replace the primary state heading.
+	if !strings.Contains(page, `data-testid="target-state">Down`) {
+		t.Errorf("the primary state heading changed:\n%s", page)
+	}
+}
+
+func TestBoardQuietSectionNamesTheViewVantage(t *testing.T) {
+	t.Parallel()
+
+	wall := func(measurability string) *board.Memory {
+		return board.NewMemory(board.Target{
+			ID: "1", Name: "Wall", Host: "wall.example", Sector: "banking",
+			State: board.StateBlocked, Measurability: measurability,
+		})
+	}
+
+	// The local view keeps a target that only Tor cannot measure.
+	local := newServerWithVantagesAt(t, testToken, wall("ok"), nil, "local")
+	client, _ := newClient(t)
+	login(t, local, client, testToken)
+	resp, err := client.Get(local.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if strings.Contains(page, `data-sector="unmeasurable"`) {
+		t.Fatalf("the local view moved a measureable target into the quiet section:\n%s", page)
+	}
+	if !strings.Contains(page, `data-sector="banking"`) {
+		t.Fatalf("the local view lost the target's normal group:\n%s", page)
+	}
+
+	// The Tor view names itself in the quiet section instead of reading as a
+	// global give up.
+	tor := newServerWithVantagesAt(t, testToken, wall("unmeasurable"), nil, "tor-us")
+	client, _ = newClient(t)
+	login(t, tor, client, testToken)
+	resp, err = client.Get(tor.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if !strings.Contains(page, `data-sector="unmeasurable"`) {
+		t.Fatalf("the Tor view did not use its own calibration:\n%s", page)
+	}
+	if !strings.Contains(page, "Unmeasurable on tor-us") {
+		t.Fatalf("the quiet section did not name the view vantage:\n%s", page)
+	}
+	if strings.Contains(page, "Unmeasurable on local") {
+		t.Fatalf("the quiet section named another vantage:\n%s", page)
 	}
 }
 

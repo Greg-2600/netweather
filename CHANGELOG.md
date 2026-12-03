@@ -27,6 +27,14 @@ changed between two images without it.
   that meets the seven-day, ten-sample bar. Only `local` still updates the
   `target.measurability` alias, and probing continues at the configured
   interval.
+- The target drawer's vantages table now has a measurability column and shows
+  that vantage's reason, escaped and short, without touching the primary state
+  heading. The board's quiet section names the rendered vantage (for example,
+  "Unmeasurable on local") so a filtered view is not read as a global give up.
+- `GET /api/v1/targets` and `GET /api/v1/targets/{id}` now include
+  `measurability` on each vantage row, plus `measurability_reason` when it is
+  set. The top level `measurability` matches the request vantage (default
+  `local`), which keeps the old field during the alias period.
 - Targets accept `skip_vantages:`, a list of vantage ids or kinds that must
   not probe them. The kind `tor` covers every `tor`/`tor-*` exit and `local`
   covers the direct vantage; a target skipped for Tor is removed before the

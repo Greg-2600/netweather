@@ -457,7 +457,16 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
 {
   "data": [
     {"id": "svc-delta", "name": "Delta", "host": "www.delta.com", "class": "service",
-     "sector": "airline", "country": "US", "state": "down", "since": "2026-11-17T12:01:00Z"}
+     "sector": "airline", "country": "US", "state": "down", "since": "2026-11-17T12:01:00Z",
+     "measurability": "ok",
+     "vantages": [
+       {"id": "local", "role": "primary", "state": "down", "measurability": "ok",
+        "since": "2026-11-17T12:01:00Z"},
+       {"id": "tor-us", "role": "corroboration", "state": "blocked",
+        "measurability": "unmeasurable",
+        "measurability_reason": "blocked share 0.96 from tor-us over 7d",
+        "since": "2026-11-17T11:58:00Z"}
+     ]}
   ],
   "meta": {"request_id": "…", "count": 1}
 }
@@ -466,6 +475,8 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
 - An unknown `state` is `400 invalid_argument`: it is an enum.
 - Unknown `class`, `sector`, or `country` values are data and simply match nothing.
 - No pagination in v1. The list is capped at 2000 targets and returned whole; the board has the same bound.
+- Each `vantages` row carries `measurability`, and `measurability_reason` when it is not empty. A missing row or an empty flag reads as `ok`.
+- The top level `measurability` is the query vantage's value, which is the server's configured view and defaults to `local`. It is not a global flag, and it keeps the field clients already know during the alias period; `target.measurability` itself is a derived alias for the primary vantage.
 
 ### 6.9.1 `POST /api/v1/targets/{id}/disable` - stable
 
@@ -600,8 +611,11 @@ Auth: bearer. One target with its current state and metadata.
     "status_url": "https://status.chase.com/",
     "vantages": [
       {"id": "local", "kind": "direct", "role": "primary", "state": "down",
+       "measurability": "ok",
        "since": "2026-11-17T12:00:00Z", "last_probe": "2026-11-17T12:04:00Z"},
       {"id": "tor-1", "kind": "socks5", "role": "corroboration", "state": "up",
+       "measurability": "unmeasurable",
+       "measurability_reason": "blocked share 0.96 from tor-1 over 7d",
        "since": "2026-11-17T11:58:00Z", "last_probe": "2026-11-17T12:03:00Z"}
     ],
     "sources": [
@@ -615,8 +629,8 @@ Auth: bearer. One target with its current state and metadata.
 
 - `404` for an unknown or disabled target.
 - `since` is absent for a target that has never been probed; the state is then `unknown`.
-- `measurability` is `ok`, or `unmeasurable` when the target has been `BLOCKED` more than 80% of the time over the last seven days (`DESIGN.md` §3.2). An `unmeasurable` target keeps its last state but is excluded from health and coverage.
-- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). The block is absent when no vantage reader is configured.
+- `measurability` is the query vantage's value: `ok`, or `unmeasurable` when the target has been `BLOCKED` more than 80% of the time over the last seven days (`DESIGN.md` §3.2). The query vantage is the server's configured view and defaults to `local`, so this is not a global flag. An `unmeasurable` target keeps its last state but is excluded from health and coverage. `target.measurability` itself is a derived alias for the primary vantage during the transition.
+- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). Each row carries `measurability`, and `measurability_reason` when it is not empty; a missing row or an empty flag reads as `ok`. The block is absent when no vantage reader is configured.
 - Certificate fields come from the last TLS observation and are absent when the last probe was not TLS. They describe the leaf certificate.
 - `cert_chain_len` and `cert_intermediate_spki` are the *learned* chain shape from the pin baseline (migration `0015`), not the last observation. A chain-shape change is informational and never changes `state`.
 - `cert_leaf_fingerprint` is the learned leaf fingerprint (migration `0016`). It is absent until a TLS probe has been seen; a rotation is informational.

@@ -3396,7 +3396,7 @@ func TestFailureSpread(t *testing.T) {
 func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	t.Parallel()
 
-	s, _ := openTest(t)
+	s, path := openTest(t)
 	seed(t, s)
 	ctx := context.Background()
 
@@ -3408,6 +3408,21 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 		probeAt(base, state.Down),
 		{TargetID: "t1", VantageID: "tor-1", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
 	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a calibration and reason directly: the refresh would need a week of
+	// rollups, and this test is about the read shape.
+	setVantageMeasurability(t, path, "tor-1", "t1", "unmeasurable")
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx,
+		`UPDATE target_state SET measurability_reason = ?, measurability_at = ?
+		 WHERE target_id = ? AND vantage_id = ?`,
+		"blocked share 0.96 from tor-1", base.UnixMilli(), "t1", "tor-1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3423,8 +3438,20 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	if got[0].ID != "local" || got[0].Role != "primary" || got[0].State != string(state.Down) {
 		t.Fatalf("primary = %+v", got[0])
 	}
+	if got[0].Measurability != "ok" {
+		t.Fatalf("primary measurability = %q, want ok", got[0].Measurability)
+	}
 	if got[1].ID != "tor-1" || got[1].State != string(state.Up) {
 		t.Fatalf("corroboration = %+v", got[1])
+	}
+	if got[1].Measurability != "unmeasurable" {
+		t.Fatalf("corroboration measurability = %q, want unmeasurable", got[1].Measurability)
+	}
+	if got[1].MeasurabilityReason != "blocked share 0.96 from tor-1" {
+		t.Fatalf("corroboration reason = %q", got[1].MeasurabilityReason)
+	}
+	if !got[1].MeasurabilityAt.Equal(base) {
+		t.Fatalf("corroboration measurability_at = %v, want %v", got[1].MeasurabilityAt, base)
 	}
 	if got[0].Since.IsZero() || got[0].LastProbe.IsZero() {
 		t.Fatalf("times missing: %+v", got[0])

@@ -16,6 +16,11 @@ type VantageState struct {
 	State     string
 	Since     time.Time
 	LastProbe time.Time
+	// Measurability is the rolling calibration for this vantage and target.
+	// An empty or missing row reads as "ok".
+	Measurability       string
+	MeasurabilityReason string
+	MeasurabilityAt     time.Time
 }
 
 // VantageMeasurability is one vantage's rolling calibration for a target.
@@ -68,7 +73,10 @@ func (s *Store) VantageMeasurability(ctx context.Context, targetID string) ([]Va
 func (s *Store) TargetVantages(ctx context.Context, targetID string) ([]VantageState, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT v.id, COALESCE(v.kind, ''), COALESCE(v.role, ''),
-		       ts.state, ts.since, ts.last_probe_at
+		       ts.state, ts.since, ts.last_probe_at,
+		       COALESCE(ts.measurability, 'ok'),
+		       COALESCE(ts.measurability_reason, ''),
+		       COALESCE(ts.measurability_at, 0)
 		FROM target_state ts
 		JOIN vantage v ON v.id = ts.vantage_id
 		WHERE ts.target_id = ?
@@ -84,15 +92,23 @@ func (s *Store) TargetVantages(ctx context.Context, targetID string) ([]VantageS
 			row   VantageState
 			since int64
 			last  int64
+			at    int64
 		)
-		if err := rows.Scan(&row.ID, &row.Kind, &row.Role, &row.State, &since, &last); err != nil {
+		if err := rows.Scan(&row.ID, &row.Kind, &row.Role, &row.State, &since, &last,
+			&row.Measurability, &row.MeasurabilityReason, &at); err != nil {
 			return nil, fmt.Errorf("store: scan target vantage: %w", err)
+		}
+		if row.Measurability == "" {
+			row.Measurability = "ok"
 		}
 		if since > 0 {
 			row.Since = time.UnixMilli(since).UTC()
 		}
 		if last > 0 {
 			row.LastProbe = time.UnixMilli(last).UTC()
+		}
+		if at > 0 {
+			row.MeasurabilityAt = time.UnixMilli(at).UTC()
 		}
 		out = append(out, row)
 	}
