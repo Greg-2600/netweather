@@ -393,9 +393,14 @@ compiled cadence for every feed.
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Later** | The deploy manifests do not yet carry the feed env. Needs the owner's review because it touches deploy files |
-| Atlas sections header navigation | **Later** | An open question whether to remove the sections navigation from the Atlas header |
 | `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
 | k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
+
+The Atlas header navigation question is settled: the duplicate section jump
+list is gone. The page keeps its section ids and the map, board, search, and
+detail panels as the primary path, matching the earlier removal of the intro
+text and footer jump links (#66). An offline page test now pins the absence of
+the header nav.
 
 ---
 

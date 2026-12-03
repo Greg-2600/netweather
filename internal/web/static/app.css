@@ -1316,9 +1316,6 @@ tr.small-coverage { color: var(--muted); }
   color: var(--accent); border: 1px solid var(--accent); border-radius: 4px;
   padding: 0.25rem 0.35rem;
 }
-.atlas-jump { display: flex; flex-wrap: wrap; gap: 0.15rem 0.7rem; }
-.atlas-jump a { color: var(--muted); font-size: 0.8rem; text-decoration: none; }
-.atlas-jump a:hover, .atlas-jump a:focus-visible { color: #fff; text-decoration: underline; }
 .live-pill {
   margin-left: auto; font: 600 10px/1 ui-monospace, monospace;
   letter-spacing: 0.14em; padding: 0.32rem 0.45rem; border-radius: 999px;
@@ -1471,7 +1468,6 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
 @media (max-width: 600px) {
   .atlas-hover { width: 220px; font-size: 10px; }
   .atlas-projection .projection-frame { aspect-ratio: 3 / 2; }
-  .atlas-jump { display: none; }
   .atlas-search { flex: 1 1 100%; }
   .atlas-stat { padding: 0.4rem; }
   .atlas-hero, .atlas-section { padding-left: 0.6rem; padding-right: 0.6rem; }

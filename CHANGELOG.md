@@ -260,6 +260,10 @@ changed between two images without it.
 
 ### Changed
 
+- The Atlas header no longer carries a duplicate section navigation; the page
+  keeps its in-page section ids and the board, map, and detail panels as the
+  primary way to move around. This removes the last jump list left after the
+  intro text and footer links were removed in #66.
 - While the monitor path gate is on, `http_timeout`, `http_reset`,
   `dns_timeout`, `dns_error`, `tcp_timeout`, `tls_handshake`, and DoH timeouts
   classify `UNMEASURABLE` with high confidence rather than `DOWN`. Answers such
