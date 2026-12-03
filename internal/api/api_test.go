@@ -4223,13 +4223,17 @@ func TestTargetDetailCarriesEveryVantage(t *testing.T) {
 			Target: store.Target{
 				ID: "t1", Host: "chase.com", Port: 443, Probe: "http",
 				Name: "Chase", Class: "service", Tier: 2, IntervalS: 300,
+				Measurability: "ok",
 			},
 			State: state.Down, Since: since,
 		},
 	}}
 	vantages := &fakeVantageStates{rows: []store.VantageState{
 		{ID: "local", Kind: "direct", Role: "primary", State: "down", Since: since, LastProbe: since},
-		{ID: "tor-1", Kind: "socks5", Role: "corroboration", State: "up", Since: since, LastProbe: since},
+		{
+			ID: "tor-1", Kind: "socks5", Role: "corroboration", State: "up", Since: since, LastProbe: since,
+			Measurability: "unmeasurable", MeasurabilityReason: "blocked share 0.96 from tor-1",
+		},
 	}}
 
 	h, err := api.New(
@@ -4253,15 +4257,21 @@ func TestTargetDetailCarriesEveryVantage(t *testing.T) {
 	}
 	var env struct {
 		Data struct {
-			Vantages []struct {
-				ID    string `json:"id"`
-				Role  string `json:"role"`
-				State string `json:"state"`
+			Measurability string `json:"measurability"`
+			Vantages      []struct {
+				ID                  string `json:"id"`
+				Role                string `json:"role"`
+				State               string `json:"state"`
+				Measurability       string `json:"measurability"`
+				MeasurabilityReason string `json:"measurability_reason"`
 			} `json:"vantages"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
+	}
+	if env.Data.Measurability != "ok" {
+		t.Fatalf("top level measurability = %q, want the request vantage's ok", env.Data.Measurability)
 	}
 	if len(env.Data.Vantages) != 2 {
 		t.Fatalf("vantages = %+v, want two", env.Data.Vantages)
@@ -4269,14 +4279,108 @@ func TestTargetDetailCarriesEveryVantage(t *testing.T) {
 	if env.Data.Vantages[0].ID != "local" || env.Data.Vantages[0].State != "down" {
 		t.Fatalf("primary = %+v", env.Data.Vantages[0])
 	}
+	if env.Data.Vantages[0].Measurability != "ok" {
+		t.Fatalf("primary measurability = %q, want ok", env.Data.Vantages[0].Measurability)
+	}
 	if env.Data.Vantages[1].ID != "tor-1" || env.Data.Vantages[1].State != "up" {
 		t.Fatalf("corroboration = %+v", env.Data.Vantages[1])
+	}
+	if env.Data.Vantages[1].Measurability != "unmeasurable" ||
+		env.Data.Vantages[1].MeasurabilityReason != "blocked share 0.96 from tor-1" {
+		t.Fatalf("corroboration measurability = %+v", env.Data.Vantages[1])
 	}
 
 	// Without a reader the block is absent, not an empty list.
 	rec = do(newTargetDetailHandler(t, targets, nil), http.MethodGet, "/api/v1/targets/t1", testToken)
 	if strings.Contains(rec.Body.String(), `"vantages"`) {
 		t.Fatalf("an unconfigured comparison was reported: %s", rec.Body)
+	}
+}
+
+func TestTargetListCarriesMeasurabilityPerVantage(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	vantages := &fakeVantageStates{rows: []store.VantageState{
+		{ID: "local", Kind: "direct", Role: "primary", State: "blocked", Since: since},
+		{
+			ID: "tor-us", Kind: "socks5", Role: "corroboration", State: "blocked",
+			Since: since, Measurability: "unmeasurable",
+			MeasurabilityReason: "blocked share 0.96 from tor-us",
+		},
+	}}
+	newHandler := func(src board.Source, vantage string) http.Handler {
+		h, err := api.New(
+			api.Config{Listen: "127.0.0.1:2600", Token: testToken},
+			api.Deps{
+				Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Source:    src,
+				Vantages:  vantages,
+				Vantage:   vantage,
+				Version:   "test",
+				StartedAt: time.Now(),
+			},
+		)
+		if err != nil {
+			t.Fatalf("api.New: %v", err)
+		}
+		return h
+	}
+
+	rec := do(newHandler(board.NewMemory(board.Target{
+		ID: "1", Name: "Wall", Host: "wall.example", State: board.StateBlocked,
+		Measurability: "ok",
+	}), "local"), http.MethodGet, "/api/v1/targets", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	var env struct {
+		Data []struct {
+			ID            string `json:"id"`
+			Measurability string `json:"measurability"`
+			Vantages      []struct {
+				ID                  string `json:"id"`
+				Measurability       string `json:"measurability"`
+				MeasurabilityReason string `json:"measurability_reason"`
+			} `json:"vantages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Data) != 1 {
+		t.Fatalf("targets = %+v, want one", env.Data)
+	}
+	if env.Data[0].Measurability != "ok" {
+		t.Fatalf("top level measurability = %q, want local ok", env.Data[0].Measurability)
+	}
+	if len(env.Data[0].Vantages) != 2 {
+		t.Fatalf("vantages = %+v, want two", env.Data[0].Vantages)
+	}
+	if env.Data[0].Vantages[0].ID != "local" || env.Data[0].Vantages[0].Measurability != "ok" {
+		t.Fatalf("primary row = %+v", env.Data[0].Vantages[0])
+	}
+	tor := env.Data[0].Vantages[1]
+	if tor.ID != "tor-us" || tor.Measurability != "unmeasurable" ||
+		tor.MeasurabilityReason != "blocked share 0.96 from tor-us" {
+		t.Fatalf("tor row = %+v", tor)
+	}
+
+	// The top level alias follows the request vantage, even when it is not the
+	// primary.
+	rec = do(newHandler(board.NewMemory(board.Target{
+		ID: "1", Name: "Wall", Host: "wall.example", State: board.StateBlocked,
+		Measurability: "unmeasurable",
+	}), "tor-us"), http.MethodGet, "/api/v1/targets", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	env.Data = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Data) != 1 || env.Data[0].Measurability != "unmeasurable" {
+		t.Fatalf("top level measurability did not follow the request vantage: %+v", env.Data)
 	}
 }
 

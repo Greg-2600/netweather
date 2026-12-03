@@ -203,14 +203,15 @@
       <h2 class="section-title">Vantages</h2>
       {{if .Vantages}}
       <table class="probes" data-testid="target-vantages">
-        <thead><tr><th scope="col">Vantage</th><th scope="col">Origin</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Since</th></tr></thead>
+        <thead><tr><th scope="col">Vantage</th><th scope="col">Origin</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Measurability</th><th scope="col">Since</th></tr></thead>
         <tbody>
           {{range .Vantages}}
-          <tr data-testid="target-vantage-row" data-vantage="{{.ID}}" data-state="{{.State}}" data-continent="{{.Continent}}">
+          <tr data-testid="target-vantage-row" data-vantage="{{.ID}}" data-state="{{.State}}" data-continent="{{.Continent}}" data-measurability="{{.Measurability}}">
             <td class="mono">{{.ID}}</td>
             <td>{{if .Country}}{{.Country}} · {{.Continent}}{{else}}local{{end}}</td>
             <td>{{.Role}}</td>
             <td><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Text}}</td>
+            <td class="mono" data-testid="vantage-measurability">{{if eq .Measurability "ok"}}<span class="muted">–</span>{{else}}{{.Measurability}}{{end}}{{if .MeasurabilityReason}} <span class="muted small" title="{{.MeasurabilityReason}}" data-testid="vantage-measurability-reason">{{.MeasurabilityReason}}</span>{{end}}</td>
             <td class="mono">{{.Since}}</td>
           </tr>
           {{end}}

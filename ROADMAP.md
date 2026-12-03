@@ -435,7 +435,16 @@ the transitional `target.measurability` alias, but readers use `target_state`.
    omitted from listed vantage ids or kinds (`tor`, `local`) at load and on
    reload, including before the Tor selection cap. It is config-only and adds
    no database column.
-6. UI and API exposure of per-vantage measurability.
+6. UI and API exposure of per vantage measurability: **Implemented (this PR)**.
+   The store's vantage reader carries the calibration, reason, and change time.
+   The drawer shows a measurability column and the escaped reason without
+   replacing the primary state heading, and the quiet section names the rendered
+   vantage, default `local`. Both target endpoints put `measurability`, and a
+   non empty `measurability_reason`, on each vantage row, while the top level
+   field follows the request vantage.
+7. Optional follow ups: **Not started**. Spend the 25 target Tor budget on
+   measurable hosts first, count unmeasurable targets per exit in the footer,
+   and drop the target level alias once every reader uses `target_state`.
 
 Acceptance so far: offline tests cover the migration backfill, a local
 refresh, a non-primary refresh that leaves the alias and local row alone,
@@ -444,8 +453,10 @@ without touching another, the conservative primary stall and connect-timeout
 cases, the all-vantage wrapper, unknown `skip_vantages` ids rejected at load,
 and skipped targets omitted from the matching work list. The query cutover is
 covered by a Tor-only and a local-only wall fixture across the board, health,
-coverage, verdict, scope, metrics, and doctor readers. UI and API exposure stays
-on a later PR.
+coverage, verdict, scope, metrics, and doctor readers. UI and API exposure is
+covered by store, web, and API tests for a target that is unmeasurable only on
+Tor and ok on local, the escaped reason, the quiet section naming, and the
+request vantage alias.
 
 ---
 
