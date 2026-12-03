@@ -2695,6 +2695,7 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 		case "ioda":
 			client := tuning.clientFor(baseClient, "ioda")
 			ioda := feeds.NewIODA(client)
+			ioda.Lookback = iodaLookbackFromEnv(lg)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
 					ioda.Endpoint = endpoint
@@ -2919,6 +2920,7 @@ func buildLevelPollers(st *store.Store, lg *logging.Logger) []*feeds.LevelPoller
 	tuning := feedTuningFromEnv(lg)
 	client := tuning.clientFor(feedClient(), "ioda-level")
 	ioda := feeds.NewIODA(client)
+	ioda.Lookback = iodaLookbackFromEnv(lg)
 	if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_SUMMARY_URL")); endpoint != "" {
 		if feedURLIsHTTPS(endpoint) {
 			ioda.SummaryEndpoint = endpoint
@@ -3029,6 +3031,26 @@ func feedTuningFromEnv(lg *logging.Logger) feedTuning {
 		intervals: parseFeedDurations("NETWEATHER_FEED_INTERVALS", minFeedInterval, maxFeedInterval, lg),
 		timeouts:  parseFeedDurations("NETWEATHER_FEED_TIMEOUTS", minFeedTimeout, maxFeedTimeout, lg),
 	}
+}
+
+// iodaLookbackFromEnv reads the shared lookback for the events and level feeds.
+// IODA answers a wide `from` window slowly; a shorter one makes a poll cheap,
+// while the bounds keep an operator from turning it into an unbounded scrape.
+// An invalid value warns and leaves the compiled default in force.
+func iodaLookbackFromEnv(lg *logging.Logger) time.Duration {
+	raw := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_LOOKBACK"))
+	if raw == "" {
+		return feeds.DefaultIODALookback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < feeds.MinIODALookback || d > feeds.MaxIODALookback {
+		lg.Warn("ioda lookback is invalid or out of range; using the default",
+			"event", "feed_config_invalid", "component", "feeds",
+			"feed", "ioda", "value", raw,
+			"min", feeds.MinIODALookback, "max", feeds.MaxIODALookback)
+		return feeds.DefaultIODALookback
+	}
+	return d
 }
 
 // parseFeedDurations parses a comma list of feed=duration entries. Unknown
