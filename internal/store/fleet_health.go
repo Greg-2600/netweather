@@ -54,10 +54,10 @@ func (s *Store) FleetHealth(ctx context.Context, vantageID string, now time.Time
 	var judgeable int
 	if err := s.reader.QueryRowContext(ctx, `
 		SELECT COUNT(*),
-		       COALESCE(SUM(CASE WHEN t.measurability <> 'unmeasurable'
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
 		                          AND COALESCE(ts.state, '') <> 'unmeasurable'
 		                         THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable'
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable'
 		                           OR ts.state = 'unmeasurable'
 		                         THEN 1 ELSE 0 END), 0)
 		FROM target t

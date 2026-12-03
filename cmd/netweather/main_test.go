@@ -1668,6 +1668,67 @@ func TestFormatFleet(t *testing.T) {
 	}
 }
 
+func TestFleetReportUsesTheLocalVantageForUnmeasurable(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dataDir, "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.EnsureVantage(ctx, "local", "direct", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureVantage(ctx, "tor-us", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "wall", Host: "wall.example", Port: 443, Probe: "http",
+		Name: "Wall", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	probes := make([]store.Probe, 0, 20)
+	for i := 0; i < 10; i++ {
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "local", TS: now,
+			State: state.Up, Stage: "http", Confidence: "high",
+		})
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "tor-us", TS: now,
+			State: state.Blocked, Stage: "http", Confidence: "high",
+			Detail: "challenge: wall",
+		})
+	}
+	if err := st.Record(ctx, probes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RefreshAllMeasurability(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// The wall is real on Tor, but the doctor reports the local fleet.
+	torStats, err := st.FleetStats(ctx, "tor-us")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if torStats.Unmeasurable != 1 {
+		t.Fatalf("tor fleet stats = %+v, want one unmeasurable target", torStats)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	report := fleetReport(dataDir)
+	if !strings.Contains(report, "unmeasurable 0") {
+		t.Fatalf("doctor fleet report counted the Tor-only wall:\n%s", report)
+	}
+}
+
 func TestConfigStampSeesANestedConfigEdit(t *testing.T) {
 	dir := t.TempDir()
 	nested := filepath.Join(dir, "sites", "financial")

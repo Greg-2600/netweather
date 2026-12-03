@@ -296,6 +296,14 @@ changed between two images without it.
 
 ### Changed
 
+- Health, coverage, verdict, scope sampling, the board snapshot, `/metrics`,
+  and `netweather doctor` now read measurability from the query vantage's
+  `target_state` row instead of the global `target.measurability` alias. A
+  target blocked only on Tor therefore no longer disappears from the default
+  local health and quiet accounting, and one vantage's wall cannot leak into
+  another. A vantage that has not yet probed a target has no row and reads as
+  `ok`, not as the primary alias. The `target.measurability` alias is still
+  written for `local`, and there is no migration or UI/API shape change.
 - A Tor vantage left enabled by an earlier rotation or pinned deployment is
   now disabled when the live configuration no longer includes it. Its row and
   probe history are kept, so returning to that mode re-enables the same id. The

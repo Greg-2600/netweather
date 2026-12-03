@@ -20,7 +20,8 @@ type FleetStats struct {
 	// EffectivePerSecond is the sum of 1/interval over enabled targets: the
 	// scheduled probe rate if every target ran on time.
 	EffectivePerSecond float64
-	// Blocked and Unmeasurable are current states for this vantage.
+	// Blocked is the current state for this vantage. Unmeasurable also counts
+	// the vantage's calibration, so a wall shows up before its state settles.
 	Blocked      int
 	Unmeasurable int
 	// ASNCount and CountryCount are distinct learned values, not target counts.
@@ -77,7 +78,10 @@ func (s *Store) FleetStats(ctx context.Context, vantageID string) (FleetStats, e
 	}
 
 	stateRows, err := s.reader.QueryContext(ctx, `
-		SELECT COALESCE(ts.state, 'unknown'), COUNT(*)
+		SELECT COALESCE(ts.state, 'unknown'), COUNT(*),
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable'
+		                          AND COALESCE(ts.state, '') <> 'unmeasurable'
+		                         THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 		WHERE t.enabled = 1
@@ -87,10 +91,11 @@ func (s *Store) FleetStats(ctx context.Context, vantageID string) (FleetStats, e
 	}
 	for stateRows.Next() {
 		var (
-			st string
-			n  int
+			st     string
+			n      int
+			marked int
 		)
-		if err := stateRows.Scan(&st, &n); err != nil {
+		if err := stateRows.Scan(&st, &n, &marked); err != nil {
 			_ = stateRows.Close()
 			return out, fmt.Errorf("store: scan fleet state: %w", err)
 		}
@@ -100,6 +105,7 @@ func (s *Store) FleetStats(ctx context.Context, vantageID string) (FleetStats, e
 		case "unmeasurable":
 			out.Unmeasurable += n
 		}
+		out.Unmeasurable += marked
 	}
 	_ = stateRows.Close()
 	if err := stateRows.Err(); err != nil {

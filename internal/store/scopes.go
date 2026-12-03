@@ -37,7 +37,7 @@ func (s *Store) scopeStates(ctx context.Context, vantageID, scope, value string,
 		SELECT COALESCE(ts.state, ''), COUNT(*)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
-		WHERE t.enabled = 1 AND t.measurability <> 'unmeasurable'`
+		WHERE t.enabled = 1 AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'`
 
 	query := base
 	args := []any{vantageID}

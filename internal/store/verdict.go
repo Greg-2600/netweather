@@ -35,7 +35,7 @@ func (s *Store) ReferenceStates(ctx context.Context, vantageID string) (map[stat
 		SELECT COALESCE(ts.state, ''), COUNT(*)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
-		WHERE t.enabled = 1 AND t.class = 'reference' AND t.measurability <> 'unmeasurable'
+		WHERE t.enabled = 1 AND t.class = 'reference' AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
 		GROUP BY 1`, vantageID)
 	if err != nil {
 		return nil, fmt.Errorf("store: reference states: %w", err)
