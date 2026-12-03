@@ -45,6 +45,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/logo"
 	"github.com/Greg-2600/netweather/internal/metrics"
 	"github.com/Greg-2600/netweather/internal/netx"
+	"github.com/Greg-2600/netweather/internal/preflight"
 	"github.com/Greg-2600/netweather/internal/probe"
 	"github.com/Greg-2600/netweather/internal/schedule"
 	"github.com/Greg-2600/netweather/internal/seed"
@@ -776,50 +777,10 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 
 	out := make([]agent.Target, 0, len(f.Targets))
 	for _, t := range f.Targets {
-		var (
-			url         string
-			address     string
-			resolvers   []string
-			nameservers []string
-		)
-		switch t.Probe {
-		case "http":
-			url = targetURL(t.Host, t.Port, t.Path)
-		case "doh":
-			url = dohEndpoint(t.Host, t.Port, t.URL)
-		case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
-			address = net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
-		case "icmp":
-			// ICMP has no port; config validation already forced port 0.
-			address = t.Host
-		default:
-			return nil, fmt.Errorf("target %s: probe %q is not implemented yet", t.Host, t.Probe)
-		}
-
-		// A DNS target always has at least one resolver: its own address. The
-		// divergence path only wakes when a second one is configured.
-		if t.Probe == "dns" {
-			resolvers = append(resolvers, address)
-			for _, extra := range t.Resolvers {
-				if extra != address {
-					resolvers = append(resolvers, extra)
-				}
-			}
-			for _, ns := range t.Nameservers {
-				fallback := net.JoinHostPort(ns, "53")
-				if fallback != address {
-					nameservers = append(nameservers, fallback)
-				}
-			}
-		}
-
-		expect, err := t.Expect.Classify()
+		target, err := agentTargetFromConfig(t)
 		if err != nil {
-			return nil, fmt.Errorf("target %s: %w", t.Host, err)
+			return nil, err
 		}
-		// Only an ICMP anchor may be classified DOWN from an ICMP timeout; on a
-		// service target the classifier refuses to make that claim.
-		expect.ICMPAnchor = t.ICMPAnchor
 		if err := st.UpsertTarget(ctx, store.Target{
 			ID:        t.ID,
 			Host:      t.Host,
@@ -840,26 +801,76 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 			return nil, err
 		}
 
-		out = append(out, agent.Target{
-			ID:           t.ID,
-			Name:         t.Name,
-			Host:         t.Host,
-			URL:          url,
-			Address:      address,
-			Query:        t.QName,
-			Resolvers:    resolvers,
-			Nameservers:  nameservers,
-			Instrument:   t.Probe,
-			Vantage:      "local",
-			Tier:         schedule.Tier(t.Tier),
-			Interval:     t.Interval(),
-			Expect:       expect,
-			MaxRedirects: expect.MaxRedirects,
-			ICMPAnchor:   t.ICMPAnchor,
-			Family:       t.Family,
-		})
+		out = append(out, target)
 	}
 	return out, nil
+}
+
+// agentTargetFromConfig converts a validated config target into the agent's
+// runtime shape without touching the store, so the seed preflight can check it.
+func agentTargetFromConfig(t config.Target) (agent.Target, error) {
+	var (
+		url         string
+		address     string
+		resolvers   []string
+		nameservers []string
+	)
+	switch t.Probe {
+	case "http":
+		url = targetURL(t.Host, t.Port, t.Path)
+	case "doh":
+		url = dohEndpoint(t.Host, t.Port, t.URL)
+	case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
+		address = net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+	case "icmp":
+		// ICMP has no port; config validation already forced port 0.
+		address = t.Host
+	default:
+		return agent.Target{}, fmt.Errorf("target %s: probe %q is not implemented yet", t.Host, t.Probe)
+	}
+
+	// A DNS target always has at least one resolver: its own address. The
+	// divergence path only wakes when a second one is configured.
+	if t.Probe == "dns" {
+		resolvers = append(resolvers, address)
+		for _, extra := range t.Resolvers {
+			if extra != address {
+				resolvers = append(resolvers, extra)
+			}
+		}
+		for _, ns := range t.Nameservers {
+			fallback := net.JoinHostPort(ns, "53")
+			if fallback != address {
+				nameservers = append(nameservers, fallback)
+			}
+		}
+	}
+
+	expect, err := t.Expect.Classify()
+	if err != nil {
+		return agent.Target{}, fmt.Errorf("target %s: %w", t.Host, err)
+	}
+	// Only an ICMP anchor may be classified DOWN from an ICMP timeout; on a
+	// service target the classifier refuses to make that claim.
+	expect.ICMPAnchor = t.ICMPAnchor
+	return agent.Target{
+		ID:           t.ID,
+		Name:         t.Name,
+		Host:         t.Host,
+		URL:          url,
+		Address:      address,
+		Query:        t.QName,
+		Resolvers:    resolvers,
+		Nameservers:  nameservers,
+		Instrument:   t.Probe,
+		Vantage:      "local",
+		Tier:         schedule.Tier(t.Tier),
+		Interval:     t.Interval(),
+		Expect:       expect,
+		MaxRedirects: expect.MaxRedirects,
+		ICMPAnchor:   t.ICMPAnchor,
+		Family:       t.Family,
+	}, nil
 }
 
 // configuredTargetFile returns the target file and its provenance. With
@@ -1044,70 +1055,26 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 	loadedAt := time.Now().UTC()
 	out := make([]agent.Target, 0, len(entries))
 	for _, e := range entries {
-		interval := schedule.DefaultInterval(e.Tier)
-
+		target, err := agentTargetFromSeed(e)
+		if err != nil {
+			return nil, err
+		}
 		port := e.Port
 		if port == 0 {
 			port = 443
 		}
-		probe := e.Probe
-		if probe == "" {
-			probe = "http"
-		}
-
-		var (
-			url         string
-			address     string
-			resolvers   []string
-			nameservers []string
-		)
-		switch probe {
-		case "http":
-			url = e.URL
-			if url == "" {
-				url = targetURL(e.Host, port, "")
-			}
-		case "doh":
-			url = dohEndpoint(e.Host, port, e.URL)
-		case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
-			address = net.JoinHostPort(e.Host, strconv.Itoa(port))
-		case "icmp":
-			address = e.Host
-		default:
-			return nil, fmt.Errorf("seed target %s: probe %q is not implemented yet", e.Host, probe)
-		}
-		if probe == "dns" {
-			// The target server is the first resolver; a second entry enables
-			// the divergence check, exactly as a configured target does.
-			resolvers = append(resolvers, address)
-			for _, ns := range e.Nameservers {
-				fallback := net.JoinHostPort(ns, "53")
-				if fallback != address {
-					nameservers = append(nameservers, fallback)
-				}
-			}
-		}
-
-		// A generated HTTP target has no content assertion, so it is probed
-		// for status and headers and a 206 is a success. The built in fleet
-		// entries and the ccTLD anchors both come through here.
-		expect := classify.Expected{}
-		if probe == "http" {
-			expect.PartialOK = true
-		}
-
 		if err := st.UpsertTarget(ctx, store.Target{
 			ID:        e.ID,
 			Host:      e.Host,
 			Port:      port,
-			Probe:     probe,
+			Probe:     target.Instrument,
 			Query:     e.Query,
 			Name:      e.Name,
 			Class:     e.Class,
 			Sector:    e.Sector,
 			Country:   e.Country,
 			Tier:      int(e.Tier),
-			IntervalS: int(interval / time.Second),
+			IntervalS: int(target.Interval / time.Second),
 		}); err != nil {
 			return nil, err
 		}
@@ -1115,23 +1082,116 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 			return nil, err
 		}
 
-		out = append(out, agent.Target{
-			ID:          e.ID,
-			Name:        e.Name,
-			Host:        e.Host,
-			URL:         url,
-			Address:     address,
-			Query:       e.Query,
-			Resolvers:   resolvers,
-			Nameservers: nameservers,
-			Instrument:  probe,
-			Vantage:     "local",
-			Tier:        e.Tier,
-			Interval:    interval,
-			Expect:      expect,
-		})
+		out = append(out, target)
 	}
 	return out, nil
+}
+
+// agentTargetFromSeed converts a validated seed entry into the agent's runtime
+// shape without touching the store, so the seed preflight can check it.
+func agentTargetFromSeed(e seed.Entry) (agent.Target, error) {
+	interval := schedule.DefaultInterval(e.Tier)
+
+	port := e.Port
+	if port == 0 {
+		port = 443
+	}
+	probe := e.Probe
+	if probe == "" {
+		probe = "http"
+	}
+
+	var (
+		url         string
+		address     string
+		resolvers   []string
+		nameservers []string
+	)
+	switch probe {
+	case "http":
+		url = e.URL
+		if url == "" {
+			url = targetURL(e.Host, port, "")
+		}
+	case "doh":
+		url = dohEndpoint(e.Host, port, e.URL)
+	case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
+		address = net.JoinHostPort(e.Host, strconv.Itoa(port))
+	case "icmp":
+		address = e.Host
+	default:
+		return agent.Target{}, fmt.Errorf("seed target %s: probe %q is not implemented yet", e.Host, probe)
+	}
+	if probe == "dns" {
+		// The target server is the first resolver; a second entry enables
+		// the divergence check, exactly as a configured target does.
+		resolvers = append(resolvers, address)
+		for _, ns := range e.Nameservers {
+			fallback := net.JoinHostPort(ns, "53")
+			if fallback != address {
+				nameservers = append(nameservers, fallback)
+			}
+		}
+	}
+
+	// A generated HTTP target has no content assertion, so it is probed
+	// for status and headers and a 206 is a success. The built in fleet
+	// entries and the ccTLD anchors both come through here.
+	expect := classify.Expected{}
+	if probe == "http" {
+		expect.PartialOK = true
+	}
+
+	return agent.Target{
+		ID:          e.ID,
+		Name:        e.Name,
+		Host:        e.Host,
+		URL:         url,
+		Address:     address,
+		Query:       e.Query,
+		Resolvers:   resolvers,
+		Nameservers: nameservers,
+		Instrument:  probe,
+		Vantage:     "local",
+		Tier:        e.Tier,
+		Interval:    interval,
+		Expect:      expect,
+	}, nil
+}
+
+// targetPort recovers the port from an agent target, which stores either a URL
+// or a host:port address.
+func targetPort(t agent.Target) int {
+	switch t.Instrument {
+	case "icmp":
+		return 0
+	case "http", "doh":
+		u, err := neturl.Parse(t.URL)
+		if err != nil {
+			return 0
+		}
+		if raw := u.Port(); raw != "" {
+			port, err := strconv.Atoi(raw)
+			if err == nil {
+				return port
+			}
+			return 0
+		}
+		if u.Scheme == "http" {
+			return 80
+		}
+		return 443
+	default:
+		_, raw, err := net.SplitHostPort(t.Address)
+		if err != nil {
+			return 0
+		}
+		port, err := strconv.Atoi(raw)
+		if err != nil {
+			return 0
+		}
+		return port
+	}
 }
 
 // seedCommand loads NETWEATHER_CONFIG into the database without starting a
@@ -1148,6 +1208,8 @@ func seedCommand(args []string, out io.Writer) error {
 		"fetch the IANA root zone and add one DNS target per ccTLD")
 	diff := fs.Bool("diff", false,
 		"show what would be added or changed without writing anything")
+	check := fs.Bool("check", false,
+		"probe new or changed targets and refuse the seed when one fails")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
@@ -1192,6 +1254,31 @@ func seedCommand(args []string, out io.Writer) error {
 		anchorsSHA = payloadSHA(zone)
 	}
 
+	if *check {
+		planned, err := plannedAgentTargets(path, anchors)
+		if err != nil {
+			return fmt.Errorf("seed: check: %w", err)
+		}
+		current, err := st.TargetsWithState(ctx, "local")
+		if err != nil {
+			return err
+		}
+		pending := pendingAgentTargets(planned, current)
+		reports := seedPreflight(ctx, pending)
+		if err := preflight.Write(out, reports); err != nil {
+			return err
+		}
+		failed := 0
+		for _, report := range reports {
+			if report.Err != nil {
+				failed++
+			}
+		}
+		if failed > 0 {
+			return fmt.Errorf("seed: check: %d of %d new or changed targets failed; nothing was written", failed, len(reports))
+		}
+	}
+
 	if *diff {
 		planned, err := plannedSeedTargets(path, anchors)
 		if err != nil {
@@ -1231,6 +1318,69 @@ func seedCommand(args []string, out io.Writer) error {
 
 	_, err = fmt.Fprintf(out, "seeded %d targets into %s\n", total, st.Path())
 	return err
+}
+
+// seedPreflight is a variable so the command path can be tested without a
+// network. Production uses the same instruments as the monitor.
+var seedPreflight = func(ctx context.Context, targets []agent.Target) []preflight.Report {
+	return preflight.CheckAll(ctx, targets, preflight.New(newInstruments()), preflight.DefaultTimeout)
+}
+
+// plannedAgentTargets builds what a seed run would apply, without writing it.
+// A config file is parsed the same way the apply path parses it; without one,
+// the shipped list is the plan. Country anchors arrive already fetched.
+func plannedAgentTargets(path string, anchors []seed.Entry) ([]agent.Target, error) {
+	var out []agent.Target
+	if path != "" {
+		f, err := config.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range f.Targets {
+			target, err := agentTargetFromConfig(t)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, target)
+		}
+	} else if len(anchors) == 0 {
+		// With no config and no fetched anchors, --diff previews the shipped
+		// list. A country-anchor seed applies only the anchors, so the check
+		// must not include targets the apply would skip.
+		for _, e := range seed.Default() {
+			target, err := agentTargetFromSeed(e)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, target)
+		}
+	}
+	for _, e := range anchors {
+		target, err := agentTargetFromSeed(e)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, target)
+	}
+	return out, nil
+}
+
+// pendingAgentTargets keeps only the targets a seed would add or change, so a
+// preflight checks the delta rather than probing the whole fleet again.
+func pendingAgentTargets(targets []agent.Target, current []store.TargetRow) []agent.Target {
+	have := make(map[string]store.TargetRow, len(current))
+	for _, row := range current {
+		have[row.ID] = row
+	}
+	out := make([]agent.Target, 0, len(targets))
+	for _, target := range targets {
+		row, ok := have[target.ID]
+		if !ok || row.Host != target.Host || row.Probe != target.Instrument ||
+			row.Port != targetPort(target) {
+			out = append(out, target)
+		}
+	}
+	return out
 }
 
 // plannedTarget is the identity a seed diff compares. Name and sector are

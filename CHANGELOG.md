@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- `netweather seed --check` probes new or changed targets before writing them.
+  It resolves and dials through the same guarded instruments as the monitor,
+  verifies the expected HTTP status, and refuses the whole seed when a target
+  fails, so a typo or a dead endpoint does not become a scheduled probe.
+  Unchanged targets are skipped, `--check --diff` is a check-only preview, and
+  the default seed path is unchanged and needs no network.
 - IODA's query window is tunable with `NETWEATHER_IODA_LOOKBACK` (default 24h,
   bounded 1h–24h). Operators can set a shorter window to make the slow events
   and summary endpoints answer faster, and one setting applies to both `ioda`
