@@ -417,7 +417,7 @@ unexpected status, a transport failure, and a broken TLS handshake, plus
 command-path tests that prove a failed check writes no targets and an unchanged
 target is not re-probed.
 
-### 7.14 Per vantage measurability: **In progress**
+### 7.14 Per vantage measurability: **Implemented, optional follow ups open**
 
 Measurability moves from the single `target.measurability` column to
 `target_state`, so each vantage carries its own calibration and one vantage's
@@ -426,8 +426,8 @@ the transitional `target.measurability` alias, but readers use `target_state`.
 
 1. Stale Tor vantage handling at startup: **done (PR #93)**.
 2. Migration `0029` plus store write and read plumbing: **done (PR #96)**.
-3. Refresh and classifier rules (corroboration and timeout): **done (this PR)**. Maintenance refreshes every enabled vantage; the 80% BLOCKED rule is per vantage; a confirmed up/up_reachability corroborator marks a BLOCKED or timing-out vantage unmeasurable; and the primary flips only for a wall or a post-TLS stall, not a clean connect timeout.
-4. Query cutover off the `target.measurability` alias: **done (this PR)**.
+3. Refresh and classifier rules (corroboration and timeout): **done (PR #98)**. Maintenance refreshes every enabled vantage; the 80% BLOCKED rule is per vantage; a confirmed up/up_reachability corroborator marks a BLOCKED or timing-out vantage unmeasurable; and the primary flips only for a wall or a post-TLS stall, not a clean connect timeout.
+4. Query cutover off the `target.measurability` alias: **done (PR #99)**.
    Health, coverage, verdict, scope sampling, the board snapshot, metrics, and
    the doctor read the query vantage's `target_state.measurability`; a missing
    per-vantage row reads as `ok`. The `local` alias is still written.
@@ -435,7 +435,7 @@ the transitional `target.measurability` alias, but readers use `target_state`.
    omitted from listed vantage ids or kinds (`tor`, `local`) at load and on
    reload, including before the Tor selection cap. It is config-only and adds
    no database column.
-6. UI and API exposure of per vantage measurability: **Implemented (this PR)**.
+6. UI and API exposure of per vantage measurability: **Implemented (PR #100)**.
    The store's vantage reader carries the calibration, reason, and change time.
    The drawer shows a measurability column and the escaped reason without
    replacing the primary state heading, and the quiet section names the rendered
