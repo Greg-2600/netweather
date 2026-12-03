@@ -551,7 +551,7 @@ func TestSelectTorTargets(t *testing.T) {
 		{ID: "b", Instrument: "tcp", Interval: 5 * time.Minute, Vantage: "local"},
 	}
 
-	got := selectTorTargets(base, 2)
+	got := selectTorTargets(base, 2, "tor")
 	if len(got) != 2 {
 		t.Fatalf("selected = %d, want the cap of 2", len(got))
 	}
@@ -573,15 +573,179 @@ func TestSelectTorTargets(t *testing.T) {
 	}
 
 	// A zero cap falls back to the default cap rather than selecting nothing.
-	if n := len(selectTorTargets(base, 0)); n != 3 {
+	if n := len(selectTorTargets(base, 0, "tor")); n != 3 {
 		t.Fatalf("default cap selected %d, want the three tcp-based targets", n)
 	}
 
 	// Non-TCP instruments are never selected.
-	for _, tg := range selectTorTargets(base, 10) {
+	for _, tg := range selectTorTargets(base, 10, "tor") {
 		if tg.Instrument == "dns" {
 			t.Fatal("dns target selected for Tor; DNS does not run over this dialer")
 		}
+	}
+}
+
+func TestSelectTorTargetsHonoursSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "a", Instrument: "http", Interval: time.Minute, SkipVantages: []string{"tor"}},
+		{ID: "b", Instrument: "http", Interval: time.Minute},
+		{ID: "c", Instrument: "http", Interval: time.Minute},
+		{ID: "d", Instrument: "tls", Interval: time.Minute, SkipVantages: []string{"tor-de"}},
+	}
+
+	// The skipped target is removed before the cap, so "c" takes its slot.
+	got := selectTorTargets(base, 2, "tor-us")
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
+		t.Fatalf("selection = %+v, want b,c", got)
+	}
+
+	// A specific pin only skips that id. The kind "tor" still covers it all.
+	if got := selectTorTargets(base, 10, "tor-us"); len(got) != 3 {
+		t.Fatalf("tor-us selection = %d, want a,b,c (tor-de is still eligible)", len(got))
+	}
+	if got := selectTorTargets(base, 10, "tor-de"); len(got) != 2 {
+		t.Fatalf("tor-de selection = %d, want b,c", len(got))
+	}
+}
+
+func TestSelectLocalTargetsHonoursSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "local-only", SkipVantages: []string{"tor"}},
+		{ID: "tor-only", SkipVantages: []string{"local"}},
+		{ID: "both"},
+	}
+	got := selectLocalTargets(base)
+	if len(got) != 2 || got[0].ID != "local-only" || got[1].ID != "both" {
+		t.Fatalf("local selection = %+v, want local-only and both", got)
+	}
+}
+
+func TestReloadAppliesSkipVantages(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	cfg := filepath.Join(dir, "targets.yaml")
+
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", dataDir)
+	t.Setenv("NETWEATHER_TOR_MAX", "1")
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dataDir, "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	local := agent.New(nil, agent.Instruments{}, st)
+	tor := agent.New(nil, agent.Instruments{}, st)
+	work := reloadWork{
+		live:      []string{"local", "tor"},
+		torAgents: []*agent.Agent{tor},
+		torSpecs:  []torSpec{{ID: "tor"}},
+	}
+
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("initial reload: %v", err)
+	}
+	if local.TargetCount() != 2 || tor.TargetCount() != 1 {
+		t.Fatalf("initial target counts local=%d tor=%d", local.TargetCount(), tor.TargetCount())
+	}
+
+	// A new Tor skip drops A from Tor but keeps it on the direct path.
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor]
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("tor skip reload: %v", err)
+	}
+	if got := local.TargetIDs(); len(got) != 2 {
+		t.Fatalf("local targets = %v, want A and B", got)
+	}
+	if got := tor.TargetIDs(); len(got) != 1 || got[0] != "b-example-http" {
+		t.Fatalf("tor targets = %v, want only B", got)
+	}
+
+	// A local skip drops A from the direct path while Tor sees it again.
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [local]
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("local skip reload: %v", err)
+	}
+	if got := local.TargetIDs(); len(got) != 1 || got[0] != "b-example-http" {
+		t.Fatalf("local targets = %v, want only B", got)
+	}
+	if got := tor.TargetIDs(); len(got) != 1 || got[0] != "a-example-http" {
+		t.Fatalf("tor targets = %v, want only A under the cap", got)
+	}
+
+	// An explicit id outside the live set is rejected and changes nothing.
+	beforeLocal := strings.Join(local.TargetIDs(), ",")
+	beforeTor := strings.Join(tor.TargetIDs(), ",")
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor-zz]
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err == nil {
+		t.Fatal("an unknown explicit vantage id should be rejected")
+	}
+	if got := strings.Join(local.TargetIDs(), ","); got != beforeLocal {
+		t.Fatalf("a rejected reload changed local targets: %s -> %s", beforeLocal, got)
+	}
+	if got := strings.Join(tor.TargetIDs(), ","); got != beforeTor {
+		t.Fatalf("a rejected reload changed tor targets: %s -> %s", beforeTor, got)
 	}
 }
 

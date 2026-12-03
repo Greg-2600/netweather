@@ -493,7 +493,7 @@ func buildTorRotationMember(st *store.Store, direct []agent.Target, lg *logging.
 	}
 	torDial := probe.DialFunc(budget.Wrap(dial))
 
-	selected := selectTorTargets(direct, maxTargets)
+	selected := selectTorTargets(direct, maxTargets, spec.ID)
 	if len(selected) == 0 {
 		return nil, nil, fmt.Errorf("%s: no tcp-based targets are configured", spec.ID)
 	}

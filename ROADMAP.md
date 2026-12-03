@@ -425,16 +425,21 @@ bot wall cannot speak for another. The primary `local` vantage remains the
 `target.measurability` alias until the query cutover.
 
 1. Stale Tor vantage handling at startup: **done (PR #93)**.
-2. Migration `0029` plus store write and read plumbing: **this PR**.
+2. Migration `0029` plus store write and read plumbing: **done (PR #96)**.
 3. Refresh and classifier rules (corroboration and timeout).
 4. Query cutover off the `target.measurability` alias.
-5. `skip_vantages` configuration.
+5. `skip_vantages` configuration: **Implemented (this PR)**. A target can be
+   omitted from listed vantage ids or kinds (`tor`, `local`) at load and on
+   reload, including before the Tor selection cap. It is config-only and adds
+   no database column.
 6. UI and API exposure of per-vantage measurability.
 
-Acceptance: offline tests cover the migration backfill, a local refresh, a
-non-primary refresh that leaves the alias and local row alone, and a wall
-lifting at one vantage without touching another. Classification, health,
-coverage, verdicts, and the UI stay unchanged until the later PRs.
+Acceptance so far: offline tests cover the migration backfill, a local
+refresh, a non-primary refresh that leaves the alias and local row alone, a
+wall lifting at one vantage without touching another, unknown `skip_vantages`
+ids rejected at load, and skipped targets omitted from the matching work
+list. Classifier rules, query cutover, health, coverage, verdicts, and the UI
+stay on later PRs.
 
 ---
 

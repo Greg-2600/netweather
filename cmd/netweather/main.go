@@ -367,7 +367,7 @@ func serve(lg *logging.Logger) error {
 		directDialer.Dial = directBudget.Wrap(directDialer.Dial)
 	}
 
-	ag := newAgentWith(targets, st, lg, directDialer, userAgent)
+	ag := newAgentWith(selectLocalTargets(targets), st, lg, directDialer, userAgent)
 	ag.DNSBlocked = func() bool { return healthGate.Blocked("port53") }
 	// The same gate, for the other way a working path can look dead: a low
 	// egress MTU black-holes large handshakes (DESIGN.md §7.5).
@@ -718,7 +718,11 @@ func serve(lg *logging.Logger) error {
 		go logoLoop.Run(ctx)
 	}
 	go maintenanceLoop(ctx, st, lg, selfRunner, healthGate, scopes)
-	go configLoop(ctx, st, ag, lg.Logger, reloadState)
+	work := reloadWork{live: []string{"local"}, torAgents: torAgents, torSpecs: torSpecs}
+	for _, spec := range torSpecs {
+		work.live = append(work.live, spec.ID)
+	}
+	go configLoop(ctx, st, ag, lg.Logger, reloadState, work)
 	go enrichmentLoop(ctx, st, lg)
 	go corridorLoop(ctx, st, ag.Paused, lg, corridorTraceStep(lg))
 
@@ -766,12 +770,27 @@ func serve(lg *logging.Logger) error {
 // embedded in the binary. Each instrument has its own branch; a probe this
 // build does not dispatch fails loudly instead of silently dropping targets.
 func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
+	return loadTargetsWithLive(ctx, st, nil)
+}
+
+// loadTargetsWithLive is loadTargets plus the live-set check for skip_vantages.
+// A nil live set skips that check (the seed path and old callers); serve and
+// reload pass the vantages actually running so an explicit unknown id fails
+// before any row is written.
+func loadTargetsWithLive(ctx context.Context, st *store.Store, live []string) ([]agent.Target, error) {
 	f, source, payloadSHA, err := configuredTargetFile()
 	if err != nil {
 		return nil, err
 	}
 	if f == nil {
 		return nil, nil
+	}
+	if live != nil {
+		for i := range f.Targets {
+			if err := config.ValidateSkipVantages(f.Targets[i].SkipVantages, live); err != nil {
+				return nil, fmt.Errorf("config: target %d (%s): %w", i, f.Targets[i].Host, err)
+			}
+		}
 	}
 	loadedAt := time.Now().UTC()
 
@@ -864,6 +883,7 @@ func agentTargetFromConfig(t config.Target) (agent.Target, error) {
 		Nameservers:  nameservers,
 		Instrument:   t.Probe,
 		Vantage:      "local",
+		SkipVantages: append([]string(nil), t.SkipVantages...),
 		Tier:         schedule.Tier(t.Tier),
 		Interval:     t.Interval(),
 		Expect:       expect,
@@ -2664,7 +2684,7 @@ func buildTorVantage(ctx context.Context, st *store.Store, direct []agent.Target
 	}
 	torDial := probe.DialFunc(budget.Wrap(dial))
 
-	selected := selectTorTargets(direct, maxTargets)
+	selected := selectTorTargets(direct, maxTargets, spec.ID)
 	if len(selected) == 0 {
 		return nil, nil, fmt.Errorf("%s: no tcp-based targets are configured", spec.ID)
 	}
@@ -2718,6 +2738,9 @@ func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, l
 	userAgent string,
 ) ([]*agent.Agent, []*bytecap.Budget, []torSpec, *torRotor, error) {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("NETWEATHER_TOR")), "true") {
+		if err := validateSkipVantages(direct, []string{"local"}); err != nil {
+			return nil, nil, nil, nil, err
+		}
 		return nil, nil, nil, nil, nil
 	}
 	rotation, rotating, err := parseTorRotation()
@@ -2725,6 +2748,13 @@ func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, l
 		return nil, nil, nil, nil, err
 	}
 	if rotating {
+		liveIDs := []string{"local"}
+		for _, cc := range rotation.Countries {
+			liveIDs = append(liveIDs, "tor-"+strings.ToLower(cc))
+		}
+		if err := validateSkipVantages(direct, liveIDs); err != nil {
+			return nil, nil, nil, nil, err
+		}
 		// Rotation has no startup verification, so an unreachable country or a
 		// cold circuit cannot delay or fail the dashboard.
 		agents, budgets, specs, rotor, err := buildTorRotation(ctx, st, direct, lg, userAgent, rotation)
@@ -2735,6 +2765,13 @@ func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, l
 	}
 	specs, err := parseTorSpecs()
 	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	liveIDs := []string{"local"}
+	for _, spec := range specs {
+		liveIDs = append(liveIDs, spec.ID)
+	}
+	if err := validateSkipVantages(direct, liveIDs); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	maxTargets, dailyMB, err := torLimits()
@@ -2804,16 +2841,48 @@ func newTorAgent(ctx context.Context, st *store.Store, direct []agent.Target, lg
 	return buildTorVantage(ctx, st, direct, lg, userAgent, specs[0], maxTargets, dailyMB)
 }
 
+// validateSkipVantages rejects an explicit id that is not in the live set. The
+// kinds "local" and "tor" are always meaningful; a specific "tor-zz" is not if
+// this process is not running it.
+func validateSkipVantages(targets []agent.Target, live []string) error {
+	for _, t := range targets {
+		if err := config.ValidateSkipVantages(t.SkipVantages, live); err != nil {
+			return fmt.Errorf("config: target %s: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+// selectLocalTargets omits targets that skip the direct vantage. It does not
+// touch the store: the row stays enabled so a Tor vantage can still see it.
+func selectLocalTargets(direct []agent.Target) []agent.Target {
+	out := make([]agent.Target, 0, len(direct))
+	for _, t := range direct {
+		if config.SkipsVantage(t.SkipVantages, "local") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 // selectTorTargets copies the TCP-based targets under the vantage, sorted by id
 // so the selected subset is stable across restarts, and slows each interval to
-// the Tor floor.
-func selectTorTargets(direct []agent.Target, max int) []agent.Target {
+// the Tor floor. Targets that skip this vantage are removed before the cap, so
+// the budget is spent on hosts Tor is still allowed to see.
+func selectTorTargets(direct []agent.Target, max int, vantageID string) []agent.Target {
 	if max <= 0 {
 		max = defaultTorMax
+	}
+	if vantageID == "" {
+		vantageID = "tor"
 	}
 
 	candidates := make([]agent.Target, 0, len(direct))
 	for _, t := range direct {
+		if config.SkipsVantage(t.SkipVantages, vantageID) {
+			continue
+		}
 		switch t.Instrument {
 		case "http", "tls", "tcp", "":
 			candidates = append(candidates, t)

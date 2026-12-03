@@ -47,9 +47,12 @@ type Target struct {
 	// answer its peers serve.
 	Nameservers []string
 	Vantage     string
-	Tier        schedule.Tier
-	Interval    time.Duration
-	Expect      classify.Expected
+	// SkipVantages is the config's per-target omission list. The agent only
+	// carries it; the scheduler decides which work list it affects.
+	SkipVantages []string
+	Tier         schedule.Tier
+	Interval     time.Duration
+	Expect       classify.Expected
 	// MaxRedirects is this target's redirect budget; zero uses the
 	// instrument's default (CLASSIFIER.md §7).
 	MaxRedirects int

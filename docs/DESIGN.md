@@ -1326,12 +1326,15 @@ sector: financial/banking
 probe: tls                 # reachability only; HTTP is bot-walled
 interval: 600s
 status_url: https://www.chasestatus.com/
+skip_vantages: [tor]       # omit from one vantage, or the whole tor kind
 expect:
   status: [200, 301, 302]
   max_redirects: 3          # 0-20; zero uses the instrument's default of 5
 ```
 
-An override is a **change to a target that already exists**, not a way to add one: an unmatched `target` is a startup error, so a file that silently edits nothing cannot ship. The supported keys are the ones above plus `qname` and `url` for a `doh` override (the question and the HTTPS endpoint, which providers locate differently), `path` for an `http` override (the request path, which is how the robots.txt recipe in §5.3 is expressed), plus `expect`; unknown keys, including a `tags` list the schema does not have, are rejected rather than ignored. `status_min`/`status_max` and a `status` list may coexist; a status admitted by either is accepted.
+An override is a **change to a target that already exists**, not a way to add one: an unmatched `target` is a startup error, so a file that silently edits nothing cannot ship. The supported keys are the ones above plus `qname` and `url` for a `doh` override (the question and the HTTPS endpoint, which providers locate differently), `path` for an `http` override (the request path, which is how the robots.txt recipe in §5.3 is expressed), `skip_vantages` for a target the operator knows one vantage must not probe, plus `expect`; unknown keys, including a `tags` list the schema does not have, are rejected rather than ignored. `status_min`/`status_max` and a `status` list may coexist; a status admitted by either is accepted.
+
+`skip_vantages` accepts vantage ids, the kind `tor` (any `tor` or `tor-*` id), and `local` (the direct vantage). It only removes the target from that vantage's work list; the target row stays enabled and other vantages keep probing it. An empty list is the default, and `skip_vantages: []` in an override clears an earlier list. Entries are validated strictly: empty, duplicate, or unknown ids are a startup error, and during serve or reload an explicit id must be one of the running vantages (`tor-zz` is refused when that exit is not configured; the `tor` kind is always valid). This is a config-only field: there is no database column and no migration.
 
 ### 13.3 Hot reload
 

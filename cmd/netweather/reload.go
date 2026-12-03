@@ -13,10 +13,27 @@ import (
 	"github.com/Greg-2600/netweather/internal/store"
 )
 
-// reloadTargets reconciles the config file into the store and the agent. Targets
-// removed from the file are disabled, never deleted; history survives edits.
+// reloadWork is the live scheduler state a reload must update. A zero value
+// keeps the old local-only behaviour for tests that do not build Tor agents.
+type reloadWork struct {
+	live      []string
+	torAgents []*agent.Agent
+	torSpecs  []torSpec
+}
+
+// reloadTargets reconciles the config file into the store and the local agent.
+// Targets removed from the file are disabled, never deleted; history survives
+// edits. It keeps the pre-skip_vantages signature for the local-only tests.
 func reloadTargets(ctx context.Context, st *store.Store, ag *agent.Agent, lg *slog.Logger) error {
-	targets, err := loadTargets(ctx, st)
+	return reloadTargetsWith(ctx, st, ag, lg, reloadWork{})
+}
+
+// reloadTargetsWith applies the same work-list omission as startup. The local
+// agent gets every target that does not skip "local"; each Tor agent gets the
+// same selection it had at startup, recomputed before the slot cap so a new
+// skip frees a slot for another host.
+func reloadTargetsWith(ctx context.Context, st *store.Store, ag *agent.Agent, lg *slog.Logger, work reloadWork) error {
+	targets, err := loadTargetsWithLive(ctx, st, work.live)
 	if err != nil {
 		return err
 	}
@@ -41,7 +58,20 @@ func reloadTargets(ctx context.Context, st *store.Store, ag *agent.Agent, lg *sl
 			"event", "target_disabled", "component", "config", "target_id", id)
 	}
 
-	ag.SetTargets(targets)
+	ag.SetTargets(selectLocalTargets(targets))
+
+	if len(work.torAgents) > 0 {
+		maxTargets, _, err := torLimits()
+		if err != nil {
+			return err
+		}
+		for i, spec := range work.torSpecs {
+			if i >= len(work.torAgents) {
+				break
+			}
+			work.torAgents[i].SetTargets(selectTorTargets(targets, maxTargets, spec.ID))
+		}
+	}
 	return nil
 }
 
@@ -94,7 +124,7 @@ func configStamp(path string) (string, error) {
 // reload records the outcome so a rejected edit is shown on the board, not only
 // written to the log (THREAT_MODEL.md T36). The previous target set stays live
 // either way.
-func configLoop(ctx context.Context, st *store.Store, ag *agent.Agent, lg *slog.Logger, reload *config.ReloadState) {
+func configLoop(ctx context.Context, st *store.Store, ag *agent.Agent, lg *slog.Logger, reload *config.ReloadState, work reloadWork) {
 	path := os.Getenv("NETWEATHER_CONFIG")
 	if path == "" {
 		return
@@ -119,7 +149,7 @@ func configLoop(ctx context.Context, st *store.Store, ag *agent.Agent, lg *slog.
 			}
 			last = stamp
 
-			if err := reloadTargets(ctx, st, ag, lg); err != nil {
+			if err := reloadTargetsWith(ctx, st, ag, lg, work); err != nil {
 				// The old target set stays live: a typo must not stop monitoring.
 				lg.Warn("config reload rejected; previous targets stay live",
 					"event", "config_reload_failed", "component", "config", "error", err)

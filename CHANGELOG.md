@@ -17,6 +17,14 @@ changed between two images without it.
   row and still updates `target.measurability` only for `local`, so health,
   coverage, verdicts, and the UI keep their current behaviour during the
   transition.
+- Targets accept `skip_vantages:`, a list of vantage ids or kinds that must
+  not probe them. The kind `tor` covers every `tor`/`tor-*` exit and `local`
+  covers the direct vantage; a target skipped for Tor is removed before the
+  25-slot selection cap, so another eligible host takes the slot. The target
+  row stays enabled and no timeouts accrue on the skipped vantage. Unknown,
+  empty, or duplicate entries are a startup error, and an explicit id that is
+  not running is refused at serve and on reload. There is no migration or
+  database column.
 - `netweather seed --check` probes new or changed targets before writing them.
   It resolves and dials through the same guarded instruments as the monitor,
   verifies the expected HTTP status, and refuses the whole seed when a target

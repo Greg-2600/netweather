@@ -154,16 +154,17 @@ func loadSites(root string) ([]Target, error) {
 // Tags are not part of the shipped schema, so the decoder rejects them rather
 // than accepting a file whose contents are ignored.
 type override struct {
-	Target    string  `yaml:"target"`
-	Name      string  `yaml:"name"`
-	Sector    string  `yaml:"sector"`
-	Probe     string  `yaml:"probe"`
-	QName     string  `yaml:"qname"`
-	URL       string  `yaml:"url"`
-	Path      string  `yaml:"path"`
-	Interval  string  `yaml:"interval"`
-	StatusURL string  `yaml:"status_url"`
-	Expect    *Expect `yaml:"expect"`
+	Target       string    `yaml:"target"`
+	Name         string    `yaml:"name"`
+	Sector       string    `yaml:"sector"`
+	Probe        string    `yaml:"probe"`
+	QName        string    `yaml:"qname"`
+	URL          string    `yaml:"url"`
+	Path         string    `yaml:"path"`
+	Interval     string    `yaml:"interval"`
+	StatusURL    string    `yaml:"status_url"`
+	SkipVantages *[]string `yaml:"skip_vantages"`
+	Expect       *Expect   `yaml:"expect"`
 }
 
 func applyOverrides(dir string, targets []Target) error {
@@ -237,6 +238,11 @@ func applyOverrides(dir string, targets []Target) error {
 		}
 		if o.StatusURL != "" {
 			t.StatusURL = o.StatusURL
+		}
+		// A pointer distinguishes an omitted key from an explicit empty list,
+		// so skip_vantages: [] clears an earlier override.
+		if o.SkipVantages != nil {
+			t.SkipVantages = append([]string(nil), (*o.SkipVantages)...)
 		}
 		if o.Interval != "" {
 			d, err := time.ParseDuration(o.Interval)
