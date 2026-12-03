@@ -49,6 +49,55 @@ Classification runs **per vantage**, and the results are combined afterwards:
 
 A lone failure from a corroborating vantage is not even a signal. Tor exits are blocklisted widely enough that a failure there is the expected outcome, not news.
 
+### 2.2 Per-vantage measurability
+
+Maintenance refreshes measurability for every enabled vantage, not just
+`local`. The rolling window is the seven-day `rollup_5m` data with at least ten
+samples, and the threshold is the same 80% bar.
+
+- A target whose `BLOCKED` share is above 80% on vantage V is unmeasurable on V
+  only. When the share falls back to 80% or below the vantage returns to `ok`;
+  other vantages are untouched.
+- Corroboration: if another enabled vantage A has a confirmed `UP` or
+  `UP_REACHABILITY` state and vantage B's `BLOCKED` share is above 80%, B
+  becomes unmeasurable. B also becomes unmeasurable when it is steadily timing
+  out, meaning its down share over the window is above 80% and its current
+  state or latest probe names a transport timeout. A's state and measurability
+  never change. A lone failure or a short streak is not evidence: the
+  seven-day bar and the ten-sample floor apply to B.
+- `rollup_5m` has no timeout counter. Timeout share is the rollup's `down`
+  share, qualified by the latest probe's `error_class` (or, after the 72-hour
+  raw prune, `target_state.last_error`) naming `http_timeout`, `tcp_timeout`,
+  `tls_timeout`, `dns_timeout`, `doh_timeout`, `dot_timeout`, or
+  `quic_timeout`. No migration or new rollup column is involved.
+
+Reasons are short and name the share and source, for example
+`blocked share 0.96 from tor-us over 7d while local is up` or
+`timeout share 1.00 from local while tor-de is up`. A wall on the primary alone
+is `blocked share 0.96 from local over 7d`.
+
+The primary is deliberately more conservative. When `local` is `DOWN` or
+timing out and another vantage is up, disagreement is a path problem, not a
+global outage, so the product language stays `REGIONAL`. `local` becomes
+unmeasurable only when the failure looks like a wall or a stall and has met the
+same seven-day / ten-sample / 80% bar:
+
+- wall: `BLOCKED` share above 80%; or
+- stall: a timeout after a completed TLS handshake with no first byte
+  (`http_timeout` at the `http` stage) with a high timeout/down share.
+
+A clean connect timeout (`tcp_timeout`, a dial timeout) is not a stall. It does
+not flip the primary to unmeasurable even when it has many samples, because a
+fresh path failure is an outage signal, not proof that the target cannot be
+measured. The confirmed state may still be `DOWN`; the board's `REGIONAL`
+wording follows in a later PR.
+
+There is no separate `TOR_HOSTILE` state: `unmeasurable` plus
+`measurability_reason` carries the answer. Probing does not stop for an
+unmeasurable vantage: the seven-day window has to see the wall lift. Probes
+continue at the configured interval; a later change may floor the cadence for
+corroborating unmeasurable vantages.
+
 ---
 
 ## 3. Transport error classes
@@ -525,7 +574,7 @@ Banks, airlines, socials, and marketplaces will block a container forever. Measu
 | **Government** | `probe: tcp` + `GET /robots.txt` | `UP_REACHABILITY` |
 | **Anything >80% blocked** | Downgrade to `probe: tls`, tier 3, then `UNMEASURABLE` | Excluded from health |
 
-If a target is `UNMEASURABLE`, say so in the UI and stop spending requests on it. Do not let 38 bot-walled targets make the board look permanently on fire.
+If a target is `UNMEASURABLE`, say so in the UI. Do not let 38 bot-walled targets make the board look permanently on fire. Probes continue at the configured interval so the rolling window can see a wall lift; a later change may floor the cadence for corroborating unmeasurable vantages.
 
 ---
 

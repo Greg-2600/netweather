@@ -17,6 +17,16 @@ changed between two images without it.
   row and still updates `target.measurability` only for `local`, so health,
   coverage, verdicts, and the UI keep their current behaviour during the
   transition.
+- Maintenance refreshes measurability for every enabled vantage, not only
+  `local`. The 80% BLOCKED rule stays per vantage, and a corroborating vantage
+  that is `UP` or `UP_REACHABILITY` now marks a BLOCKED or timing-out vantage
+  unmeasurable on that path alone. Timeout share is the seven-day `rollup_5m`
+  `down` share qualified by the latest timeout error class, so no migration or
+  new rollup column was added. The primary stays conservative: a clean connect
+  timeout does not make `local` unmeasurable, only a wall or a post-TLS stall
+  that meets the seven-day, ten-sample bar. Only `local` still updates the
+  `target.measurability` alias, and probing continues at the configured
+  interval.
 - Targets accept `skip_vantages:`, a list of vantage ids or kinds that must
   not probe them. The kind `tor` covers every `tor`/`tor-*` exit and `local`
   covers the direct vantage; a target skipped for Tor is removed before the
