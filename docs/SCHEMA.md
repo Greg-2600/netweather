@@ -236,6 +236,10 @@ CREATE TABLE target_state (
     last_error    TEXT,
     attributed_to TEXT,                       -- reserved: NULL; LOCAL is presentation (DESIGN.md 3.3)
     last_up_at    INTEGER,                    -- migration 0027: newest probe that observed the target up (ms); NULL = none on record
+    measurability TEXT NOT NULL DEFAULT 'ok'  -- migration 0029: this vantage's rolling calibration
+                  CHECK (measurability IN ('ok','mostly_blocked','unmeasurable')),
+    measurability_reason TEXT,                -- migration 0029: short plain language, never a probe body
+    measurability_at     INTEGER,             -- migration 0029: ms the flag last changed; NULL = never changed by a refresh
     PRIMARY KEY (target_id, vantage_id)
 ) WITHOUT ROWID;
 
@@ -471,6 +475,8 @@ CREATE INDEX target_logo_next_fetch ON target_logo(next_fetch_at);
 ```
 
 The row is replaced on every attempt and never stores a request body other than the verified image. `status` is a short enum so a failure can be explained without retaining the response. `next_fetch_at` is the success refresh (default 30 days) or the 7-day failure backoff. A disabled target is not selected, and deleting a target removes its cache row through the foreign key. The loop fetches at most one target every 20 seconds through the guarded dialer, only for enabled `http` targets, and stores no cookies or credentials. The table is a cache, not history: it is not part of the generic retention prune and holds at most one row per target.
+
+**Migration `0029` — per vantage measurability:** three columns on `target_state`, added with `ALTER TABLE ... ADD COLUMN`: `measurability` (the same `ok` / `mostly_blocked` / `unmeasurable` enum as the old `target` column, default `ok`), `measurability_reason` (nullable short plain language, never a probe body, exit IP, or relay fingerprint), and `measurability_at` (nullable Unix milliseconds, set only when the flag changes). One bounded `UPDATE` copies the existing `target.measurability` onto the `vantage_id = 'local'` rows; every other vantage row starts at `ok`. `RefreshMeasurability` now writes the flag, reason, and change time on the `(target, vantage)` row, and it writes `target.measurability` only for the primary `local` vantage, keeping the old column as a derived alias during the transition. A non-primary refresh cannot move the alias. The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and a later operator deploy runs it on start. Rolling back is restoring that copy.
 
 ---
 

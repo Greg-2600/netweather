@@ -16,6 +16,9 @@ const (
 	measurabilityMinSamples = 10
 	// measurabilityBlockedShare is the documented 80% threshold.
 	measurabilityBlockedShare = 0.80
+	// primaryVantageID is the vantage whose flag target.measurability aliases
+	// during the per-vantage transition.
+	primaryVantageID = "local"
 )
 
 // MeasurabilityChange reports how many targets were marked blind or restored.
@@ -38,32 +41,38 @@ func (s *Store) RefreshMeasurability(ctx context.Context, vantageID string, now 
 
 	cutoff := now.Add(-MeasurabilityWindow).UnixMilli() / 300000
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT t.id, t.measurability,
+		SELECT t.id, t.measurability, ts.measurability,
 		       COALESCE(SUM(r.n), 0), COALESCE(SUM(r.blocked), 0)
 		FROM target t
+		JOIN target_state ts
+		  ON ts.target_id = t.id AND ts.vantage_id = ?
 		LEFT JOIN rollup_5m r
 		  ON r.target_id = t.id AND r.vantage_id = ? AND r.bucket >= ?
 		WHERE t.enabled = 1
-		GROUP BY t.id`, vantageID, cutoff)
+		GROUP BY t.id, t.measurability, ts.measurability`, vantageID, vantageID, cutoff)
 	if err != nil {
 		return change, fmt.Errorf("store: measurability read: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	type update struct {
-		id   string
-		want string
+		id      string
+		current string
+		alias   string
+		want    string
+		share   float64
 	}
 	var updates []update
 
 	for rows.Next() {
 		var (
 			id      string
+			alias   string
 			current string
 			n       int
 			blocked int
 		)
-		if err := rows.Scan(&id, &current, &n, &blocked); err != nil {
+		if err := rows.Scan(&id, &alias, &current, &n, &blocked); err != nil {
 			return change, fmt.Errorf("store: scan measurability: %w", err)
 		}
 		if n < measurabilityMinSamples {
@@ -72,30 +81,63 @@ func (s *Store) RefreshMeasurability(ctx context.Context, vantageID string, now 
 			continue
 		}
 
+		share := float64(blocked) / float64(n)
 		want := current
-		if float64(blocked)/float64(n) > measurabilityBlockedShare {
+		if share > measurabilityBlockedShare {
 			want = "unmeasurable"
 		} else if current == "unmeasurable" || current == "mostly_blocked" {
 			want = "ok"
 		}
-		if want != current {
-			updates = append(updates, update{id: id, want: want})
+		// The primary alias can be out of step after the migration backfill,
+		// so correct it even when the per-vantage flag is already right.
+		if want == current && (vantageID != primaryVantageID || alias == want) {
+			continue
 		}
+		updates = append(updates, update{
+			id: id, current: current, alias: alias, want: want, share: share,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return change, fmt.Errorf("store: measurability read: %w", err)
 	}
 
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return change, fmt.Errorf("store: measurability transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	for _, u := range updates {
-		if _, err := s.writer.ExecContext(ctx,
-			`UPDATE target SET measurability = ? WHERE id = ?`, u.want, u.id); err != nil {
-			return change, fmt.Errorf("store: measurability update %s: %w", u.id, err)
+		reason := fmt.Sprintf("blocked share %.2f from %s over 7d", u.share, vantageID)
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE target_state SET
+				measurability = ?,
+				measurability_reason = ?,
+				measurability_at = CASE
+					WHEN measurability <> ? THEN ?
+					ELSE measurability_at
+				END
+			WHERE target_id = ? AND vantage_id = ?`,
+			u.want, reason, u.want, now.UnixMilli(), u.id, vantageID); err != nil {
+			return change, fmt.Errorf("store: measurability update %s/%s: %w", u.id, vantageID, err)
 		}
-		if u.want == "unmeasurable" {
-			change.Marked++
-		} else {
-			change.Cleared++
+		if u.want != u.current {
+			if u.want == "unmeasurable" {
+				change.Marked++
+			} else {
+				change.Cleared++
+			}
 		}
+		if vantageID == primaryVantageID && u.alias != u.want {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE target SET measurability = ? WHERE id = ?`,
+				u.want, u.id); err != nil {
+				return change, fmt.Errorf("store: measurability alias %s: %w", u.id, err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return change, fmt.Errorf("store: measurability commit: %w", err)
 	}
 	return change, nil
 }

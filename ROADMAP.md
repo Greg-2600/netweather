@@ -417,6 +417,25 @@ unexpected status, a transport failure, and a broken TLS handshake, plus
 command-path tests that prove a failed check writes no targets and an unchanged
 target is not re-probed.
 
+### 7.14 Per vantage measurability: **In progress**
+
+Measurability moves from the single `target.measurability` column to
+`target_state`, so each vantage carries its own calibration and one vantage's
+bot wall cannot speak for another. The primary `local` vantage remains the
+`target.measurability` alias until the query cutover.
+
+1. Stale Tor vantage handling at startup: **done (PR #93)**.
+2. Migration `0029` plus store write and read plumbing: **this PR**.
+3. Refresh and classifier rules (corroboration and timeout).
+4. Query cutover off the `target.measurability` alias.
+5. `skip_vantages` configuration.
+6. UI and API exposure of per-vantage measurability.
+
+Acceptance: offline tests cover the migration backfill, a local refresh, a
+non-primary refresh that leaves the alias and local row alone, and a wall
+lifting at one vantage without touching another. Classification, health,
+coverage, verdicts, and the UI stay unchanged until the later PRs.
+
 ---
 
 ## 8. How work is accepted

@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- Measurability is stored per vantage on `target_state` (migration `0029`),
+  with a nullable reason and the time the flag last changed. The migration
+  copies the existing `target.measurability` onto the primary `local` rows and
+  leaves other vantages at `ok`. `RefreshMeasurability` writes the per-vantage
+  row and still updates `target.measurability` only for `local`, so health,
+  coverage, verdicts, and the UI keep their current behaviour during the
+  transition.
 - `netweather seed --check` probes new or changed targets before writing them.
   It resolves and dials through the same guarded instruments as the monitor,
   verifies the expected HTTP status, and refuses the whole seed when a target
