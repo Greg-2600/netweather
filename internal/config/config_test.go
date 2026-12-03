@@ -949,3 +949,147 @@ func TestParseRejectsCustomYAMLTags(t *testing.T) {
 		t.Fatal("a custom tag on a mapping was accepted")
 	}
 }
+
+func TestLoadSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	path := write(t, `version: 1
+targets:
+  - name: Tor-hostile
+    host: hostile.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor]
+  - name: Direct-only
+    host: direct-only.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [local, remote-eu]
+`)
+	f, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	torHostile := f.Targets[0]
+	if !torHostile.SkipsVantage("tor") || !torHostile.SkipsVantage("tor-us") || !torHostile.SkipsVantage("tor-de") {
+		t.Error("the tor kind must match tor and every tor-* id")
+	}
+	if torHostile.SkipsVantage("local") || torHostile.SkipsVantage("remote-eu") {
+		t.Error("the tor kind must not match another vantage")
+	}
+
+	directOnly := f.Targets[1]
+	if !directOnly.SkipsVantage("local") {
+		t.Error("an exact local skip was not honoured")
+	}
+	if !directOnly.SkipsVantage("remote-eu") {
+		t.Error("an exact remote id was not honoured")
+	}
+	if directOnly.SkipsVantage("tor-us") {
+		t.Error("skipping local or remote-eu must not skip Tor")
+	}
+}
+
+func TestLoadRejectsBadSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		list string
+		want string
+	}{
+		{"empty entry", `[""]`, "empty"},
+		{"duplicate", "[tor, tor]", "twice"},
+		{"unknown word", "[nope]", "skip_vantages"},
+		{"looks like a typo", "[tpr]", "skip_vantages"},
+		{"bad tor suffix", "[tor-zzz]", "skip_vantages"},
+		{"bad remote suffix", "[remote-]", "skip_vantages"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := fmt.Sprintf(`version: 1
+targets:
+  - name: x
+    host: x.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: %s
+`, tc.list)
+			_, err := config.Load(write(t, body))
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), "skip_vantages") {
+				t.Fatalf("error %q does not name skip_vantages", err)
+			}
+		})
+	}
+}
+
+func TestValidateSkipVantagesAgainstLiveSet(t *testing.T) {
+	t.Parallel()
+
+	live := []string{"local", "tor-de", "remote-eu"}
+	for _, id := range []string{"local", "tor", "tor-de", "remote-eu"} {
+		if err := config.ValidateSkipVantages([]string{id}, live); err != nil {
+			t.Errorf("%q against %v: %v", id, live, err)
+		}
+	}
+
+	// The tor kind stays meaningful when Tor is off.
+	if err := config.ValidateSkipVantages([]string{"tor"}, []string{"local"}); err != nil {
+		t.Errorf("the tor kind must not depend on a live Tor vantage: %v", err)
+	}
+
+	err := config.ValidateSkipVantages([]string{"tor-zz"}, live)
+	if err == nil {
+		t.Fatal("an unknown explicit id was accepted")
+	}
+	if !strings.Contains(err.Error(), "skip_vantages") || !strings.Contains(err.Error(), "tor-zz") {
+		t.Fatalf("error = %q, want the field and the id", err)
+	}
+}
+
+func TestLoadDirectorySkipVantagesOverride(t *testing.T) {
+	t.Parallel()
+
+	root := writeDir(t, map[string]string{
+		"sites/banking.txt": "chase.com\n",
+		"netweather.yaml": `version: 1
+targets:
+  - name: Example
+    host: example.com
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor, local]
+`,
+		"overrides/chase.yaml":   "target: chase.com\nskip_vantages: [tor-de]\n",
+		"overrides/example.yaml": "target: example.com\nskip_vantages: []\n",
+	})
+	f, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	byHost := make(map[string]config.Target, len(f.Targets))
+	for _, target := range f.Targets {
+		byHost[target.Host] = target
+	}
+	if got := byHost["chase.com"].SkipVantages; len(got) != 1 || got[0] != "tor-de" {
+		t.Fatalf("chase skip_vantages = %v, want [tor-de]", got)
+	}
+	if got := byHost["example.com"].SkipVantages; len(got) != 0 {
+		t.Fatalf("an explicit empty list did not clear skip_vantages: %v", got)
+	}
+}

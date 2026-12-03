@@ -163,6 +163,8 @@ A changed `(host, port, probe)` produces a new row by construction. That is inte
 
 **Migration `0019`** added `status_url`, the operator's status page for a target (DESIGN.md §10.5). It is config-owned like the name, so `UpsertTarget` writes it; its host is the match key against stored statuspage events.
 
+`skip_vantages` is deliberately **not** a target column: it is a per-vantage work-list rule from the config file (DESIGN.md §13.2), so it needs no migration. The target row stays enabled and its history unchanged; only the named vantage stops scheduling it.
+
 ---
 
 ## 5. Probes and state
