@@ -24,6 +24,7 @@ func clearFeedEnv(t *testing.T) {
 	for _, key := range []string{
 		"NETWEATHER_FEEDS",
 		"NETWEATHER_IODA_URL",
+		"NETWEATHER_IODA_LOOKBACK",
 		"NETWEATHER_RADAR_TOKEN",
 		"NETWEATHER_RADAR_URL",
 		"NETWEATHER_STATUSPAGE_URLS",
@@ -109,6 +110,9 @@ func TestBuildFeedPollersUsesCompiledDefaults(t *testing.T) {
 
 	if got := pollers[0].Source.(*feeds.IODA).Endpoint; got != feeds.DefaultIODAEndpoint {
 		t.Errorf("ioda endpoint = %q, want the compiled default", got)
+	}
+	if got := pollers[0].Source.(*feeds.IODA).Lookback; got != feeds.DefaultIODALookback {
+		t.Errorf("ioda lookback = %v, want the compiled default %v", got, feeds.DefaultIODALookback)
 	}
 	if got := pollers[1].Source.(*feeds.Radar); got.BaseURL != feeds.DefaultRadarBase || got.Token != "radar-token" {
 		t.Errorf("radar = %+v, want compiled base and the token", got)
@@ -494,5 +498,32 @@ func TestFeedClientWaitsForASlowUpstream(t *testing.T) {
 	}
 	if err := get(5 * time.Second); err != nil {
 		t.Fatalf("a header timeout longer than the upstream delay failed: %v", err)
+	}
+}
+
+func TestIODALookbackOverrideAppliesToBothFeeds(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Setenv("NETWEATHER_FEEDS", "ioda,ioda-level")
+	t.Setenv("NETWEATHER_IODA_LOOKBACK", "3h")
+	if got := buildFeedPollers(st, lg)[0].Source.(*feeds.IODA).Lookback; got != 3*time.Hour {
+		t.Errorf("events lookback = %v, want the override 3h", got)
+	}
+	if got := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA).Lookback; got != 3*time.Hour {
+		t.Errorf("level lookback = %v, want the override 3h", got)
+	}
+
+	for _, raw := range []string{"nonsense", "30m", "25h", "0s"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Setenv("NETWEATHER_IODA_LOOKBACK", raw)
+			if got := buildFeedPollers(st, lg)[0].Source.(*feeds.IODA).Lookback; got != feeds.DefaultIODALookback {
+				t.Errorf("events lookback = %v, want default %v", got, feeds.DefaultIODALookback)
+			}
+			if got := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA).Lookback; got != feeds.DefaultIODALookback {
+				t.Errorf("level lookback = %v, want default %v", got, feeds.DefaultIODALookback)
+			}
+		})
 	}
 }

@@ -290,6 +290,7 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `ris-live`/`ris` |
 | `NETWEATHER_FEED_INTERVALS` | none | comma list of `feed=duration` poll cadence overrides (1m–24h), e.g. `ioda=15m`; keyed by the `NETWEATHER_FEEDS` name |
 | `NETWEATHER_FEED_TIMEOUTS` | none | comma list of `feed=duration` request deadline overrides (5s–5m), e.g. `ioda=90s`; the header wait never exceeds it |
+| `NETWEATHER_IODA_LOOKBACK` | `24h` | `from` window for both `ioda` and `ioda-level` queries as a Go duration (1h–24h); a shorter window makes the slow upstream answer faster, an invalid value warns and keeps the default |
 | `NETWEATHER_WEBHOOK_URL` / `NETWEATHER_WEBHOOK_SECRET` | none | incident open/close POST + optional `X-Netweather-Secret` |
 | `NETWEATHER_VANTAGE_SIGNING_SECRET` | none | HMAC-SHA256 `X-Netweather-Signature` on vantage ingest |
 | `NETWEATHER_VANTAGE_CLIENT_CA` | none | client CA for mTLS on the ingest path |

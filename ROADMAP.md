@@ -388,7 +388,7 @@ compiled cadence for every feed.
 |---|---|---|
 | Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
 | Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
-| Faster IODA lookback tuning | **Later** | The IODA feed answers slowly, and PR #72 raised its timeout |
+| Faster IODA lookback tuning | **Implemented:** `NETWEATHER_IODA_LOOKBACK` bounds the events and summary window to 24h by default (1h–24h); operators can set a shorter window so the slow feed answers faster, and invalid values warn and keep the default | PR #72 raised the timeout; a shorter `from` window also keeps the response small. Offline tests cover the query window and both pollers |
 | Sanity check when a target is added | **Later** | Resolve the host, TLS handshake, expected status, and refuse or flag a target that fails |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | Per `DESIGN.md` section 5.3 the `robots.txt` path is the clean option. The bot wall targets stay in place for now |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +97,71 @@ func TestIODAFetchLevelsNormalisesARankedSnapshot(t *testing.T) {
 	for _, want := range []string{"entityType=country", "limit=10", "from=", "until="} {
 		if !strings.Contains(gotQuery, want) {
 			t.Errorf("query %q missing %q", gotQuery, want)
+		}
+	}
+}
+
+func TestIODAQueryUsesBoundedLookback(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	var eventsQuery, levelsQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/summary") {
+			levelsQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(recordedSummary))
+			return
+		}
+		eventsQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer srv.Close()
+
+	ioda := feeds.NewIODA(srv.Client())
+	ioda.Endpoint = srv.URL + "/events"
+	ioda.SummaryEndpoint = srv.URL + "/summary"
+	ioda.Now = func() time.Time { return now }
+	if ioda.Lookback != feeds.DefaultIODALookback {
+		t.Fatalf("default lookback = %v, want %v", ioda.Lookback, feeds.DefaultIODALookback)
+	}
+	if _, err := ioda.Fetch(context.Background()); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if _, err := ioda.FetchLevels(context.Background()); err != nil {
+		t.Fatalf("FetchLevels: %v", err)
+	}
+	for name, query := range map[string]string{"events": eventsQuery, "levels": levelsQuery} {
+		u, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatalf("%s query: %v", name, err)
+		}
+		from, err := strconv.ParseInt(u.Get("from"), 10, 64)
+		if err != nil {
+			t.Fatalf("%s from = %q: %v", name, u.Get("from"), err)
+		}
+		if want := now.Add(-feeds.DefaultIODALookback).Unix(); from != want {
+			t.Errorf("%s from = %d, want %d (default lookback)", name, from, want)
+		}
+	}
+
+	ioda.Lookback = 2 * time.Hour
+	if _, err := ioda.Fetch(context.Background()); err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if _, err := ioda.FetchLevels(context.Background()); err != nil {
+		t.Fatalf("FetchLevels: %v", err)
+	}
+	for name, query := range map[string]string{"events": eventsQuery, "levels": levelsQuery} {
+		u, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatalf("%s query: %v", name, err)
+		}
+		from, err := strconv.ParseInt(u.Get("from"), 10, 64)
+		if err != nil {
+			t.Fatalf("%s from = %q: %v", name, u.Get("from"), err)
+		}
+		if want := now.Add(-2 * time.Hour).Unix(); from != want {
+			t.Errorf("%s from = %d, want %d (override)", name, from, want)
 		}
 	}
 }

@@ -23,7 +23,7 @@ type IODA struct {
 	SummaryEndpoint string
 	Client          *http.Client
 	// Lookback bounds the query window; the API returns recent events anyway,
-	// but an explicit window keeps the response small.
+	// but a short explicit window keeps the slow response small.
 	Lookback time.Duration
 	// LevelLimit caps how many ranked countries FetchLevels stores per poll.
 	LevelLimit int
@@ -35,6 +35,15 @@ type IODA struct {
 // DefaultIODAEndpoint is the public v2 outages endpoint.
 const DefaultIODAEndpoint = "https://api.ioda.inetintel.cc.gatech.edu/v2/outages/events"
 
+// IODA lookback bounds keep an events or summary query short enough to answer
+// quickly. The compiled default uses the widest window, and operators can set a
+// shorter one when they want faster answers.
+const (
+	MinIODALookback     = time.Hour
+	MaxIODALookback     = 24 * time.Hour
+	DefaultIODALookback = 24 * time.Hour
+)
+
 // NewIODA returns a client with the production defaults. A nil client is a
 // configuration error at call time, not a panic here.
 func NewIODA(client *http.Client) *IODA {
@@ -42,7 +51,7 @@ func NewIODA(client *http.Client) *IODA {
 		Endpoint:        DefaultIODAEndpoint,
 		SummaryEndpoint: DefaultIODASummaryEndpoint,
 		Client:          client,
-		Lookback:        24 * time.Hour,
+		Lookback:        DefaultIODALookback,
 		LevelLimit:      DefaultIODALevelLimit,
 		Now:             time.Now,
 		MaxBytes:        4 << 20,
@@ -66,7 +75,7 @@ func (i *IODA) Fetch(ctx context.Context) ([]Event, error) {
 	now := i.now()
 	lookback := i.Lookback
 	if lookback <= 0 {
-		lookback = 24 * time.Hour
+		lookback = DefaultIODALookback
 	}
 
 	u, err := url.Parse(endpoint)
