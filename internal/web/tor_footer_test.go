@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +136,33 @@ func TestTorFooterNotesUnpinnedAndFailingReader(t *testing.T) {
 	page = torFooterPage(t, fakeTorExits{})
 	if !strings.Contains(page, "Tor probing is not active.") {
 		t.Error("no Tor vantage rows means not active")
+	}
+}
+
+func TestTorFooterOmitsDisabledStaleUnpinnedVantage(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	for _, id := range []string{"tor", "tor-us"} {
+		if err := st.EnsureVantage(ctx, id, "socks5", "corroboration"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.DisableUnusedTorVantages(ctx, map[string]bool{"tor-us": true}); err != nil {
+		t.Fatal(err)
+	}
+
+	page := torFooterPage(t, st)
+	if !strings.Contains(page, `data-country="US"`) {
+		t.Error("footer did not list the live pinned exit")
+	}
+	if strings.Contains(page, "Exit country not pinned") {
+		t.Error("footer still shows the disabled unpinned vantage")
 	}
 }

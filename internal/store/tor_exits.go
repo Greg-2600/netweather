@@ -19,6 +19,54 @@ type TorExit struct {
 	LastSeen  time.Time
 }
 
+// DisableUnusedTorVantages disables every enabled Tor vantage whose id is not
+// in live. It only flips vantage.enabled: the row, its probe history, and its
+// target_state rows stay, so EnsureVantage can bring the same id back when the
+// operator returns to it.
+func (s *Store) DisableUnusedTorVantages(ctx context.Context, live map[string]bool) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: disable unused tor vantages: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM vantage
+		WHERE enabled = 1 AND (id = 'tor' OR id LIKE 'tor-%')`)
+	if err != nil {
+		return fmt.Errorf("store: disable unused tor vantages: %w", err)
+	}
+	var stale []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("store: disable unused tor vantages: %w", err)
+		}
+		if !live[id] {
+			stale = append(stale, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("store: disable unused tor vantages: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("store: disable unused tor vantages: %w", err)
+	}
+
+	for _, id := range stale {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE vantage SET enabled = 0 WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("store: disable unused tor vantage %q: %w", id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: disable unused tor vantages: %w", err)
+	}
+	return nil
+}
+
 // TorExits lists the registered Tor vantages with real probe counts. A vantage
 // that is registered but has not probed yet is returned with Targets 0 and a
 // zero LastSeen, so the caller can say "no probes yet" instead of inventing one.

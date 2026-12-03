@@ -265,6 +265,11 @@ changed between two images without it.
 
 ### Changed
 
+- A Tor vantage left enabled by an earlier rotation or pinned deployment is
+  now disabled when the live configuration no longer includes it. Its row and
+  probe history are kept, so returning to that mode re-enables the same id. The
+  board footer therefore stops showing a stale unpinned `tor` row beside the
+  pinned exit countries. No database migration was added.
 - The field-trial fleet now probes `/robots.txt` for `svc-booking`,
   `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer`, and
   adds `svc-sars` (`www.sars.gov.za`, government) and `svc-ku`
