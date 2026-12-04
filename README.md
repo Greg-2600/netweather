@@ -365,6 +365,8 @@ docker compose exec netweather /netweather debug enable --target chase.com --lev
 
 The overlay enables the bounded `ioda-level` feed: one ranked summary poll every five minutes stores at most 25 countries, and `/world` reads that stored snapshot rather than calling IODA per view. The displayed level is **relative** (log-scaled against the top-ranked country) and is shown beside IODA's raw score and event count — evidence, not a verdict or probability. The real-time RIS Live WebSocket is opt-in (`NETWEATHER_RIS_STREAM=true` + `NETWEATHER_RIS_ASNS`).
 
+The Helm chart and the raw Kubernetes manifest carry the same feed environment variables as Compose: the feed list, per-feed cadence and timeout overrides, the IODA lookback and level limit, provider endpoint overrides, and the statuspage, Atlas, and RIS inputs. The defaults are empty, so feeds stay opt-in and an operator who sets none polls nothing new. In the raw manifest the Radar token and Atlas key are optional references to `netweather-feed-secrets` (`radar-token`, `atlas-key`); a missing secret leaves that credential unset. Set the same keys in Helm values through your own secret workflow.
+
 Verify or soak the running instance:
 
 ```sh
