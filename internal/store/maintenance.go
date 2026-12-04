@@ -73,7 +73,10 @@ func (s *Store) foldHour(ctx context.Context, hour time.Time) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: fold hour %s: %w", hour.Format(time.RFC3339), err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: fold hour %s rows: %w", hour.Format(time.RFC3339), err)
+	}
 	return n, nil
 }
 
@@ -101,7 +104,10 @@ func (s *Store) foldDay(ctx context.Context, day time.Time) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: fold day %s: %w", day.Format(time.RFC3339), err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: fold day %s rows: %w", day.Format(time.RFC3339), err)
+	}
 	return n, nil
 }
 
@@ -135,7 +141,10 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (PruneStats, error) {
 		if err != nil {
 			return stats, fmt.Errorf("store: prune probes: %w", err)
 		}
-		n, _ := res.RowsAffected()
+		n, err := res.RowsAffected()
+		if err != nil {
+			return stats, fmt.Errorf("store: prune probes rows: %w", err)
+		}
 		stats.Probes += n
 		if n == 0 {
 			break
@@ -215,9 +224,12 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (PruneStats, error) {
 func (s *Store) deleteOlderThan(ctx context.Context, query string, cutoff int64) (int64, error) {
 	res, err := s.writer.ExecContext(ctx, query, cutoff)
 	if err != nil {
-		return 0, fmt.Errorf("store: prune rollups: %w", err)
+		return 0, fmt.Errorf("store: prune rows: %w", err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: prune rows: %w", err)
+	}
 	return n, nil
 }
 
