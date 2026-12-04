@@ -144,6 +144,32 @@ func TestParseCountryAnchorsRejectsMalformedNameservers(t *testing.T) {
 	}
 }
 
+func TestParseCountryAnchorsRejectsMalformedTLDLabels(t *testing.T) {
+	t.Parallel()
+
+	// The owner name is external input too. A TLD that is not a valid label,
+	// or whose generated cctld-<label> id would exceed the seed id limit, is
+	// skipped instead of becoming an entry that Validate later rejects.
+	cases := []string{
+		"xn--.",                                // no IDN suffix
+		"xn--bad_.",                            // underscore
+		"xn--a-.",                              // trailing hyphen
+		"xn--" + strings.Repeat("a", 60) + ".", // label over 63
+		"xn--" + strings.Repeat("a", 54) + ".", // id over 63
+	}
+	for _, tld := range cases {
+		zone := tld + "\t172800\tIN\tNS\tns1.example.test.\n"
+		if got := seed.ParseCountryAnchors(zone); len(got) != 0 {
+			t.Errorf("TLD %q produced %+v", tld, got)
+		}
+	}
+
+	// A well-formed IDN label still parses.
+	if got := seed.ParseCountryAnchors("xn--p1ai.\t172800\tIN\tNS\tns1.nic.xn--p1ai.\n"); len(got) != 1 {
+		t.Fatalf("a valid IDN TLD was rejected: %+v", got)
+	}
+}
+
 func readTLDFixture(t *testing.T, path string) []string {
 	t.Helper()
 

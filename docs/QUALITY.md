@@ -242,8 +242,15 @@ Fuzz targets, implemented:
 - `FuzzParse` (`internal/config`) — arbitrary YAML/TXT must produce a validated file or an error, never a panic. `config.Parse` exists so the parser can be fuzzed without the filesystem.
 - `FuzzRank` (`internal/correlate`) — share stays in [0,1], failures never exceed members, scores are finite and non-negative, ordering is deterministic, and a winner always clears the gates.
 - `FuzzScrubStringIsIdempotent` and `FuzzParseLevel` (`internal/logging`) — redaction is idempotent, and a level parse either succeeds or errors.
+- `FuzzParseCountryAnchors` (`internal/seed`) — arbitrary root-zone text never panics, produces a deterministic sorted list, and every emitted country anchor passes `seed.Validate`; malformed owner labels and nameservers are skipped.
+- `FuzzDecodeJSONBody` (`internal/api`) — arbitrary request bytes either fail cleanly or decode exactly one known-field object; accepted bodies round-trip through JSON and the size cap is enforced.
 
-Each runs for a short time in CI (`.github/workflows/ci.yml`) and locally with `go test -run=^$ -fuzz=<name> ./<package>`.
+All targets run their checked-in seed corpus as part of the normal `go test ./...` run. The older targets also get a short fuzzing pass in CI (`.github/workflows/ci.yml`). To fuzz any target locally for a bounded time:
+
+```sh
+go test -run=^$ -fuzz=FuzzParseCountryAnchors -fuzztime=30s ./internal/seed
+go test -run=^$ -fuzz=FuzzDecodeJSONBody -fuzztime=30s ./internal/api
+```
 
 `rapid` (property-based) is not needed for the attribution scorer: `TestRankRecountsEveryCluster` (`internal/correlate`) generates random failure distributions with the standard library and checks every candidate against an independent recount — `Failing`, `Total`, and `Share` are recomputed from the observations rather than trusted — and checks that a winner exists exactly when some candidate clears the gates and is the highest-scoring one that does. It deliberately does not assert that the winner contains the most failures, because that is false: a 5-of-5 cluster outscores a 6-of-10 cluster while containing fewer failures, and the documented score is the ranking.
 
