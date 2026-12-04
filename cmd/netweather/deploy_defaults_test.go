@@ -129,3 +129,115 @@ func TestCloudInitDerivesTheTorImageTag(t *testing.T) {
 		}
 	}
 }
+
+var feedEnvironmentVariables = []string{
+	"NETWEATHER_FEEDS",
+	"NETWEATHER_FEED_INTERVALS",
+	"NETWEATHER_FEED_TIMEOUTS",
+	"NETWEATHER_IODA_LOOKBACK",
+	"NETWEATHER_IODA_LEVEL_LIMIT",
+	"NETWEATHER_IODA_SUMMARY_URL",
+	"NETWEATHER_IODA_URL",
+	"NETWEATHER_STATUSPAGE_URLS",
+	"NETWEATHER_ATLAS_MEASUREMENTS",
+	"NETWEATHER_ATLAS_URL",
+	"NETWEATHER_ATLAS_KEY",
+	"NETWEATHER_RADAR_TOKEN",
+	"NETWEATHER_RADAR_URL",
+	"NETWEATHER_AWS_STATUS_URL",
+	"NETWEATHER_GCP_STATUS_URL",
+	"NETWEATHER_AZURE_STATUS_URL",
+	"NETWEATHER_RIS_ASNS",
+	"NETWEATHER_RIS_URL",
+	"NETWEATHER_RIS_STREAM",
+	"NETWEATHER_RIS_WS_URL",
+}
+
+type deploymentEnv struct {
+	Name      string `yaml:"name"`
+	Value     string `yaml:"value"`
+	ValueFrom struct {
+		SecretKeyRef struct {
+			Name     string `yaml:"name"`
+			Key      string `yaml:"key"`
+			Optional bool   `yaml:"optional"`
+		} `yaml:"secretKeyRef"`
+	} `yaml:"valueFrom"`
+}
+
+func TestKubernetesCarriesFeedEnvironment(t *testing.T) {
+	t.Parallel()
+
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string          `yaml:"name"`
+						Env  []deploymentEnv `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &dep); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+
+	var env map[string]deploymentEnv
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		if c.Name != "netweather" {
+			continue
+		}
+		env = make(map[string]deploymentEnv, len(c.Env))
+		for _, e := range c.Env {
+			env[e.Name] = e
+		}
+	}
+	if env == nil {
+		t.Fatal("netweather container not found")
+	}
+	for _, name := range feedEnvironmentVariables {
+		if _, ok := env[name]; !ok {
+			t.Errorf("deployment env is missing %s", name)
+		}
+	}
+	if got := env["NETWEATHER_FEEDS"].Value; got != "" {
+		t.Errorf("NETWEATHER_FEEDS = %q, want empty so feeds stay opt-in", got)
+	}
+	for name, key := range map[string]string{
+		"NETWEATHER_ATLAS_KEY":   "atlas-key",
+		"NETWEATHER_RADAR_TOKEN": "radar-token",
+	} {
+		ref := env[name].ValueFrom.SecretKeyRef
+		if ref.Name != "netweather-feed-secrets" || ref.Key != key || !ref.Optional {
+			t.Errorf("%s secret reference = %+v, want optional netweather-feed-secrets/%s", name, ref, key)
+		}
+	}
+}
+
+func TestHelmCarriesFeedEnvironment(t *testing.T) {
+	t.Parallel()
+
+	var values struct {
+		Env map[string]string `yaml:"env"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/helm/netweather/values.yaml")), &values); err != nil {
+		t.Fatalf("values.yaml: %v", err)
+	}
+	for _, name := range feedEnvironmentVariables {
+		if _, ok := values.Env[name]; !ok {
+			t.Errorf("values.yaml env is missing %s", name)
+		}
+	}
+	if got := values.Env["NETWEATHER_FEEDS"]; got != "" {
+		t.Errorf("NETWEATHER_FEEDS = %q, want empty so feeds stay opt-in", got)
+	}
+
+	tmpl := readRepoFile(t, "deploy/helm/netweather/templates/deployment.yaml")
+	for _, want := range []string{"range $name, $value := .Values.env", "- name: {{ $name }}", "value: {{ $value | quote }}"} {
+		if !strings.Contains(tmpl, want) {
+			t.Errorf("Helm deployment template lacks %q", want)
+		}
+	}
+}

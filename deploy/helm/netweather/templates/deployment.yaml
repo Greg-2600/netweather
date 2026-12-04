@@ -26,10 +26,10 @@ spec:
           ports:
             - containerPort: 2600
           env:
-            - name: NETWEATHER_TOKEN
-              value: {{ .Values.env.NETWEATHER_TOKEN | quote }}
-            - name: NETWEATHER_DATA
-              value: {{ .Values.env.NETWEATHER_DATA | quote }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
             {{- if .Values.tor.enabled }}
             - name: NETWEATHER_TOR
               value: "true"

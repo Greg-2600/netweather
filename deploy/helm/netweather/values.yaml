@@ -12,6 +12,28 @@ service:
 env:
   NETWEATHER_TOKEN: "change-me"
   NETWEATHER_DATA: /data
+  # Feeds are opt-in. Empty values keep the compiled defaults, so an operator
+  # who sets none polls no feed. Radar and Atlas credentials are optional.
+  NETWEATHER_FEEDS: ""
+  NETWEATHER_FEED_INTERVALS: ""
+  NETWEATHER_FEED_TIMEOUTS: ""
+  NETWEATHER_IODA_LOOKBACK: ""
+  NETWEATHER_IODA_LEVEL_LIMIT: ""
+  NETWEATHER_IODA_SUMMARY_URL: ""
+  NETWEATHER_IODA_URL: ""
+  NETWEATHER_STATUSPAGE_URLS: ""
+  NETWEATHER_ATLAS_MEASUREMENTS: ""
+  NETWEATHER_ATLAS_URL: ""
+  NETWEATHER_ATLAS_KEY: ""
+  NETWEATHER_RADAR_TOKEN: ""
+  NETWEATHER_RADAR_URL: ""
+  NETWEATHER_AWS_STATUS_URL: ""
+  NETWEATHER_GCP_STATUS_URL: ""
+  NETWEATHER_AZURE_STATUS_URL: ""
+  NETWEATHER_RIS_ASNS: ""
+  NETWEATHER_RIS_URL: ""
+  NETWEATHER_RIS_STREAM: ""
+  NETWEATHER_RIS_WS_URL: ""
 
 # The default install includes the full field-trial target fleet baked into
 # the binary and one unpinned Tor corroboration sidecar. Set enabled: false to
