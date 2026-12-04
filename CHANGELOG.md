@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The Helm chart and the raw Kubernetes manifest now carry the feed environment
+  variables: `NETWEATHER_FEEDS`, the per-feed interval and timeout overrides,
+  the IODA lookback and level limit, provider endpoint overrides, and the
+  statuspage, Atlas, and RIS inputs. Empty defaults keep feeds opt-in, so an
+  operator who sets none polls nothing new. In the raw manifest the Radar token
+  and Atlas key are optional references to `netweather-feed-secrets`, and a
+  missing secret only leaves that feed credential unset.
 - Measurability is stored per vantage on `target_state` (migration `0029`),
   with a nullable reason and the time the flag last changed. The migration
   copies the existing `target.measurability` onto the primary `local` rows and
