@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -297,12 +298,26 @@ func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {
 	}
 	for _, want := range []string{
 		`data-testid="atlas-live"`,
-		`data-testid="atlas-search"`,
+		`data-testid="atlas-stat-rail"`,
+		`class="atlas-stat-label"`,
 		`data-testid="atlas-detail"`,
 		`data-testid="board"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("root atlas missing %q", want)
+		}
+	}
+	for _, gone := range []string{
+		`data-testid="atlas-search"`,
+		`id="atlas-filter"`,
+		`Filter Atlas`,
+		`data-testid="atlas-pin-link"`,
+		`Open the full view`,
+		`data-atlas-href`,
+		`data-filtered`,
+	} {
+		if strings.Contains(page, gone) {
+			t.Errorf("root atlas still has removed control %q", gone)
 		}
 	}
 
@@ -333,5 +348,86 @@ func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {
 	_ = body(t, legacy)
 	if legacy.StatusCode != http.StatusOK {
 		t.Errorf("non-browser /map status=%d, want 200", legacy.StatusCode)
+	}
+}
+
+func TestAtlasStatLabelsIncludeTheLongStates(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	ts := newAtlasServer(t, board.NewMemory(
+		board.Target{ID: "up", Name: "Up", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+		board.Target{
+			ID: "reach", Name: "Reach", Host: "reach.example", Country: "DE", Sector: "cloud",
+			State: board.StateUpReachability,
+		},
+		board.Target{
+			ID: "unm", Name: "Unm", Host: "unm.example", Country: "BR", Sector: "cloud",
+			State: board.StateBlocked, Measurability: "unmeasurable",
+		},
+		board.Target{
+			ID: "q", Name: "Never", Host: "never.example", Country: "US", Sector: "cloud",
+			State: board.StateDown, Stage: "http",
+		},
+		board.Target{
+			ID: "down", Name: "Down", Host: "down.example", Country: "GB", Sector: "airline",
+			State: board.StateDown, Stage: "http", LastUp: now,
+		},
+	))
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/atlas") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	for _, want := range []string{
+		`<span class="atlas-stat-label">Up (reachability only)</span>`,
+		`<span class="atlas-stat-label">Unmeasurable</span>`,
+		`<span class="atlas-stat-label">Quarantined</span>`,
+		`<span class="atlas-stat-label">Down</span>`,
+		`data-testid="atlas-stat-up_reachability"`,
+		`data-testid="atlas-stat-unmeasurable"`,
+		`data-testid="atlas-stat-quarantined"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("atlas stat rail missing %q", want)
+		}
+	}
+}
+
+func TestAtlasAssetsDropTheFilterAndFullView(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"static/app.css", "static/atlas.js", "templates/atlas.html"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, gone := range []string{
+			"atlas-search", "atlas-filter", "atlas-pin-link", "data-filtered",
+			"Open the full view", "Filter Atlas",
+		} {
+			if strings.Contains(text, gone) {
+				t.Errorf("%s still contains %q", path, gone)
+			}
+		}
+	}
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		".atlas-stat-label",
+		"width: max-content",
+		"overflow-wrap: anywhere",
+		"justify-content: flex-end",
+		"justify-content: flex-start",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css missing %q", want)
+		}
 	}
 }

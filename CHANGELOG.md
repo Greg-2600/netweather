@@ -8,6 +8,17 @@ changed between two images without it.
 
 ## [Unreleased]
 
+### Fixed
+
+- Atlas hero stat boxes size to their labels. Long states such as
+  "Up (reachability only)", "Unmeasurable", and "Quarantined" wrap inside the
+  border instead of painting past it, and the row stays aligned at 375px and
+  1280px.
+- The Atlas header filter is removed. It did not change the map, and the
+  markup, script, and style that only served it are gone.
+- The pin panel no longer offers "Open the full view". A browser has no
+  separate map page; that link only reloaded Atlas.
+
 ### Added
 
 - The Helm chart and the raw Kubernetes manifest now carry the feed environment
