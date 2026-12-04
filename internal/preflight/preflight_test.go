@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -114,10 +116,60 @@ func TestFailedIgnoresPassingReports(t *testing.T) {
 	}
 }
 
+func TestInstrumentsCheckRejectsAnHTTPResponseWithoutStatus(t *testing.T) {
+	t.Parallel()
+
+	checker := preflight.New(agent.Instruments{HTTP: probe.NewHTTPWithTransport(statuslessTransport{})})
+
+	target := agent.Target{ID: "statusless", Instrument: "http", URL: "https://statusless.test/"}
+	err := checker.Check(context.Background(), target)
+	if err == nil || err.Error() != "no HTTP status" {
+		t.Fatalf("error = %v, want no HTTP status", err)
+	}
+}
+
+func TestInstrumentsCheckReturnsAnUnclassifiedTransportError(t *testing.T) {
+	t.Parallel()
+
+	checker := preflight.New(agent.Instruments{})
+
+	target := agent.Target{ID: "no-tls", Instrument: "tls", Address: "missing.test:443"}
+	err := checker.Check(context.Background(), target)
+	if err == nil || !strings.Contains(err.Error(), "tls instrument not configured") {
+		t.Fatalf("error = %v, want the unconfigured instrument error", err)
+	}
+}
+
+func TestWriteReturnsAWriterError(t *testing.T) {
+	t.Parallel()
+
+	err := preflight.Write(failingWriter{}, []preflight.Report{{Target: "ok", Detail: "ok"}})
+	if err == nil {
+		t.Fatal("Write hid the writer error")
+	}
+}
+
 type checkerFunc func(context.Context, agent.Target) error
 
 func (f checkerFunc) Check(ctx context.Context, target agent.Target) error {
 	return f(ctx, target)
+}
+
+type statuslessTransport struct{}
+
+func (statuslessTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: 0,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("")),
+		Request:    req,
+	}, nil
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("write failed")
 }
 
 func startInternet(t *testing.T) *fakeinternet.Internet {
