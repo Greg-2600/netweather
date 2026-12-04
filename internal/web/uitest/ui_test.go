@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/store"
 	"github.com/Greg-2600/netweather/internal/web"
@@ -939,6 +941,231 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 		got, ok := toFloat(counts[key])
 		if !ok || got != 0 {
 			t.Fatalf("atlas asset audit = %v, want only same-origin scripts and no external refs", assets)
+		}
+	}
+}
+
+func evalMap(t *testing.T, page playwright.Page, expr string) map[string]any {
+	t.Helper()
+	v, err := page.Evaluate(expr)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("evaluate = %T %#v", v, v)
+	}
+	return m
+}
+
+// TestSelectingAGroupKeepsScrollAndFocus is the browser check for the board
+// lens: choosing a group updates the board where it sits, leaves the address
+// bar on that group, and does not reload or throw focus and scroll to the top.
+func TestSelectingAGroupKeepsScrollAndFocus(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto /: %v", err)
+	}
+
+	link := h.page.Locator(`[data-testid="group-state"]`)
+	if err := link.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll to group control: %v", err)
+	}
+	before := evalMap(t, h.page, `() => {
+		window.__persist = 1;
+		const el = document.querySelector('[data-testid="group-state"]');
+		el.focus();
+		return { y: window.scrollY, top: el.getBoundingClientRect().top, len: history.length };
+	}`)
+	beforeY, ok := toFloat(before["y"])
+	if !ok || beforeY < 80 {
+		t.Fatalf("group control was not below the fold (scrollY=%v); a jump to the top would not show up", before["y"])
+	}
+	beforeTop, _ := toFloat(before["top"])
+	beforeLen, _ := toFloat(before["len"])
+
+	if err := h.page.Keyboard().Press("Enter"); err != nil {
+		t.Fatalf("activate group: %v", err)
+	}
+	if err := expect.Locator(link).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatalf("state lens did not become current: %v", err)
+	}
+	after := evalMap(t, h.page, `() => {
+		const el = document.activeElement;
+		return {
+			y: window.scrollY,
+			top: el ? el.getBoundingClientRect().top : -9999,
+			len: history.length,
+			persist: window.__persist || 0,
+			focus: el ? (el.getAttribute("data-testid") || "") : "",
+			search: location.search,
+		};
+	}`)
+	if persist, ok := toFloat(after["persist"]); !ok || persist != 1 {
+		t.Fatalf("selecting a group reloaded the page: %#v", after)
+	}
+	if after["focus"] != "group-state" {
+		t.Fatalf("focus moved to %q, want the group control", after["focus"])
+	}
+	search, _ := after["search"].(string)
+	if !strings.Contains(search, "group=state") {
+		t.Fatalf("url search = %q, want group=state", search)
+	}
+	afterY, _ := toFloat(after["y"])
+	if afterY < 80 {
+		t.Fatalf("scroll jumped toward the top: before %v after %v", beforeY, afterY)
+	}
+	afterTop, _ := toFloat(after["top"])
+	if math.Abs(afterTop-beforeTop) > 24 {
+		t.Fatalf("group control moved in the viewport: before %v after %v", beforeTop, afterTop)
+	}
+	afterLen, _ := toFloat(after["len"])
+	if afterLen != beforeLen {
+		t.Fatalf("history length %v -> %v; group changes must use replaceState", beforeLen, afterLen)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="down"]`)).ToHaveCount(1); err != nil {
+		t.Fatalf("board did not regroup by state: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="financial/banking"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("sector grouping survived the state lens: %v", err)
+	}
+	groups, err := h.page.Locator(`[data-testid="atlas-groups"]`).TextContent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(groups, "Down") || strings.Contains(groups, "financial/banking") {
+		t.Fatalf("atlas group table was not updated: %q", groups)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="connection"]`)).ToHaveAttribute("data-state", "live"); err != nil {
+		t.Fatalf("live connection was not restored: %v", err)
+	}
+	if _, changed := h.board.Set("2", board.StateUp); !changed {
+		t.Fatal("fixture did not change")
+	}
+	if err := expect.Locator(h.page.Locator(`[data-target="united.com"]`)).ToHaveAttribute("data-state", "up"); err != nil {
+		t.Fatalf("live update missed the regrouped tile: %v", err)
+	}
+
+	atlasLink := h.page.Locator(`[data-testid="atlas-group-cdn"]`)
+	if err := atlasLink.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatal(err)
+	}
+	atlasBefore := evalMap(t, h.page, `() => {
+		const el = document.querySelector('[data-testid="atlas-group-cdn"]');
+		return { top: el.getBoundingClientRect().top, len: history.length };
+	}`)
+	if err := atlasLink.Click(); err != nil {
+		t.Fatalf("click atlas group: %v", err)
+	}
+	if err := expect.Locator(atlasLink).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatalf("cdn lens did not become current: %v", err)
+	}
+	atlasAfter := evalMap(t, h.page, `() => {
+		const el = document.activeElement;
+		return {
+			top: el ? el.getBoundingClientRect().top : -9999,
+			len: history.length,
+			persist: window.__persist || 0,
+			focus: el ? (el.getAttribute("data-testid") || "") : "",
+			search: location.search,
+		};
+	}`)
+	if persist, ok := toFloat(atlasAfter["persist"]); !ok || persist != 1 {
+		t.Fatalf("atlas group click reloaded the page: %#v", atlasAfter)
+	}
+	if atlasAfter["focus"] != "atlas-group-cdn" {
+		t.Fatalf("atlas group focus = %q", atlasAfter["focus"])
+	}
+	search, _ = atlasAfter["search"].(string)
+	if !strings.Contains(search, "group=cdn") {
+		t.Fatalf("url search = %q, want group=cdn", search)
+	}
+	aBefore, _ := toFloat(atlasBefore["top"])
+	aAfter, _ := toFloat(atlasAfter["top"])
+	if math.Abs(aAfter-aBefore) > 24 {
+		t.Fatalf("atlas group control moved: before %v after %v", aBefore, aAfter)
+	}
+	lenBefore, _ := toFloat(atlasBefore["len"])
+	lenAfter, _ := toFloat(atlasAfter["len"])
+	if lenBefore != lenAfter {
+		t.Fatalf("history length changed on atlas group click: %v -> %v", lenBefore, lenAfter)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="none"]`)).ToHaveCount(1); err != nil {
+		t.Fatalf("board did not regroup by CDN: %v", err)
+	}
+
+	if err := h.page.Locator(`[data-testid="group-cdn"]`).Click(); err != nil {
+		t.Fatal(err)
+	}
+	still := evalMap(t, h.page, `() => ({ persist: window.__persist || 0, search: location.search })`)
+	if persist, ok := toFloat(still["persist"]); !ok || persist != 1 {
+		t.Fatal("clicking the active group reloaded the page")
+	}
+	search, _ = still["search"].(string)
+	if !strings.Contains(search, "group=cdn") {
+		t.Fatalf("active group click changed the url to %q", search)
+	}
+}
+
+type fixedHealth struct {
+	index ihi.Index
+}
+
+func (f fixedHealth) Build(context.Context) ihi.Index { return f.index }
+
+func TestIHIChipOpensTheExplanation(t *testing.T) {
+	t.Parallel()
+	h := newHarnessWithDeps(t, fixture(), func(d *web.Deps) {
+		d.Health = fixedHealth{index: ihi.Index{
+			Score: 82,
+			Parts: []ihi.Part{{
+				Name: "Own health", Score: 90, Weight: 1,
+				At: time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC),
+			}},
+		}}
+	})
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto /: %v", err)
+	}
+	chip := h.page.Locator(`[data-testid="ihi-chip"]`)
+	if err := expect.Locator(chip).ToHaveAccessibleName("Health index 82 of 100, higher is healthier"); err != nil {
+		t.Fatal(err)
+	}
+	title, err := chip.GetAttribute("title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"Higher is healthier", "external outages", "does not open an incident"} {
+		if !strings.Contains(title, phrase) {
+			t.Errorf("tooltip missing %q: %q", phrase, title)
+		}
+	}
+	if err := chip.Click(); err != nil {
+		t.Fatalf("open health index: %v", err)
+	}
+	placed := evalMap(t, h.page, `() => {
+		const el = document.getElementById("atlas-ihi");
+		const top = el ? el.getBoundingClientRect().top : -9999;
+		return { hash: location.hash, top: top, text: el ? el.innerText : "" };
+	}`)
+	if placed["hash"] != "#atlas-ihi" {
+		t.Fatalf("hash = %q, want #atlas-ihi", placed["hash"])
+	}
+	top, _ := toFloat(placed["top"])
+	if top < -5 || top > 40 {
+		t.Fatalf("health index section did not scroll into place (top=%v)", top)
+	}
+	text, _ := placed["text"].(string)
+	for _, phrase := range []string{"Higher is healthier", "external outages", "Health index"} {
+		if !strings.Contains(text, phrase) {
+			t.Errorf("section text missing %q", phrase)
 		}
 	}
 }

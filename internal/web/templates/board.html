@@ -32,9 +32,12 @@
     {{end}}
     {{if .Health.OK}}
     <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip" data-score="{{.Health.Score}}"
-       title="Internet Health Index: {{.Health.Score}} of 100">IHI {{.Health.Score}}</a>
+       aria-label="Health index {{.Health.Score}} of 100, higher is healthier"
+       title="{{.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.Health.Score}}</a>
     {{else if .Health.Note}}
-    <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip" title="{{.Health.Note}}">IHI -</a>
+    <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip"
+       aria-label="Health index unavailable. {{.Health.Note}}"
+       title="{{.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
     {{end}}
     <span class="muted small" data-testid="version">{{.Version}}</span>
     {{if .CSRF}}

@@ -192,18 +192,139 @@
     graph.replaceChildren(bars, marks);
   }
 
-  const conn = document.querySelector('[data-testid="connection"]');
   const pill = document.querySelector('[data-testid="atlas-live"]');
-  if (conn && pill && typeof MutationObserver === "function") {
+  let connObserver = null;
+  // The connection line lives in the board, which a group change replaces.
+  // Re-bind so the live pill keeps following the line that is on the page.
+  function bindConnectionMirror() {
+    const conn = document.querySelector('[data-testid="connection"]');
+    if (!conn || !pill || typeof MutationObserver !== "function") return;
     const sync = () => {
       const state = conn.dataset.state || "connecting";
       pill.dataset.state = state;
       pill.textContent = state === "live" ? "LIVE"
         : state === "retrying" ? "RECONNECTING" : "CONNECTING";
     };
-    new MutationObserver(sync).observe(conn, {
+    if (connObserver) connObserver.disconnect();
+    connObserver = new MutationObserver(sync);
+    connObserver.observe(conn, {
       attributes: true, childList: true, characterData: true, subtree: true,
     });
     sync();
   }
+  bindConnectionMirror();
+  document.addEventListener("netweather:board-updated", bindConnectionMirror);
+})();
+
+// Group lenses swap the board in place. Following the link would reload the
+// atlas and drop scroll position and keyboard focus. The chosen group stays in
+// the query string, so the address bar is updated with replaceState. A modified
+// click (new tab, for example) is left to the browser. Without this script the
+// same links are ordinary hrefs.
+(() => {
+  "use strict";
+
+  const groupLinkSelector = "a[data-group], a[data-atlas-group]";
+
+  function groupAttr(link) {
+    return link.hasAttribute("data-group") ? "data-group" : "data-atlas-group";
+  }
+
+  function cssValue(value) {
+    return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  function sameOriginPath(href) {
+    let url;
+    try {
+      url = new URL(href, location.origin);
+    } catch {
+      return "";
+    }
+    if (url.origin !== location.origin) return "";
+    if (!url.pathname.startsWith("/") || url.pathname.startsWith("//")) return "";
+    return url.pathname + url.search;
+  }
+
+  function swap(doc, selector) {
+    const next = doc.querySelector(selector);
+    const cur = document.querySelector(selector);
+    if (!next || !cur) return false;
+    cur.replaceWith(document.importNode(next, true));
+    return true;
+  }
+
+  function restoreControl(selector, viewportTop, scrollX, scrollY) {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) {
+      window.scrollTo(scrollX, scrollY);
+      return;
+    }
+    const delta = el.getBoundingClientRect().top - viewportTop;
+    if (Math.abs(delta) > 0.5) window.scrollTo(scrollX, window.scrollY + delta);
+    try {
+      el.focus({ preventScroll: true, focusVisible: true });
+    } catch {
+      el.focus();
+    }
+  }
+
+  let generation = 0;
+
+  document.addEventListener("click", (ev) => {
+    const link = ev.target instanceof Element ? ev.target.closest(groupLinkSelector) : null;
+    if (!link) return;
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const nextURL = sameOriginPath(link.getAttribute("href") || "");
+    if (!nextURL) return;
+    ev.preventDefault();
+    if (link.getAttribute("aria-current") === "true") return;
+
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const viewportTop = link.getBoundingClientRect().top;
+    const attr = groupAttr(link);
+    const key = link.getAttribute(attr) || "";
+    const nav = link.closest("nav");
+    const navID = nav ? (nav.getAttribute("data-testid") || "") : "";
+    const focusSelector = navID
+      ? '[data-testid="' + cssValue(navID) + '"] [' + attr + '="' + cssValue(key) + '"]'
+      : '[' + attr + '="' + cssValue(key) + '"]';
+    const token = ++generation;
+
+    void (async () => {
+      try {
+        const res = await fetch(nextURL, {
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "text/html" },
+        });
+        if (token !== generation) return;
+        if (!res.ok) {
+          location.assign(nextURL);
+          return;
+        }
+        const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        if (token !== generation) return;
+        if (!doc.querySelector('[data-testid="atlas"]')
+            || !swap(doc, '[data-testid="atlas-board"]')
+            || !swap(doc, ".atlas-embedded-board")) {
+          location.assign(nextURL);
+          return;
+        }
+        history.replaceState(null, "", nextURL);
+        restoreControl(focusSelector, viewportTop, scrollX, scrollY);
+        document.dispatchEvent(new CustomEvent("netweather:board-updated"));
+        const filter = document.querySelector('[data-testid="atlas-search"]');
+        if (filter) filter.dispatchEvent(new Event("input"));
+        requestAnimationFrame(() => {
+          if (token !== generation) return;
+          restoreControl(focusSelector, viewportTop, scrollX, scrollY);
+        });
+      } catch {
+        if (token !== generation) return;
+        location.assign(nextURL);
+      }
+    })();
+  });
 })();
