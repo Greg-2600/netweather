@@ -4235,10 +4235,87 @@ func TestBoardShowsSpentEgressBudget(t *testing.T) {
 	if !strings.Contains(page, `data-testid="budget-banner"`) {
 		t.Fatalf("a spent budget was silent:\n%s", page)
 	}
-	for _, want := range []string{"Daily egress budget spent", "2.0 GB", "00:00 UTC"} {
+	for _, want := range []string{"Daily probe budget reached", "2.0 GB", "00:00 UTC"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("budget banner missing %q", want)
 		}
+	}
+}
+
+func TestSpentBudgetReplacesTheStaleBadge(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{ID: "up", Name: "Chase", Host: "chase.com", State: board.StateUp},
+		board.Target{ID: "down", Name: "United", Host: "united.com", State: board.StateDown},
+		board.Target{
+			ID: "sf", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			State: board.StateBlocked, HTTPStatus: 202,
+			Detail: "challenge: header:x-amzn-waf-action",
+			Since:  time.Date(2026, 12, 1, 23, 12, 32, 0, time.UTC),
+		},
+		board.Target{
+			ID: "wall", Name: "Plain wall", Host: "wall.example",
+			State: board.StateBlocked, HTTPStatus: 403, Detail: "forbidden (403)",
+		},
+		board.Target{ID: "xn", Name: "IDN", Host: "xn.example", Country: "XN", State: board.StateUp},
+		board.Target{ID: "de", Name: "German", Host: "de.example", Country: "DE", State: board.StateUp},
+	)
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    m,
+		Watcher:   m,
+		Budget:    fakeBudget{used: 2048 << 20, allowance: 2048 << 20, exhausted: true},
+		Verdict:   &fakeVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe in 12h0m0s (reference cadence 30s)"}},
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if strings.Count(page, `data-testid="budget-banner"`) != 1 {
+		t.Fatalf("budget banner count = %d, want 1", strings.Count(page, `data-testid="budget-banner"`))
+	}
+	for _, want := range []string{"Daily probe budget reached, probing resumes at 00:00 UTC", "2.0 GB of 2.0 GB"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("budget banner missing %q", want)
+		}
+	}
+	if strings.Contains(page, `data-testid="stale-banner"`) || strings.Contains(page, `data-verdict="STALE"`) {
+		t.Fatal("a spent budget still presented STALE")
+	}
+	if !strings.Contains(page, ">Down<") {
+		t.Fatal("a real outage was hidden while the budget is spent")
+	}
+	if !strings.Contains(page, ">Bot challenge<") || !strings.Contains(page, "x-amzn-waf-action") {
+		t.Fatal("the AWS WAF challenge was not labeled as a bot challenge")
+	}
+	if !strings.Contains(page, "2026-12-01") {
+		t.Fatal("the challenge tooltip omitted the date the state started")
+	}
+	if !strings.Contains(page, ">Blocked<") {
+		t.Fatal("a non-challenge block was relabeled")
+	}
+	if strings.Contains(page, `src="/flag/xn.svg"`) || strings.Contains(page, `src="/flag/.svg"`) {
+		t.Fatal("a missing country rendered a flag image")
+	}
+	if !strings.Contains(page, `data-testid="flag-missing"`) || !strings.Contains(page, `title="No flag for XN"`) {
+		t.Fatal("XN did not fall back to the code without an image")
+	}
+	if !strings.Contains(page, `src="/flag/de.svg"`) || !strings.Contains(page, `class="favicon-inline"`) {
+		t.Fatal("a known country flag or a group favicon was not rendered")
 	}
 }
 

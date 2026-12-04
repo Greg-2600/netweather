@@ -88,6 +88,14 @@ func TestTileWhyExplainsStateAndSignal(t *testing.T) {
 			want:   []string{"Marked BLOCKED", "forbidden (403)", "not an outage"},
 		},
 		{
+			name: "aws waf challenge",
+			target: board.Target{
+				State: board.StateBlocked, HTTPStatus: 202,
+				Detail: "challenge: header:x-amzn-waf-action",
+			},
+			want: []string{"bot challenge", "x-amzn-waf-action", "not an outage"},
+		},
+		{
 			name:   "config error",
 			target: board.Target{State: board.StateConfigError, ErrorClass: "404 on probe path"},
 			want:   []string{"Marked CONFIG ERROR", "needs fixing"},

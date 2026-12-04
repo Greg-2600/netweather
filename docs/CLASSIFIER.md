@@ -380,6 +380,8 @@ A redirect target matching any of these means the chain was challenged:
 
 `BLOCKED` requires **at least one** signature. Header match is strong; body match is strong; cookie presence alone is weak and must not be used alone.
 
+The stored state stays `BLOCKED`. The board labels a probe whose detail starts with `challenge:` as **Bot challenge**, with the signature and the date in the tooltip, so a WAF challenge such as HTTP 202 `x-amzn-waf-action` is not read as the site being down. A 403 or 451 that is not a challenge stays **Blocked**.
+
 ### 6.1 Headers
 
 | Header / value | Vendor |
