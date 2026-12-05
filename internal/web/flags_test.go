@@ -91,6 +91,9 @@ func TestTilesCarryADecorativeFlagAndTheCountryAsText(t *testing.T) {
 	if strings.Contains(page, `src="/flag/d1.svg"`) || strings.Contains(page, `src="/flag/zz.svg"`) || strings.Contains(page, `src="/flag/.svg"`) {
 		t.Error("an unknown or invalid code must not get a flag image")
 	}
+	if strings.Count(page, `data-testid="flag-missing"`) != 2 {
+		t.Errorf("codes with no artwork should show the code and no image, count = %d", strings.Count(page, `data-testid="flag-missing"`))
+	}
 	if !strings.Contains(page, "German (de.example): Up, country DE") && !strings.Contains(page, ", country DE") {
 		t.Error("the country must also be text in the tile label, not only a flag")
 	}

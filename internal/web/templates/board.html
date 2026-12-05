@@ -56,7 +56,9 @@
   </p>
   {{end}}
 
-  {{if eq .Verdict.Verdict "STALE"}}
+  {{if .BudgetNote}}
+  <p class="banner" data-testid="budget-banner" role="status">{{.BudgetNote}}</p>
+  {{else if eq .Verdict.Verdict "STALE"}}
   <p class="banner" data-testid="stale-banner" role="status">
     The monitor is not probing: {{.Verdict.Detail}}. The tiles show the last measurements.
   </p>
@@ -145,10 +147,6 @@
     </p>
     {{end}}
 
-    {{if .BudgetNote}}
-    <p class="banner" data-testid="budget-banner" role="status">{{.BudgetNote}}</p>
-    {{end}}
-
     {{if .TorBudget}}
     <p class="muted small" data-testid="tor-budget">{{.TorBudget}}</p>
     {{end}}
@@ -213,7 +211,7 @@
       <details class="sector{{if .Muted}} muted-group{{end}}" data-testid="sector" data-sector="{{.Name}}" {{if not .Healthy}}open{{end}}>
         <summary class="sector-title {{.WorstCls}}">
           <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
-          {{if .Flag}}<span data-testid="sector-flag"><img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span>{{end}}
+          {{if .Flag}}<span data-testid="sector-flag">{{template "group-mark" .}}</span>{{else}}{{template "group-mark" .}}{{end}}
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
           {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}

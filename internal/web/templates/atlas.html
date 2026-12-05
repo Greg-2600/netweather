@@ -48,6 +48,10 @@
     {{end}}
   </header>
 
+  {{if .Board.BudgetNote}}
+  <p class="banner" data-testid="budget-banner" role="status">{{.Board.BudgetNote}}</p>
+  {{end}}
+
   <main id="main" data-testid="atlas">
     <div class="atlas-hero">
       <div class="atlas-hero-copy">
@@ -240,7 +244,7 @@
         <tbody>
           {{range .Board.Groups}}
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
-            <td><span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
+            <td>{{template "group-mark" .}}<span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
             <td class="mono">{{.Count}}</td>
             <td class="{{.WorstCls}}">{{.Worst}}</td>
             <td><a href="/?group={{$.Board.Group}}">board lens</a></td>
@@ -269,6 +273,7 @@
         <h3>Worst right now</h3>
         {{range $i, $t := .Top}}
         <a class="worst-row" href="/targets/{{$t.Target}}" data-testid="atlas-worst-row">
+          {{if $t.Icon}}<img class="favicon-inline" src="{{$t.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
           <span class="worst-rank">{{$i}}</span>
           <span class="worst-name" title="{{$t.Label}}">{{$t.Label}}</span>
           <span class="worst-state">{{$t.StateLabel}}</span>
@@ -298,6 +303,7 @@
                data-tip-detail="{{.Detail}}" data-tip-why="{{.Why}}"
                data-tip-duration="{{.Duration}}" data-tip-group="{{.Group}}"
                style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;background:{{.Color}};">
+              {{if and .ShowFull .Icon}}<img class="favicon-inline" src="{{.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
               {{if .ShowFull}}<span class="map-tile-name">{{.Label}}</span>
               {{else if .ShowTicker}}<span class="map-tile-ticker">{{.Ticker}}</span>{{end}}
               {{if .ShowSub}}<span class="map-tile-sub">{{.Duration}}</span>{{end}}
@@ -416,6 +422,7 @@
             <a href="/targets/{{.Target}}" data-testid="atlas-hub-tile" class="map-tile hub-endpoint"
                title="{{.Tip}}" aria-label="{{.Tip}}"
                style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;background:{{.Color}};">
+              {{if and .ShowFull .Icon}}<img class="favicon-inline" src="{{.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
               {{if .ShowFull}}<span class="map-tile-name">{{.Label}}</span>
               {{else if .ShowTicker}}<span class="map-tile-ticker">{{.Ticker}}</span>{{end}}
               {{if .ShowSub}}<span class="map-tile-sub">{{.Duration}}</span>{{end}}

@@ -312,9 +312,14 @@ type tileView struct {
 	LastUp ageView
 	Aria   string
 	// Flag is the bundled flag-icons code for the target's learned country, or
-	// empty when no flag is embedded. The country code stays in the aria-label
-	// and as text, so the flag is never the only carrier.
-	Flag                 string
+	// empty when no flag is embedded. Country is the code as text, including
+	// XN and any other code with no artwork, so a missing flag is never a
+	// broken image. An empty country renders neither.
+	Flag    string
+	Country string
+	// StateTitle explains a label that is more specific than the stored state,
+	// such as a bot challenge that is still stored as blocked.
+	StateTitle           string
 	Badge                string
 	BadgeTitle           string
 	Quarantined          bool
@@ -576,7 +581,13 @@ type groupView struct {
 	Targets []tileView
 	// Flag is the bundled flag-icons code for a group built by country. Empty
 	// for every other grouping and for a code with no embedded flag.
-	Flag string
+	// Country is that code as text when the group is a country bucket that
+	// has no artwork (XN, or any unknown code). Empty for other groupings
+	// and for the "country unknown" bucket.
+	Flag    string
+	Country string
+	// Preview is a few member favicons so a collapsed group still shows marks.
+	Preview []previewIcon
 	// UpCount is how many members are up (including up by reachability). It is
 	// counted before paging, so a collapsed header can say how many are fine.
 	UpCount int
@@ -592,6 +603,13 @@ type groupView struct {
 	Hidden   int
 	MoreHref string
 	AllHref  string
+}
+
+// previewIcon is one favicon in a group header. Src is always a same-origin
+// path: a cached logo or the generated mark.
+type previewIcon struct {
+	Src  string
+	Name string
 }
 
 // toggleOption is one entry in a board toggle (grouping or density).
@@ -856,14 +874,19 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			Targets:     make([]tileView, 0, len(members)),
 			LongestDown: longestDown(members, time.Now().UTC()),
 		}
-		if mode == "country" {
+		if mode == "country" && name != "none" {
+			group.Country = strings.ToUpper(name)
 			group.Flag = flagCode(name)
 		}
 		for _, t := range members {
 			if isUpState(t.State) {
 				group.UpCount++
 			}
-			group.Targets = append(group.Targets, toTile(t))
+			tile := toTile(t)
+			group.Targets = append(group.Targets, tile)
+			if tile.Icon != "" && len(group.Preview) < 4 {
+				group.Preview = append(group.Preview, previewIcon{Src: tile.Icon, Name: tile.Name})
+			}
 		}
 		group.CollapseUp = !healthy && group.UpCount > upCollapseThreshold
 		groups = append(groups, group)
@@ -1199,7 +1222,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// the board: stale tiles with no explanation read as a broken monitor.
 	if s.deps.Budget != nil && s.deps.Budget.Exhausted() {
 		view.BudgetNote = fmt.Sprintf(
-			"Daily egress budget spent (%s of %s). Probing stops until 00:00 UTC; the tiles show the last measurements, not fresh ones.",
+			"Daily probe budget reached, probing resumes at 00:00 UTC (%s of %s).",
 			humanBytes(s.deps.Budget.Used()), humanBytes(s.deps.Budget.Allowance()))
 	}
 
@@ -1273,6 +1296,13 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// are already on the page, so it is computed after they are read.
 	if s.deps.Verdict != nil {
 		view.Verdict = s.deps.Verdict.Build(ctx)
+	}
+	// A spent daily budget stops the direct vantage on purpose: Agent.Step
+	// returns while the budget is suspended, until 00:00 UTC. The age rule
+	// would call that silence STALE. The budget banner is the status, and the
+	// tiles keep their last confirmed states, including real outages.
+	if view.BudgetNote != "" && view.Verdict.Verdict == verdict.Stale {
+		view.Verdict = verdict.Result{}
 	}
 
 	// The overview line (DESIGN.md §10.1): judged health, its learned band, and
@@ -1417,13 +1447,58 @@ func tileIcon(t board.Target) string {
 	return iconURL(t.ID)
 }
 
-func toTile(t board.Target) tileView {
-	since := ""
-	if !t.Since.IsZero() {
-		since = t.Since.UTC().Format("15:04 MST")
+// formatSince prints the time the state started. A state from an earlier UTC
+// day includes the date, so "23:12" is not read as something that happened today.
+func formatSince(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
 	}
+	t = t.UTC()
+	now = now.UTC()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04 MST")
+	}
+	return t.Format("2006-01-02 15:04 MST")
+}
 
-	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, t.State.Text())
+// isBotChallenge reports a classifier challenge sentence. The stored state
+// stays blocked; only the label changes.
+func isBotChallenge(detail string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(detail)), "challenge:")
+}
+
+// displayState is the tile label. A bot challenge is not shown as a bare
+// "Blocked", and every other state keeps its usual text.
+func displayState(t board.Target) string {
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		return "Bot challenge"
+	}
+	return t.State.Text()
+}
+
+// stateTitle is the tooltip for a bot-challenge label. Other states have no
+// extra title; the badge title already names their stage.
+func stateTitle(t board.Target) string {
+	if !isBotChallenge(t.Detail) && !isBotChallenge(t.ErrorClass) {
+		return ""
+	}
+	detail := strings.TrimSpace(t.Detail)
+	if detail == "" {
+		detail = strings.TrimSpace(t.ErrorClass)
+	}
+	when := ""
+	if !t.Since.IsZero() {
+		when = " since " + t.Since.UTC().Format("2006-01-02 15:04 MST")
+	}
+	return "Bot challenge" + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
+}
+
+func toTile(t board.Target) tileView {
+	now := time.Now().UTC()
+	since := formatSince(t.Since, now)
+	label := displayState(t)
+
+	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, label)
 	if since != "" {
 		aria += ", since " + since
 	}
@@ -1445,10 +1520,12 @@ func toTile(t board.Target) tileView {
 		aria += ", " + badgeTitle
 	}
 
+	country := strings.ToUpper(strings.TrimSpace(t.Country))
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
-		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria, Flag: flagCode(t.Country),
+		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
+		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
+		Flag: flagCode(t.Country), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
@@ -3453,11 +3530,11 @@ func hubAnchorID(cityState string) string {
 // the site identity, endpoint, raw signal, and classifier explanation.
 func hubMapTile(t board.Target, cityState, site, title string, now time.Time) *mapTile {
 	d := targetStateDuration(t, now)
-	stateLabel := tileStateLabel(t.State)
+	stateLabel := tileStateLabelFor(t)
 	detail := tileDetail(t)
 	why := tileWhy(t)
 	tile := &mapTile{
-		Label: site, Ticker: compactLabel(site), Target: t.ID,
+		Label: site, Ticker: compactLabel(site), Target: t.ID, Icon: tileIcon(t),
 		State: string(t.State), Group: cityState, Color: tileStateColor(t.State),
 		Detail: detail, Duration: humanDuration(d), DurationS: d.Seconds(),
 		Kind: tileEntity(t), Endpoint: targetEndpoint(t), Why: why,
@@ -4228,10 +4305,10 @@ func (s *server) buildMapData(ctx context.Context, by string) (mapView, error) {
 		detail := tileDetail(t)
 		kind := tileEntity(t)
 		why := tileWhy(t)
-		stateLabel := tileStateLabel(t.State)
+		stateLabel := tileStateLabelFor(t)
 		endpoint := targetEndpoint(t)
 		tile := &mapTile{
-			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID,
+			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID, Icon: tileIcon(t),
 			State: string(t.State), Group: sec.Label, Color: tileStateColor(t.State),
 			Detail: detail, Duration: dur, DurationS: d.Seconds(),
 			Kind: kind, Endpoint: endpoint, Why: why, StateLabel: stateLabel,

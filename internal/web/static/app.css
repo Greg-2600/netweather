@@ -1522,6 +1522,17 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
 /* Decorative flags next to text that already names the country. The thin
    neutral border keeps a white flag visible on a light panel and a dark flag
    visible on a dark one without changing the 20 by 15 box. */
+.favicon-inline {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
+  vertical-align: -3px;
+  margin-right: 0.2rem;
+  background: rgba(255, 255, 255, 0.06);
+}
+.country-code, .flag-code { font-size: 0.72rem; letter-spacing: 0.04em; }
 .flag {
   display: inline-block;
   width: 20px;

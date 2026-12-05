@@ -141,6 +141,9 @@ type TargetRow struct {
 	Stage      string
 	ErrorClass string
 	HTTPStatus int
+	// Detail is the newest probe's classifier sentence. Empty means no probe
+	// has been stored for this vantage.
+	Detail string
 	// Leaf certificate from the last TLS observation. Zero values mean the
 	// last probe was not TLS, not that the certificate is unknown.
 	CertIssuer   string
@@ -183,6 +186,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		       COALESCE(t.status_url, ''),
 		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0), COALESCE(ts.last_up_at, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
+		       COALESCE(p.detail, ''),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
 		       EXISTS(SELECT 1 FROM cert_pin cp WHERE cp.target_id = t.id),
 		       COALESCE((SELECT MAX(cp.chain_len) FROM cert_pin cp WHERE cp.target_id = t.id), 0),
@@ -223,7 +227,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 			&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 			&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
 			&row.State, &since, &lastUp,
-			&row.Stage, &row.ErrorClass, &row.HTTPStatus,
+			&row.Stage, &row.ErrorClass, &row.HTTPStatus, &row.Detail,
 			&row.CertIssuer, &notAfter, &row.CertPinned,
 			&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 			&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
@@ -377,6 +381,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		       COALESCE(t.status_url, ''),
 		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
+		       COALESCE(p.detail, ''),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
 		       EXISTS(SELECT 1 FROM cert_pin cp WHERE cp.target_id = t.id),
 		       COALESCE((SELECT MAX(cp.chain_len) FROM cert_pin cp WHERE cp.target_id = t.id), 0),
@@ -401,7 +406,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 		&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
 		&row.State, &since,
-		&row.Stage, &row.ErrorClass, &row.HTTPStatus,
+		&row.Stage, &row.ErrorClass, &row.HTTPStatus, &row.Detail,
 		&row.CertIssuer, &notAfter, &row.CertPinned,
 		&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 		&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
