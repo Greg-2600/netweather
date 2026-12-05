@@ -68,8 +68,8 @@ func TestStatsProveThePragmas(t *testing.T) {
 	if !stats.ForeignKeys {
 		t.Error("foreign_keys is off")
 	}
-	if stats.SchemaVersion != 29 {
-		t.Errorf("schema version = %d, want 29", stats.SchemaVersion)
+	if stats.SchemaVersion != 30 {
+		t.Errorf("schema version = %d, want 30", stats.SchemaVersion)
 	}
 	if stats.Path != path {
 		t.Errorf("path = %q", stats.Path)
@@ -97,7 +97,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	defer func() { _ = second.Close() }()
 
 	version, err := second.SchemaVersion(ctx)
-	if err != nil || version != 29 {
+	if err != nil || version != 30 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -1547,8 +1547,8 @@ func TestTargetRowsCarryEnrichment(t *testing.T) {
 	defer func() { _ = raw.Close() }()
 
 	if _, err := raw.ExecContext(ctx, `
-		UPDATE target SET asn = ?, prefix = ?, cdn = ?, measurability = ?
-		WHERE id = 't1'`, 64500, "203.0.113.0/24", "akamai", "mostly_blocked"); err != nil {
+		UPDATE target SET asn = ?, prefix = ?, cdn = ?
+		WHERE id = 't1'`, 64500, "203.0.113.0/24", "akamai"); err != nil {
 		t.Fatal(err)
 	}
 	setVantageMeasurability(t, path, "local", "t1", "mostly_blocked")

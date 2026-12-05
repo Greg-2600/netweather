@@ -116,8 +116,6 @@ CREATE TABLE target (
     as_country   TEXT,                        -- ISO-3166-1 alpha-2 from asn.cymru.com
     as_name      TEXT,                        -- registered organisation name
     ix_names     TEXT,                        -- PeeringDB exchanges, comma-separated, capped
-    measurability TEXT NOT NULL DEFAULT 'ok'   -- refreshed from the 7-day rollup; see DESIGN.md §3.2
-                 CHECK (measurability IN ('ok','mostly_blocked','unmeasurable')),
     last_validated_at INTEGER,
 
     enabled      INTEGER NOT NULL DEFAULT 1,
@@ -149,7 +147,7 @@ CREATE TABLE target_source (
 ```text
 for each target in config:
     key = (host, port, probe)
-    if row exists with key:  UPDATE name/class/sector/tier/interval; keep id, asn, cdn, as_country, as_name, measurability
+    if row exists with key:  UPDATE name/class/sector/tier/interval; keep id, asn, cdn, as_country, as_name
     else:                    INSERT with new ULID
 for each enabled row not in config:
     UPDATE enabled = 0        -- never DELETE; history must survive
@@ -478,7 +476,9 @@ CREATE INDEX target_logo_next_fetch ON target_logo(next_fetch_at);
 
 The row is replaced on every attempt and never stores a request body other than the verified image. `status` is a short enum so a failure can be explained without retaining the response. `next_fetch_at` is the success refresh (default 30 days) or the 7-day failure backoff. A disabled target is not selected, and deleting a target removes its cache row through the foreign key. The loop fetches at most one target every 20 seconds through the guarded dialer, only for enabled `http` targets, and stores no cookies or credentials. The table is a cache, not history: it is not part of the generic retention prune and holds at most one row per target.
 
-**Migration `0029` — per vantage measurability:** three columns on `target_state`, added with `ALTER TABLE ... ADD COLUMN`: `measurability` (the same `ok` / `mostly_blocked` / `unmeasurable` enum as the old `target` column, default `ok`), `measurability_reason` (nullable short plain language, never a probe body, exit IP, or relay fingerprint), and `measurability_at` (nullable Unix milliseconds, set only when the flag changes). One bounded `UPDATE` copies the existing `target.measurability` onto the `vantage_id = 'local'` rows; every other vantage row starts at `ok`. `RefreshMeasurability` now writes the flag, reason, and change time on the `(target, vantage)` row, and it writes `target.measurability` only for the primary `local` vantage, keeping the old column as a derived alias during the transition. A non-primary refresh cannot move the alias. The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and a later operator deploy runs it on start. Rolling back is restoring that copy.
+**Migration `0029` — per vantage measurability:** three columns on `target_state`, added with `ALTER TABLE ... ADD COLUMN`: `measurability` (the same `ok` / `mostly_blocked` / `unmeasurable` enum as the old `target` column, default `ok`), `measurability_reason` (nullable short plain language, never a probe body, exit IP, or relay fingerprint), and `measurability_at` (nullable Unix milliseconds, set only when the flag changes). One bounded `UPDATE` copies the existing `target.measurability` onto the `vantage_id = 'local'` rows; every other vantage row starts at `ok`. `RefreshMeasurability` writes the flag, reason, and change time on the `(target, vantage)` row. The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and a later operator deploy runs it on start. Rolling back is restoring that copy.
+
+**Migration `0030` — drop the target measurability alias:** `ALTER TABLE target DROP COLUMN measurability`. After migration `0029` copied the old value onto the `local` `target_state` row and every reader and writer moved to `target_state`, the target-level column was only a derived copy that could disagree with the source. No other table, index, or view references it. The pre-migration backup is again the rollback point.
 
 ---
 
@@ -778,11 +778,14 @@ Correlation reads `target_state` with a freshness filter, not `rollup_5m` counts
 
 ```sql
 WITH scope AS (
-    SELECT id FROM target
-    WHERE enabled = 1
-      AND class = 'service'
-      AND sector = ?
-      AND measurability <> 'unmeasurable'
+    SELECT t.id
+    FROM target t
+    JOIN target_state ts
+      ON ts.target_id = t.id AND ts.vantage_id = ?
+    WHERE t.enabled = 1
+      AND t.class = 'service'
+      AND t.sector = ?
+      AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
 ),
 fresh AS (
     SELECT s.target_id, s.state
@@ -835,7 +838,7 @@ ORDER BY rank;
 SELECT
     COUNT(DISTINCT t.asn)      AS asn_count,
     COUNT(DISTINCT t.country)  AS country_count,
-    SUM(t.measurability = 'unmeasurable') AS unmeasurable,
+    SUM(COALESCE(s.measurability, 'ok') = 'unmeasurable') AS unmeasurable,
     SUM(CASE WHEN s.state IN ('UP','DEGRADED','DOWN') THEN 1 ELSE 0 END) AS measurable,
     COUNT(*) AS total
 FROM target t

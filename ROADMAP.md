@@ -442,9 +442,10 @@ the transitional `target.measurability` alias, but readers use `target_state`.
    vantage, default `local`. Both target endpoints put `measurability`, and a
    non empty `measurability_reason`, on each vantage row, while the top level
    field follows the request vantage.
-7. Optional follow ups: **Not started**. Spend the 25 target Tor budget on
-   measurable hosts first, count unmeasurable targets per exit in the footer,
-   and drop the target level alias once every reader uses `target_state`.
+7. Optional follow ups: **Partly done**. The target level alias is dropped
+   (migration `0030`); every reader and writer uses `target_state`. Spending the
+   25 target Tor budget on measurable hosts first and counting unmeasurable
+   targets per exit in the footer remain open.
 
 Acceptance so far: offline tests cover the migration backfill, a local
 refresh, a non-primary refresh that leaves the alias and local row alone,
