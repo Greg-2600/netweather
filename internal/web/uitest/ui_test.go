@@ -1123,6 +1123,8 @@ type fixedHealth struct {
 	index ihi.Index
 }
 
+func (f fixedHealth) Build(context.Context) ihi.Index { return f.index }
+
 func TestIHIChipOpensTheExplanation(t *testing.T) {
 	t.Parallel()
 	h := newHarnessWithDeps(t, fixture(), func(d *web.Deps) {
@@ -1175,6 +1177,14 @@ func TestIHIChipOpensTheExplanation(t *testing.T) {
 		}
 	}
 }
+
+type staticHealth struct{ index ihi.Index }
+
+func (s staticHealth) Build(context.Context) ihi.Index { return s.index }
+
+type staticVerdict struct{ res verdict.Result }
+
+func (s staticVerdict) Build(context.Context) verdict.Result { return s.res }
 
 func TestAtlasStatRailFitsAtPhoneAndDesktop(t *testing.T) {
 	t.Parallel()
