@@ -17,8 +17,8 @@ const (
 	measurabilityMinSamples = 10
 	// measurabilityBlockedShare is the documented 80% threshold.
 	measurabilityBlockedShare = 0.80
-	// primaryVantageID is the vantage whose flag target.measurability aliases
-	// during the per-vantage transition.
+	// primaryVantageID is the direct vantage. It stays conservative: a clean
+	// connect timeout does not make it unmeasurable.
 	primaryVantageID = "local"
 )
 
@@ -53,15 +53,15 @@ type MeasurabilityChange struct {
 //
 // The share comes from rollup_5m, not raw probes: raw rows are pruned at 72
 // hours, so a "seven-day" share computed from them would silently be a
-// three-day share. Only the primary vantage updates target.measurability, in
-// the same transaction as its target_state write.
+// three-day share. Every write lands on the target_state row for that vantage;
+// there is no target-level copy.
 func (s *Store) RefreshAllMeasurability(ctx context.Context, now time.Time) (MeasurabilityChange, error) {
 	return s.refreshMeasurability(ctx, nil, now)
 }
 
 // RefreshMeasurability refreshes one vantage. It is kept for callers and tests
-// that need to prove a non-primary vantage can never move the primary alias;
-// cross-vantage corroboration still reads every enabled vantage.
+// that need to target a single vantage; cross-vantage corroboration still
+// reads every enabled vantage.
 func (s *Store) RefreshMeasurability(ctx context.Context, vantageID string, now time.Time) (MeasurabilityChange, error) {
 	return s.refreshMeasurability(ctx, map[string]struct{}{vantageID: {}}, now)
 }
@@ -71,7 +71,6 @@ func (s *Store) RefreshMeasurability(ctx context.Context, vantageID string, now 
 // error class and stage that rollup_5m cannot carry.
 type measurabilitySample struct {
 	targetID       string
-	alias          string
 	vantageID      string
 	current        string
 	confirmedState string
@@ -192,10 +191,9 @@ func (g *measurabilityGroup) desired(s measurabilitySample) (want, reason string
 }
 
 type measurabilityUpdate struct {
-	sample    measurabilitySample
-	want      string
-	reason    string
-	isPrimary bool
+	sample measurabilitySample
+	want   string
+	reason string
 }
 
 func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]struct{}, now time.Time) (MeasurabilityChange, error) {
@@ -203,7 +201,7 @@ func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]str
 
 	cutoff := now.Add(-MeasurabilityWindow).UnixMilli() / 300000
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT t.id, t.measurability, v.id,
+		SELECT t.id, v.id,
 		       ts.measurability, ts.state, COALESCE(ts.last_error, ''),
 		       COALESCE(p.error_class, ''), COALESCE(p.stage, ''),
 		       COALESCE(SUM(r.n), 0), COALESCE(SUM(r.down), 0),
@@ -219,7 +217,7 @@ func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]str
 			ORDER BY p2.ts DESC, p2.id DESC LIMIT 1
 		)
 		WHERE t.enabled = 1
-		GROUP BY t.id, t.measurability, v.id, ts.measurability, ts.state,
+		GROUP BY t.id, v.id, ts.measurability, ts.state,
 		         ts.last_error, p.error_class, p.stage
 		ORDER BY t.id, v.id`, cutoff)
 	if err != nil {
@@ -234,7 +232,7 @@ func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]str
 	for rows.Next() {
 		var sample measurabilitySample
 		if err := rows.Scan(
-			&sample.targetID, &sample.alias, &sample.vantageID,
+			&sample.targetID, &sample.vantageID,
 			&sample.current, &sample.confirmedState, &sample.lastError,
 			&sample.errorClass, &sample.stage,
 			&sample.n, &sample.down, &sample.blocked,
@@ -262,14 +260,11 @@ func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]str
 				}
 			}
 			want, reason := group.desired(sample)
-			isPrimary := sample.vantageID == primaryVantageID
-			// The primary alias can be out of step after the migration
-			// backfill, so correct it even when the per-vantage flag is right.
-			if want == sample.current && (!isPrimary || sample.alias == want) {
+			if want == sample.current {
 				continue
 			}
 			updates = append(updates, measurabilityUpdate{
-				sample: sample, want: want, reason: reason, isPrimary: isPrimary,
+				sample: sample, want: want, reason: reason,
 			})
 		}
 	}
@@ -297,19 +292,10 @@ func (s *Store) refreshMeasurability(ctx context.Context, writers map[string]str
 			return change, fmt.Errorf("store: measurability update %s/%s: %w",
 				u.sample.targetID, u.sample.vantageID, err)
 		}
-		if u.want != u.sample.current {
-			if u.want == "unmeasurable" {
-				change.Marked++
-			} else {
-				change.Cleared++
-			}
-		}
-		if u.isPrimary && u.sample.alias != u.want {
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE target SET measurability = ? WHERE id = ?`,
-				u.want, u.sample.targetID); err != nil {
-				return change, fmt.Errorf("store: measurability alias %s: %w", u.sample.targetID, err)
-			}
+		if u.want == "unmeasurable" {
+			change.Marked++
+		} else {
+			change.Cleared++
 		}
 	}
 	if err := tx.Commit(); err != nil {

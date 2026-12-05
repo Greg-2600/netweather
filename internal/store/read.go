@@ -132,7 +132,9 @@ func (s *Store) ProbeDetail(ctx context.Context, targetID, vantageID string) (st
 type TargetRow struct {
 	Target
 	State state.State
-	Since time.Time
+	// Measurability is the query vantage's calibration from target_state.
+	Measurability string
+	Since         time.Time
 	// LastUp is the newest probe that observed the target up. Zero means no up
 	// observation is on record.
 	LastUp time.Time

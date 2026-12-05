@@ -409,6 +409,13 @@ changed between two images without it.
   a pre-migration backup is taken first. A target with no up observation on
   record says so instead of showing a time.
 
+### Removed
+
+- The transitional `target.measurability` alias is gone. Migration `0030` drops
+  the column after every reader and writer moved to the per-vantage
+  `target_state` value, so one vantage's calibration cannot disagree with a
+  derived copy. The pre-migration backup remains the rollback point.
+
 ### Fixed
 
 - Atlas hero stat boxes size to their labels. Long states such as
