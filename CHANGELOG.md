@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The Helm chart and the raw Kubernetes manifest now carry the feed environment
+  variables: `NETWEATHER_FEEDS`, the per-feed interval and timeout overrides,
+  the IODA lookback and level limit, provider endpoint overrides, and the
+  statuspage, Atlas, and RIS inputs. Empty defaults keep feeds opt-in, so an
+  operator who sets none polls nothing new. In the raw manifest the Radar token
+  and Atlas key are optional references to `netweather-feed-secrets`, and a
+  missing secret only leaves that feed credential unset.
 - Measurability is stored per vantage on `target_state` (migration `0029`),
   with a nullable reason and the time the flag last changed. The migration
   copies the existing `target.measurability` onto the primary `local` rows and
@@ -404,6 +411,14 @@ changed between two images without it.
 
 ### Fixed
 
+- Atlas hero stat boxes size to their labels. Long states such as
+  "Up (reachability only)", "Unmeasurable", and "Quarantined" wrap inside the
+  border instead of painting past it, and the row stays aligned at 375px and
+  1280px.
+- The Atlas header filter is removed. It did not change the map, and the
+  markup, script, and style that only served it are gone.
+- The pin panel no longer offers "Open the full view". A browser has no
+  separate map page; that link only reloaded Atlas.
 - Tor exit rotation now sends the country inside braces,
   `SETCONF ExitNodes={DE} StrictNodes=1`, instead of a bare `DE`. Tor reads a
   bare value as a relay nickname, so no circuit could be built in 1.0.7, every

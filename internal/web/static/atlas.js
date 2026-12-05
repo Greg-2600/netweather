@@ -10,29 +10,17 @@
 
   const title = panel.querySelector('[data-testid="atlas-pin-title"]');
   const detail = panel.querySelector('[data-testid="atlas-pin-detail"]');
-  const link = panel.querySelector('[data-testid="atlas-pin-link"]');
   const unpin = panel.querySelector('[data-testid="atlas-unpin"]');
-  if (!title || !detail || !link || !unpin) return;
+  if (!title || !detail || !unpin) return;
 
   const defaultTitle = title.textContent;
   const defaultDetail = detail.textContent;
-
-  // Only same-origin relative links are accepted. A server-rendered href is
-  // expected to be a path or a fragment; anything else is dropped rather than
-  // becoming a navigation target.
-  function safeHref(raw) {
-    if (!raw) return "";
-    if (raw.startsWith("#") || (/^\/(?!\/)/.test(raw) && !/[\\\r\n]/.test(raw))) return raw;
-    return "";
-  }
 
   function clear() {
     panel.dataset.pinned = "false";
     delete panel.dataset.pinnedTitle;
     title.textContent = defaultTitle;
     detail.textContent = defaultDetail;
-    link.hidden = true;
-    link.removeAttribute("href");
     unpin.hidden = true;
   }
 
@@ -44,14 +32,6 @@
     detail.textContent = d.atlasDetail || defaultDetail;
     panel.dataset.pinned = "true";
     panel.dataset.pinnedTitle = name;
-    const href = safeHref(d.atlasHref);
-    if (href) {
-      link.setAttribute("href", href);
-      link.hidden = false;
-    } else {
-      link.removeAttribute("href");
-      link.hidden = true;
-    }
     unpin.hidden = false;
   }
 
@@ -77,44 +57,11 @@
   unpin.addEventListener("click", () => clear());
 })();
 
-// Atlas-wide search and in-page detail panels. Detail HTML is fetched from the
-// existing same-origin routes and injected as inert markup; scripts and remote
-// references are never executed from the fetched document.
+// In-page detail panels. Detail HTML is fetched from the existing same-origin
+// routes and injected as inert markup; scripts and remote references are never
+// executed from the fetched document.
 (() => {
   "use strict";
-
-  const input = document.querySelector('[data-testid="atlas-search"]');
-  if (input) {
-    const filtered = () => Array.from(document.querySelectorAll(
-      '[data-testid="atlas-group"], [data-testid="atlas-country"],' +
-      '[data-testid="map-tile"], [data-testid="atlas-feed"],' +
-      '[data-testid="corridor-row"], [data-testid="atlas-incident"],' +
-      '[data-testid="tile"]'
-    ));
-    const apply = () => {
-      const q = input.value.trim().toLowerCase();
-      for (const el of filtered()) {
-        const match = !q || (el.textContent || "").toLowerCase().includes(q);
-        el.dataset.filtered = match ? "visible" : "hidden";
-      }
-      // A search hit inside a collapsed group must be reachable.
-      if (q) {
-        for (const el of document.querySelectorAll('[data-testid="tile"][data-filtered="visible"]')) {
-          for (let p = el.parentElement; p; p = p.parentElement) {
-            if (p.tagName === "DETAILS") p.open = true;
-          }
-        }
-      }
-    };
-    input.addEventListener("input", apply);
-    document.addEventListener("keydown", (ev) => {
-      const tag = document.activeElement ? document.activeElement.tagName : "";
-      if (ev.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) {
-        ev.preventDefault();
-        input.focus();
-      }
-    });
-  }
 
   const dialog = document.querySelector('[data-testid="atlas-detail"]');
   const body = dialog && dialog.querySelector('[data-testid="atlas-detail-body"]');
@@ -315,8 +262,6 @@
         history.replaceState(null, "", nextURL);
         restoreControl(focusSelector, viewportTop, scrollX, scrollY);
         document.dispatchEvent(new CustomEvent("netweather:board-updated"));
-        const filter = document.querySelector('[data-testid="atlas-search"]');
-        if (filter) filter.dispatchEvent(new Event("input"));
         requestAnimationFrame(() => {
           if (token !== generation) return;
           restoreControl(focusSelector, viewportTop, scrollX, scrollY);

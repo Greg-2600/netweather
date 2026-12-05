@@ -22,6 +22,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/store"
+	"github.com/Greg-2600/netweather/internal/verdict"
 	"github.com/Greg-2600/netweather/internal/web"
 	"github.com/mxschmitt/playwright-go"
 )
@@ -905,12 +906,18 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 		ToHaveText("Country · US"); err != nil {
 		t.Fatalf("pinned title = %v", err)
 	}
-	href, err := h.page.Locator(`[data-testid="atlas-pin-link"]`).GetAttribute("href")
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-pin-link"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("pinned panel should not offer a full-view link: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-search"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("atlas filter should be gone: %v", err)
+	}
+	detail, err := h.page.Locator(`[data-testid="atlas-pin-detail"]`).TextContent()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(href, "/") {
-		t.Fatalf("pinned link should be a same-origin path, got %q", href)
+	if strings.Contains(strings.ToLower(detail), "full view") {
+		t.Fatalf("pin copy still promises a full view: %q", detail)
 	}
 	if err := h.page.Locator(`[data-testid="atlas-unpin"]`).Click(); err != nil {
 		t.Fatalf("unpin: %v", err)
@@ -961,6 +968,7 @@ func evalMap(t *testing.T, page playwright.Page, expr string) map[string]any {
 // TestSelectingAGroupKeepsScrollAndFocus is the browser check for the board
 // lens: choosing a group updates the board where it sits, leaves the address
 // bar on that group, and does not reload or throw focus and scroll to the top.
+
 func TestSelectingAGroupKeepsScrollAndFocus(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1115,8 +1123,6 @@ type fixedHealth struct {
 	index ihi.Index
 }
 
-func (f fixedHealth) Build(context.Context) ihi.Index { return f.index }
-
 func TestIHIChipOpensTheExplanation(t *testing.T) {
 	t.Parallel()
 	h := newHarnessWithDeps(t, fixture(), func(d *web.Deps) {
@@ -1166,6 +1172,110 @@ func TestIHIChipOpensTheExplanation(t *testing.T) {
 	for _, phrase := range []string{"Higher is healthier", "external outages", "Health index"} {
 		if !strings.Contains(text, phrase) {
 			t.Errorf("section text missing %q", phrase)
+		}
+	}
+}
+
+func TestAtlasStatRailFitsAtPhoneAndDesktop(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	h := newHarnessWithDeps(t, board.NewMemory(
+		board.Target{ID: "up", Name: "Up", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+		board.Target{ID: "reach", Name: "Reach", Host: "reach.example", Country: "DE", Sector: "cloud", State: board.StateUpReachability},
+		board.Target{ID: "deg", Name: "Deg", Host: "deg.example", Country: "FR", Sector: "cloud", State: board.StateDegraded},
+		board.Target{ID: "blk", Name: "Blk", Host: "blk.example", Country: "JP", Sector: "cloud", State: board.StateBlocked},
+		board.Target{ID: "unm", Name: "Unm", Host: "unm.example", Country: "BR", Sector: "cloud", State: board.StateBlocked, Measurability: "unmeasurable"},
+		board.Target{ID: "cfg", Name: "Cfg", Host: "cfg.example", Country: "US", Sector: "cloud", State: board.StateConfigError},
+		board.Target{ID: "q", Name: "Never", Host: "never.example", Country: "US", Sector: "cloud", State: board.StateDown, Stage: "http"},
+		board.Target{ID: "down", Name: "Down", Host: "down.example", Country: "GB", Sector: "airline", State: board.StateDown, Stage: "http", LastUp: now},
+	), func(deps *web.Deps) {
+		deps.Health = staticHealth{index: ihi.Index{
+			Score: 88,
+			Parts: []ihi.Part{{Name: "Own health", Score: 88, Weight: 1, At: now}},
+		}}
+		deps.Verdict = staticVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe"}}
+	})
+	h.login(t)
+
+	const layout = `() => {
+		const vw = document.documentElement.clientWidth;
+		const problems = [];
+		if (document.querySelector('[data-testid="atlas-search"], #atlas-filter')) problems.push("filter still present");
+		if (document.querySelector('[data-testid="atlas-pin-link"]')) problems.push("full-view link still present");
+		if (document.documentElement.scrollWidth > vw + 1) {
+			problems.push("page overflow " + document.documentElement.scrollWidth);
+		}
+		const rail = document.querySelector('[data-testid="atlas-stat-rail"]');
+		const stats = rail ? [...rail.querySelectorAll(".atlas-stat")] : [];
+		if (!rail || stats.length < 8) problems.push("stat count " + stats.length);
+		const railBox = rail ? rail.getBoundingClientRect() : null;
+		if (railBox && (railBox.right > vw + 1 || railBox.left < -1)) problems.push("rail off page");
+		const rows = new Map();
+		const labelRows = new Map();
+		for (const el of stats) {
+			const b = el.getBoundingClientRect();
+			const id = el.getAttribute("data-testid") || "";
+			if (b.right > vw + 1 || b.left < -1) problems.push("offpage " + id);
+			if (railBox && (b.right > railBox.right + 1 || b.left < railBox.left - 1)) problems.push("outside rail " + id);
+			if (el.scrollWidth > el.clientWidth + 1) problems.push("clipped " + id);
+			for (const node of el.querySelectorAll("*")) {
+				const r = node.getBoundingClientRect();
+				if (r.width < 1 && r.height < 1) continue;
+				if (r.right > b.right + 1 || r.left < b.left - 1 || r.bottom > b.bottom + 1 || r.top < b.top - 1) {
+					problems.push("spill " + id + " " + (node.textContent || "").trim().slice(0, 40));
+					break;
+				}
+			}
+			const key = Math.round(b.top / 4) * 4;
+			const heights = rows.get(key) || [];
+			heights.push(b.height);
+			rows.set(key, heights);
+			const label = el.querySelector(".atlas-stat-label");
+			if (!label) {
+				problems.push("missing label " + id);
+			} else {
+				const bottoms = labelRows.get(key) || [];
+				bottoms.push(label.getBoundingClientRect().bottom);
+				labelRows.set(key, bottoms);
+			}
+		}
+		for (const [top, heights] of rows) {
+			const min = Math.min(...heights);
+			const max = Math.max(...heights);
+			if (max - min > 2) problems.push("row " + top + " heights differ");
+		}
+		for (const [top, bottoms] of labelRows) {
+			const min = Math.min(...bottoms);
+			const max = Math.max(...bottoms);
+			if (max - min > 3) problems.push("row " + top + " labels misaligned");
+		}
+		const down = document.querySelector('[data-testid="atlas-stat-down"]');
+		const reach = document.querySelector('[data-testid="atlas-stat-up_reachability"]');
+		const unm = document.querySelector('[data-testid="atlas-stat-unmeasurable"]');
+		if (!down || !reach || !unm) problems.push("missing comparison stats");
+		else if (reach.getBoundingClientRect().width + 1 < down.getBoundingClientRect().width) {
+			problems.push("reachability box is narrower than Down");
+		}
+		const verdict = document.querySelector('[data-testid="atlas-verdict-stat"]');
+		const ihi = document.querySelector('[data-testid="atlas-ihi-stat"]');
+		if (!verdict || !ihi) problems.push("missing verdict or IHI box");
+		return problems.join("\n");
+	}`
+
+	for _, width := range []int{1280, 375} {
+		if err := h.page.SetViewportSize(width, 900); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.page.Goto(h.baseURL + "/atlas"); err != nil {
+			t.Fatalf("goto atlas at %d: %v", width, err)
+		}
+		raw, err := h.page.Evaluate(layout)
+		if err != nil {
+			t.Fatalf("measure %d: %v", width, err)
+		}
+		if msg, _ := raw.(string); msg != "" {
+			t.Fatalf("stat rail at %dpx:\n%s", width, msg)
 		}
 	}
 }

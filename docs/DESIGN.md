@@ -1093,17 +1093,18 @@ a healthy one.
 Hover and focus cards are CSS-only: the server renders the explanation into
 `title`, `aria-label`, and `data-*` attributes, so hovering a marker costs no
 request. Clicking a marker or corridor line pins that same server-rendered text
-into one detail panel via `/static/atlas.js`; the panel's link opens the full
-view. Target and incident links are fetched from their existing same-origin
-routes and injected as inert markup into an in-page dialog, so no second page
-is shown to the operator. `/static/app.js` subscribes to the existing `/events`
-stream and patches tile state, glyphs, and counts in place; the page is not
-reloaded, so scroll position, filters, and open dialogs survive a state change.
-`/static/atlas.js` mirrors the connection chip into the live pill and renders the
-corridor history graph from the server's 24-point RTT shape and baseline markers.
-The global filter hides matching rows client-side without changing server state.
-The page uses three same-origin script tags, no inline script, no external
-reference, and the bounded projection CSP:
+into one detail panel via `/static/atlas.js`. There is no separate full-map
+page for a browser: `/map` redirects here, and the pin panel does not offer a
+link that would only reload Atlas. Target and incident links are fetched from
+their existing same-origin routes and injected as inert markup into an in-page
+dialog, so no second page is shown to the operator. `/static/app.js` subscribes
+to the existing `/events` stream and patches tile state, glyphs, and counts in
+place; the page is not reloaded, so scroll position and open dialogs survive a
+state change. `/static/atlas.js` mirrors the connection chip into the live pill
+and renders the corridor history graph from the server's 24-point RTT shape and
+baseline markers. The hero's stat boxes size to their labels and wrap inside
+the border. The page uses four same-origin script tags, no inline script, no
+external reference, and the bounded projection CSP:
 `default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
 
 **Collapsed up groups.** Up items never hide a problem. A board group that has
@@ -1116,8 +1117,7 @@ grids apply the same rule: more than 5 countries whose targets are all up sit in
 a "N countries up" disclosure and countries with a problem stay visible. The
 disclosure is plain `<details>/<summary>`, so it is keyboard and screen reader
 accessible without extra ARIA, and its state is not stored. `app.js` opens every
-enclosing `<details>` when a live update turns an up tile into a problem, and
-the Atlas filter opens the enclosing groups of a matching tile.
+enclosing `<details>` when a live update turns an up tile into a problem.
 **Tor exits footer.** Every board surface ends with a native `<details>`
 disclosure, "Tor exits". It is read only and built from facts the monitor already
 stores: each Tor vantage registers as `tor-<cc>` after its exit country was
