@@ -24,11 +24,6 @@
       <a href="#atlas-diagnostics">Diagnostics</a>
     </nav>
     <span class="live-pill" data-testid="atlas-live" data-state="connecting">CONNECTING</span>
-    <label class="atlas-search" for="atlas-filter">
-      <span class="sr-only">Filter Atlas</span>
-      <input type="search" id="atlas-filter" data-testid="atlas-search"
-             placeholder="Filter groups, countries, targets, feeds…" autocomplete="off">
-    </label>
     {{if .Board.Verdict.Verdict}}
     <span class="verdict verdict-{{.Board.Verdict.Verdict}}" data-testid="verdict"
           data-verdict="{{.Board.Verdict.Verdict}}" title="{{.Board.Verdict.Detail}}">{{.Board.Verdict.Verdict}}</span>
@@ -56,20 +51,28 @@
         <p class="eyebrow">LIVE INTERNET WEATHER · ONE VIEW</p>
         <h1 class="sr-only">Atlas</h1>
       </div>
-      <div class="atlas-stat-rail" aria-label="Current state summary">
+      <div class="atlas-stat-rail" data-testid="atlas-stat-rail" aria-label="Current state summary">
         {{range .Board.Counts}}
         <div class="atlas-stat {{.Class}}" data-live-count-state="{{.State}}" data-testid="atlas-stat-{{.State}}">
-          <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
-          <b>{{.Count}}</b>
-          <span>{{.Label}}</span>
+          <span class="atlas-stat-top">
+            <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
+            <b>{{.Count}}</b>
+          </span>
+          <span class="atlas-stat-label">{{.Label}}</span>
         </div>
         {{end}}
         {{if .Board.Verdict.Verdict}}
         <div class="atlas-stat verdict-stat verdict-{{.Board.Verdict.Verdict}}"
-             data-testid="atlas-verdict-stat">{{.Board.Verdict.Verdict}}</div>
+             data-testid="atlas-verdict-stat">
+          <span class="atlas-stat-top"><b>{{.Board.Verdict.Verdict}}</b></span>
+          <span class="atlas-stat-label">Verdict</span>
+        </div>
         {{end}}
         {{if .IHI.Health.OK}}
-        <div class="atlas-stat ihi-stat">IHI {{.IHI.Health.Score}}</div>
+        <div class="atlas-stat ihi-stat" data-testid="atlas-ihi-stat">
+          <span class="atlas-stat-top"><b>{{.IHI.Health.Score}}</b></span>
+          <span class="atlas-stat-label">IHI</span>
+        </div>
         {{end}}
       </div>
     </div>
@@ -96,7 +99,7 @@
           {{range .Corridors.MapLines}}
           <g class="projection-line atlas-line {{.StateCls}}" data-testid="atlas-map-line"
              data-atlas-kind="Corridor link" data-atlas-title="{{.ID}}" data-atlas-detail="{{.Title}}"
-             data-atlas-href="#atlas-corridors" role="img" tabindex="0" aria-label="{{.Title}}">
+             role="img" tabindex="0" aria-label="{{.Title}}">
             <title>{{.Title}}</title>
             {{range .Segments}}
             <line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"></line>
@@ -110,7 +113,7 @@
           <a class="projection-marker atlas-marker country-marker {{.WorstCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="{{.Href}}"
              data-testid="atlas-map-country" data-atlas-kind="Country" data-atlas-title="{{.Code}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="{{.Href}}"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Code}}</b> — {{.Title}}</span>
@@ -120,7 +123,7 @@
           <a class="projection-marker atlas-marker hub-marker {{.WorstCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="{{.Href}}"
              data-testid="atlas-map-hub" data-atlas-kind="US hub label" data-atlas-title="{{.Label}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="{{.Href}}"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span class="hub-glyph" aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Label}}</b> — {{.Title}}</span>
@@ -130,7 +133,7 @@
           <a class="projection-marker atlas-marker corridor-marker {{.StateCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="#atlas-corridors"
              data-testid="atlas-map-corridor" data-atlas-kind="Corridor label" data-atlas-title="{{.Code}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="#atlas-corridors"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Code}}</b> — {{.Title}}</span>
@@ -158,9 +161,8 @@
         </div>
         <p class="muted small" data-testid="atlas-pin-detail">
           Hover or focus a marker to read it. Click a marker or corridor line to
-          pin its detail here; the link opens the full view.
+          pin its detail here.
         </p>
-        <a class="nav" data-testid="atlas-pin-link" href="#" hidden>Open the full view</a>
       </div>
     </section>
 
