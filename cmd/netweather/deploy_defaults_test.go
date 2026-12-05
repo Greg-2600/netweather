@@ -408,3 +408,281 @@ func TestHelmChartRejectsReservedEnvKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestKubernetesEnablesMetrics(t *testing.T) {
+	t.Parallel()
+
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string          `yaml:"name"`
+						Env  []deploymentEnv `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &dep); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+
+	env := map[string]string{}
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		if c.Name != "netweather" {
+			continue
+		}
+		for _, e := range c.Env {
+			env[e.Name] = e.Value
+		}
+	}
+	if got := env["NETWEATHER_METRICS"]; got != "true" {
+		t.Fatalf("NETWEATHER_METRICS = %q, want true", got)
+	}
+
+	var svc struct {
+		Spec struct {
+			Ports []struct {
+				Name string `yaml:"name"`
+			} `yaml:"ports"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/service.yaml")), &svc); err != nil {
+		t.Fatalf("service.yaml: %v", err)
+	}
+	for _, port := range svc.Spec.Ports {
+		if port.Name == "http" {
+			return
+		}
+	}
+	t.Fatal("service has no port named http for the ServiceMonitor")
+}
+
+func TestServiceMonitorScrapesTheServiceWithTheAuthSecret(t *testing.T) {
+	t.Parallel()
+
+	var svc struct {
+		Metadata struct {
+			Namespace string            `yaml:"namespace"`
+			Labels    map[string]string `yaml:"labels"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Ports []struct {
+				Name string `yaml:"name"`
+			} `yaml:"ports"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/service.yaml")), &svc); err != nil {
+		t.Fatalf("service.yaml: %v", err)
+	}
+
+	raw := readRepoFile(t, "deploy/k8s/monitoring/servicemonitor.yaml")
+	var sm struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Namespace string            `yaml:"namespace"`
+			Labels    map[string]string `yaml:"labels"`
+		} `yaml:"metadata"`
+		Spec struct {
+			JobLabel          string `yaml:"jobLabel"`
+			NamespaceSelector struct {
+				MatchNames []string `yaml:"matchNames"`
+			} `yaml:"namespaceSelector"`
+			Selector struct {
+				MatchLabels map[string]string `yaml:"matchLabels"`
+			} `yaml:"selector"`
+			Endpoints []struct {
+				Port          string `yaml:"port"`
+				Path          string `yaml:"path"`
+				Authorization struct {
+					Type        string `yaml:"type"`
+					Credentials struct {
+						Name string `yaml:"name"`
+						Key  string `yaml:"key"`
+					} `yaml:"credentials"`
+				} `yaml:"authorization"`
+			} `yaml:"endpoints"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &sm); err != nil {
+		t.Fatalf("servicemonitor.yaml: %v", err)
+	}
+	if sm.Kind != "ServiceMonitor" {
+		t.Fatalf("kind = %q, want ServiceMonitor", sm.Kind)
+	}
+	if sm.Metadata.Namespace != svc.Metadata.Namespace {
+		t.Fatalf("ServiceMonitor namespace = %q, want the Service namespace %q", sm.Metadata.Namespace, svc.Metadata.Namespace)
+	}
+	for name, value := range sm.Spec.Selector.MatchLabels {
+		if svc.Metadata.Labels[name] != value {
+			t.Fatalf("ServiceMonitor selector %s=%q does not match Service labels", name, value)
+		}
+	}
+	if len(sm.Spec.Endpoints) != 1 {
+		t.Fatalf("endpoints = %v, want one", sm.Spec.Endpoints)
+	}
+	endpoint := sm.Spec.Endpoints[0]
+	portFound := false
+	for _, port := range svc.Spec.Ports {
+		if port.Name == endpoint.Port {
+			portFound = true
+		}
+	}
+	if !portFound {
+		t.Fatalf("ServiceMonitor port = %q, want a Service port name", endpoint.Port)
+	}
+	if endpoint.Path != "/metrics" {
+		t.Fatalf("ServiceMonitor path = %q, want /metrics", endpoint.Path)
+	}
+
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string          `yaml:"name"`
+						Env  []deploymentEnv `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &dep); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+	var tokenRef struct {
+		Name string
+		Key  string
+	}
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		if c.Name != "netweather" {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == "NETWEATHER_UI_TOKEN" {
+				tokenRef.Name = e.ValueFrom.SecretKeyRef.Name
+				tokenRef.Key = e.ValueFrom.SecretKeyRef.Key
+			}
+		}
+	}
+	if tokenRef.Name == "" {
+		t.Fatal("deployment has no NETWEATHER_UI_TOKEN secret reference")
+	}
+	credentials := endpoint.Authorization.Credentials
+	if credentials.Name != tokenRef.Name || credentials.Key != tokenRef.Key {
+		t.Fatalf("ServiceMonitor credentials = %s/%s, want %s/%s", credentials.Name, credentials.Key, tokenRef.Name, tokenRef.Key)
+	}
+
+	for _, forbidden := range []string{"bearerToken:", "token: ", "password"} {
+		if strings.Contains(raw, forbidden) {
+			t.Fatalf("servicemonitor.yaml contains forbidden %q", forbidden)
+		}
+	}
+}
+
+func TestPrometheusRulesCoverDownAndHealthz(t *testing.T) {
+	t.Parallel()
+
+	var rule struct {
+		Spec struct {
+			Groups []struct {
+				Rules []struct {
+					Alert       string            `yaml:"alert"`
+					Expr        string            `yaml:"expr"`
+					Labels      map[string]string `yaml:"labels"`
+					Annotations map[string]string `yaml:"annotations"`
+				} `yaml:"rules"`
+			} `yaml:"groups"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/monitoring/prometheusrule.yaml")), &rule); err != nil {
+		t.Fatalf("prometheusrule.yaml: %v", err)
+	}
+
+	wantAlerts := map[string]bool{
+		"NetweatherDown":                false,
+		"NetweatherHealthzFailing":      false,
+		"NetweatherIncidentsOpenRising": false,
+	}
+	allowedMetrics := map[string]bool{
+		"netweather_targets":                        true,
+		"netweather_incidents_open":                 true,
+		"netweather_targets_class":                  true,
+		"netweather_probe_rate_per_second":          true,
+		"netweather_blocked_share":                  true,
+		"netweather_unmeasurable_targets":           true,
+		"netweather_asn_coverage":                   true,
+		"netweather_countries":                      true,
+		"netweather_top_asn_share":                  true,
+		"netweather_top_asn":                        true,
+		"up":                                        true,
+		"kube_deployment_status_replicas_available": true,
+	}
+	ignoredTokens := map[string]bool{
+		"absent":     true,
+		"delta":      true,
+		"job":        true,
+		"namespace":  true,
+		"deployment": true,
+		"or":         true,
+		"and":        true,
+		"unless":     true,
+	}
+	quoted := regexp.MustCompile(`"[^"]*"`)
+	ranges := regexp.MustCompile(`\[[^\]]*\]`)
+	tokens := regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
+
+	for _, group := range rule.Spec.Groups {
+		for _, r := range group.Rules {
+			if _, ok := wantAlerts[r.Alert]; !ok {
+				continue
+			}
+			wantAlerts[r.Alert] = true
+			if r.Annotations["summary"] == "" {
+				t.Errorf("%s has no summary annotation", r.Alert)
+			}
+			if r.Annotations["description"] == "" {
+				t.Errorf("%s has no description annotation", r.Alert)
+			}
+			if r.Labels["severity"] == "" {
+				t.Errorf("%s has no severity label", r.Alert)
+			}
+			expr := ranges.ReplaceAllString(quoted.ReplaceAllString(r.Expr, ""), "")
+			for _, token := range tokens.FindAllString(expr, -1) {
+				if ignoredTokens[token] || allowedMetrics[token] {
+					continue
+				}
+				t.Errorf("%s references unknown metric %q", r.Alert, token)
+			}
+		}
+	}
+	for name, found := range wantAlerts {
+		if !found {
+			t.Errorf("missing alert %s", name)
+		}
+	}
+}
+
+func TestUptimeWorkflowIsPublicAndScheduled(t *testing.T) {
+	t.Parallel()
+
+	const healthzURL = "https://netweather.westcountytech.com/healthz"
+	workflow := readRepoFile(t, ".github/workflows/uptime.yml")
+	for _, want := range []string{
+		`cron: "*/15 * * * *"`,
+		healthzURL,
+	} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("uptime.yml lacks %q", want)
+		}
+	}
+	if !strings.Contains(readRepoFile(t, ".github/workflows/deploy-azure.yml"), healthzURL) {
+		t.Errorf("deploy-azure.yml lacks %q", healthzURL)
+	}
+	for _, forbidden := range []string{"secrets.", "vars.", "uses:"} {
+		if strings.Contains(workflow, forbidden) {
+			t.Errorf("uptime.yml contains %q", forbidden)
+		}
+	}
+}

@@ -76,11 +76,17 @@ empty string to leave the pod free to schedule on any node.
 - `deploy/k8s`: namespace, PersistentVolumeClaim, Deployment, Service, the
   Traefik Ingress, and the HelmChartConfig that enables the Let's Encrypt ACME
   resolver.
+- `deploy/k8s/monitoring`: Prometheus Operator ServiceMonitor and PrometheusRule
+  for `/metrics` and alerts. Cloud init never applies this directory.
 - `deploy/DOMAINS.md`: DNS pattern for one A record per app under
   `westcountytech.com`.
 - `.github/workflows/azure_k3s.yml`: CI checks only. It runs Terraform format
-  checks, `terraform init -backend=false`, `terraform validate`, and
-  kubeconform. It never runs apply and uses no Azure credentials.
+  checks, `terraform init -backend=false`, `terraform validate`, kubeconform,
+  and the monitoring checks (kubeconform against the Operator CRD schemas, plus
+  promtool rule checks and tests). It never runs apply and uses no Azure
+  credentials.
+- `.github/workflows/uptime.yml`: scheduled public `/healthz` check every 15
+  minutes with no credentials.
 
 The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
 The Helm chart in `deploy/helm/netweather` is a reference renderer of the same
