@@ -4419,11 +4419,20 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page := body(t, resp)
 
-	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "IHI 82") {
+	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "Health index 82") {
 		t.Fatalf("board chip missing:\n%s", page)
 	}
-	if !strings.Contains(page, `href="#atlas-ihi"`) {
-		t.Error("the chip does not link to the components")
+	if strings.Contains(page, ">IHI ") || strings.Contains(page, ">IHI -</a>") {
+		t.Error("the chip label is still the bare IHI acronym")
+	}
+	if !strings.Contains(page, `href="#atlas-ihi"`) || !strings.Contains(page, `id="atlas-ihi"`) {
+		t.Error("the chip does not link to the health index section")
+	}
+	if !strings.Contains(page, `data-testid="atlas-ihi-explainer"`) ||
+		!strings.Contains(page, "Higher is healthier") ||
+		!strings.Contains(page, "external outages") ||
+		!strings.Contains(page, "does not open an incident") {
+		t.Error("the atlas does not explain what the health index measures")
 	}
 
 	// The page carries the number, the weights, the evidence time, and what
@@ -4434,7 +4443,8 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page = body(t, resp)
 	for _, want := range []string{
-		`data-testid="ihi-score"`, "IHI <b>82</b>",
+		`data-testid="ihi-score"`, "Health index <b>82</b>",
+		`data-testid="ihi-explainer"`, "Higher is healthier", "external outages",
 		`data-testid="ihi-parts"`, "Own health", "90", "70%", "12:00 UTC",
 		`data-testid="ihi-dropped"`, "BGP stability", "stale",
 	} {

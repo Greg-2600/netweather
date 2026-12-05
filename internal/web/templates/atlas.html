@@ -30,9 +30,12 @@
     {{end}}
     {{if .Board.Health.OK}}
     <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip" data-score="{{.Board.Health.Score}}"
-       title="Internet Health Index: {{.Board.Health.Score}} of 100">IHI {{.Board.Health.Score}}</a>
+       aria-label="Health index {{.Board.Health.Score}} of 100, higher is healthier"
+       title="{{.Board.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.Board.Health.Score}}</a>
     {{else if .Board.Health.Note}}
-    <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip" title="{{.Board.Health.Note}}">IHI -</a>
+    <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip"
+       aria-label="Health index unavailable. {{.Board.Health.Note}}"
+       title="{{.Board.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
     {{end}}
     <span class="muted small" data-testid="version">{{.Version}}</span>
     {{if .CSRF}}
@@ -69,10 +72,12 @@
         </div>
         {{end}}
         {{if .IHI.Health.OK}}
-        <div class="atlas-stat ihi-stat" data-testid="atlas-ihi-stat">
+        <a class="atlas-stat ihi-stat" href="#atlas-ihi" data-testid="atlas-ihi-stat"
+           aria-label="Health index {{.IHI.Health.Score}} of 100, higher is healthier"
+           title="{{.IHI.Health.Score}} of 100. {{template "ihi-explainer"}}">
           <span class="atlas-stat-top"><b>{{.IHI.Health.Score}}</b></span>
-          <span class="atlas-stat-label">IHI</span>
-        </div>
+          <span class="atlas-stat-label">Health index</span>
+        </a>
         {{end}}
       </div>
     </div>
@@ -181,10 +186,13 @@
         {{end}}
         {{if .IHI.Health.OK}}
         <a class="nav ihi-chip" href="#atlas-ihi" data-testid="atlas-ihi-chip"
-           data-score="{{.IHI.Health.Score}}">IHI {{.IHI.Health.Score}}</a>
+           data-score="{{.IHI.Health.Score}}"
+           aria-label="Health index {{.IHI.Health.Score}} of 100, higher is healthier"
+           title="{{.IHI.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.IHI.Health.Score}}</a>
         {{else if .IHI.Health.Note}}
         <a class="nav ihi-chip" href="#atlas-ihi" data-testid="atlas-ihi-chip"
-           title="{{.IHI.Health.Note}}">IHI -</a>
+           aria-label="Health index unavailable. {{.IHI.Health.Note}}"
+           title="{{.IHI.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
         {{end}}
       </div>
       {{if .Board.Fleet.OK}}
@@ -599,12 +607,13 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-ihi" aria-labelledby="atlas-ihi-title">
-      <h2 id="atlas-ihi-title">Internet Health Index <span class="muted small">— <a href="#atlas-ihi">IHI</a></span></h2>
+    <section class="atlas-section" id="atlas-ihi" data-testid="atlas-ihi" aria-labelledby="atlas-ihi-title">
+      <h2 id="atlas-ihi-title">Internet health index <span class="muted small">IHI</span></h2>
+      <p class="muted" id="atlas-ihi-explainer" data-testid="atlas-ihi-explainer">{{template "ihi-explainer"}}</p>
       {{if .IHI.Note}}
       <p class="muted" data-testid="atlas-ihi-note">{{.IHI.Note}}</p>
       {{else}}
-      <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100</p>
+      <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100. Higher is healthier.</p>
       {{if .IHI.Health.Parts}}
       <table class="probes">
         <thead><tr><th scope="col">Component</th><th scope="col">Score</th><th scope="col">Weight</th><th scope="col">At</th></tr></thead>

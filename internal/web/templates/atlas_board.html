@@ -1,3 +1,5 @@
+{{define "ihi-explainer"}}Health index (IHI) is a score from 0 to 100. Higher is healthier. It summarizes how much of this fleet is up, how severe recent external outages are, whether routing (BGP) looks stable, whether configured corridors are stable, and whether DNS answers diverged. A part that is stale or too thinly measured is left out and the rest are reweighted. The index does not open an incident or change a target's state.{{end}}
+
 {{define "last-up"}}{{if .Show}}<span class="last-up" data-testid="last-up">{{if .Known}}last seen up <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="{{.Title}}">{{.Ago}}</time> ago{{else}}no up observation on record{{end}}</span>{{end}}{{end}}
 
 {{define "tile"}}

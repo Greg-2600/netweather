@@ -269,6 +269,11 @@ body.auth {
 
 .group-link:hover { color: var(--text); }
 
+.group-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .group-link.active {
   border-color: var(--accent);
   color: var(--text);
@@ -1369,6 +1374,9 @@ tr.small-coverage { color: var(--muted); }
 }
 .atlas-stat.verdict-stat .atlas-stat-label,
 .atlas-stat.ihi-stat .atlas-stat-label { color: var(--muted); }
+a.atlas-stat { color: inherit; text-decoration: none; }
+a.atlas-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#atlas-ihi { scroll-margin-top: 0.75rem; }
 .atlas-stat.state-up,
 .atlas-stat.state-up_reachability { border-left: 3px solid var(--up); }
 .atlas-stat.state-degraded { border-left: 3px solid var(--degraded); }
