@@ -155,7 +155,7 @@ func (r *RISLive) fetchASN(ctx context.Context, base *url.URL, asn int, start, s
 	out := make([]Event, 0, len(envelope.Data.Updates))
 	for i, u := range envelope.Data.Updates {
 		ts := time.Unix(int64(u.Timestamp), 0).UTC()
-		if ts.IsZero() {
+		if u.Timestamp <= 0 {
 			ts = now
 		}
 		severity := 0.0
