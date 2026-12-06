@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -208,6 +209,62 @@ func dnsWithFallback(ctx context.Context, primary string, fallbacks []string, qu
 // than from an answer the nameserver chose to give.
 func dnsTransportFailure(r probe.DNSResult) bool {
 	return r.ErrorClass == "dns_timeout" || r.ErrorClass == "dns_error"
+}
+
+// robotsFallback retries an HTTP probe that hit a bot wall at GET /robots.txt,
+// the documented reachability recipe (DESIGN.md §5.3). It replaces the result
+// only when the same origin serves the robots path with 200 or 404; the result
+// is marked reachability-only so a challenge can never become a clean UP. Any
+// other answer keeps the original BLOCKED result, and a target already probing
+// /robots.txt is not retried against itself.
+func (a *Agent) robotsFallback(ctx context.Context, t Target, primary probe.Result) probe.Result {
+	if t.Instrument != "" && t.Instrument != "http" {
+		return primary
+	}
+	decision := decisionFor(t, primary, false, false, false)
+	if decision.State != state.Blocked || !botWallReason(decision.Reason) {
+		return primary
+	}
+	fallbackURL, ok := robotsURL(t.URL)
+	if !ok || fallbackURL == t.URL {
+		return primary
+	}
+
+	fallback := t
+	fallback.URL = fallbackURL
+	res := a.Runner.Run(ctx, fallback)
+	if res.Err != nil || res.ErrorClass != "" {
+		return primary
+	}
+	if res.Status != http.StatusOK && res.Status != http.StatusNotFound {
+		return primary
+	}
+	res.ReachabilityReason = fmt.Sprintf("robots.txt fallback: origin answered %d (reachability only)", res.Status)
+	return res
+}
+
+// botWallReason reports whether a BLOCKED decision came from a bot wall rather
+// than an auth, rate, or legal block. Only a wall has the reachability recipe.
+func botWallReason(reason string) bool {
+	return strings.HasPrefix(reason, "challenge:") ||
+		reason == "cloudfront error page (edge refused this client)"
+}
+
+// robotsURL swaps an HTTP target's path for /robots.txt while preserving the
+// scheme, host, and port. It reports false for an empty or relative URL and for
+// one already pointing at the robots path.
+func robotsURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	if u.Path == "/robots.txt" && u.RawQuery == "" && u.Fragment == "" {
+		return "", false
+	}
+	u.Path = "/robots.txt"
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), true
 }
 
 // Sink persists a batch. store.Store satisfies it.
@@ -489,6 +546,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		probeCtx := logging.WithLogger(ctx, a.logger().With(
 			"target", t.Host, "vantage", t.Vantage))
 		res := a.Runner.Run(probeCtx, t)
+		res = a.robotsFallback(probeCtx, t, res)
 		release()
 
 		if a.Pins != nil && t.Instrument == "tls" && res.CertIssuer != "" {
@@ -993,6 +1051,15 @@ func decisionFor(t Target, res probe.Result, dnsBlocked, mtuBlocked, monitorPath
 	}
 	if monitorPathBlocked {
 		expect.MonitorPathBlocked = true
+	}
+	// A fallback result proves reachability, not the configured path. It is
+	// deliberately not a clean UP even when its status would otherwise pass.
+	if res.ReachabilityReason != "" && res.Err == nil && res.ErrorClass == "" {
+		return classify.Result{
+			State:      state.UpReachability,
+			Confidence: classify.Low,
+			Reason:     res.ReachabilityReason,
+		}
 	}
 	// NTP is self-health: it can warn about this vantage's clock, but it never
 	// says a target is up or down (CLASSIFIER.md §3.6).

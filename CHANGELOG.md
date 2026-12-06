@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- An `http` target that a bot wall classifies `BLOCKED` now retries the same
+  origin once with `GET /robots.txt` (the reachability recipe in `DESIGN.md`
+  §5.3). A `200` or `404` there records `UP_REACHABILITY` with the fallback
+  named in the reason; any other answer keeps the original `BLOCKED` result.
+  The retry is same-origin GET, adds no port, and is skipped when the target
+  already probes `/robots.txt`, so a challenge never becomes a clean `UP`.
 - The reference Helm chart now matches the canonical `deploy/k8s` manifests:
   named `http` port, the same startup/readiness/liveness probes and security
   contexts, and a Secret-backed `NETWEATHER_UI_TOKEN`, with CI lint/render
