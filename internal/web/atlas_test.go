@@ -118,9 +118,11 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 		"One page, every signal",
 		"Atlas is the whole application",
 		`aria-label="Jump to a section"`,
+		`aria-label="Atlas sections"`,
+		`class="atlas-jump"`,
 	} {
 		if strings.Contains(page, gone) {
-			t.Errorf("atlas intro text %q must not be rendered", gone)
+			t.Errorf("atlas legacy text or nav %q must not be rendered", gone)
 		}
 	}
 	hero := strings.Index(page, `data-testid="atlas-projection"`)
