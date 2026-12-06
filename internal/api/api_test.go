@@ -4223,9 +4223,9 @@ func TestTargetDetailCarriesEveryVantage(t *testing.T) {
 			Target: store.Target{
 				ID: "t1", Host: "chase.com", Port: 443, Probe: "http",
 				Name: "Chase", Class: "service", Tier: 2, IntervalS: 300,
-				Measurability: "ok",
 			},
-			State: state.Down, Since: since,
+			Measurability: "ok",
+			State:         state.Down, Since: since,
 		},
 	}}
 	vantages := &fakeVantageStates{rows: []store.VantageState{
@@ -4449,9 +4449,9 @@ func TestAPICarriesMeasurability(t *testing.T) {
 			Target: store.Target{
 				ID: "t1", Host: "wall.example", Port: 443, Probe: "http",
 				Name: "Wall", Class: "service", Tier: 2, IntervalS: 300,
-				Measurability: "unmeasurable",
 			},
-			State: state.Blocked,
+			Measurability: "unmeasurable",
+			State:         state.Blocked,
 		},
 	}}
 	rec = do(newTargetDetailHandler(t, targets, nil), http.MethodGet, "/api/v1/targets/t1", testToken)

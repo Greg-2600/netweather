@@ -57,6 +57,9 @@ func tileWhy(t board.Target) string {
 	case board.StateDown:
 		return "Marked DOWN because " + detail + ". The failure is reproducible and attributed to the target, so it counts as an outage."
 	case board.StateBlocked:
+		if isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass) {
+			return "Marked as a bot challenge because " + detail + ". The host answers, but this vantage received a bot check; this is not an outage."
+		}
 		return "Marked BLOCKED because " + detail + ". The host answers, but access is filtered or challenged; this is not an outage."
 	case board.StateDegraded:
 		return "Marked DEGRADED because " + detail + ". The target answers, but not well enough to be called healthy."
@@ -77,6 +80,9 @@ func tileWhy(t board.Target) string {
 // "because". Classes with spaces or parentheses are already human sentences.
 func tileSignal(t board.Target) string {
 	class := strings.TrimSpace(t.ErrorClass)
+	if class == "" {
+		class = strings.TrimSpace(t.Detail)
+	}
 	if class == "" {
 		if t.HTTPStatus != 0 {
 			return fmt.Sprintf("the server returned HTTP %d", t.HTTPStatus)
@@ -138,6 +144,15 @@ func tileSignal(t board.Target) string {
 		return "the endpoint answered with a script shell rather than content"
 	}
 	return "the probe reported " + class
+}
+
+// tileStateLabelFor is the hover and map label. A challenge stays blocked in
+// the store and is named as a bot challenge on the tile.
+func tileStateLabelFor(t board.Target) string {
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		return "BOT CHALLENGE"
+	}
+	return tileStateLabel(t.State)
 }
 
 func tileStateLabel(st board.State) string {

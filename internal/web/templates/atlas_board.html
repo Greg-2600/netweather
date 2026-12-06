@@ -1,4 +1,11 @@
+{{define "ihi-explainer"}}Health index (IHI) is a score from 0 to 100. Higher is healthier. It summarizes how much of this fleet is up, how severe recent external outages are, whether routing (BGP) looks stable, whether configured corridors are stable, and whether DNS answers diverged. A part that is stale or too thinly measured is left out and the rest are reweighted. The index does not open an incident or change a target's state.{{end}}
+
 {{define "last-up"}}{{if .Show}}<span class="last-up" data-testid="last-up">{{if .Known}}last seen up <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="{{.Title}}">{{.Ago}}</time> ago{{else}}no up observation on record{{end}}</span>{{end}}{{end}}
+
+{{define "group-mark"}}
+{{if .Flag}}<img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{else if .Country}}<span class="mono flag-code" data-testid="flag-missing" title="No flag for {{.Country}}">{{.Country}}</span>{{end}}
+{{range .Preview}}<img class="favicon-inline" src="{{.Src}}" alt="" title="{{.Name}}" width="16" height="16" loading="lazy">{{end}}
+{{end}}
 
 {{define "tile"}}
           <a class="tile {{.Class}}{{if .Local}} local-path{{end}}"
@@ -10,10 +17,10 @@
              aria-label="{{.Aria}}">
             <img class="favicon" src="{{.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">
             <span class="name">{{.Name}}</span>
-            <span class="host">{{if .Flag}}<span data-testid="tile-flag"><img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span> {{end}}{{.Host}}</span>
+            <span class="host">{{if .Country}}<span class="country-mark">{{if .Flag}}<span data-testid="tile-flag"><img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span>{{end}}<span class="mono country-code"{{if not .Flag}} data-testid="flag-missing" title="No flag for {{.Country}}"{{end}}>{{.Country}}</span></span> {{end}}{{.Host}}</span>
             {{if .Spark}}<span class="tile-spark mono" data-testid="tile-spark"
                   title="24-hour availability shape" aria-hidden="true">{{.Spark}}</span>{{end}}
-            <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> <span class="state-text">{{.Text}}</span>{{if .Local}} <span class="local-path-label" data-testid="local-path">your connection</span>{{end}}</span>
+            <span class="state"{{if .StateTitle}} title="{{.StateTitle}}"{{end}}><span class="glyph" aria-hidden="true">{{.Glyph}}</span> <span class="state-text">{{.Text}}</span>{{if .Local}} <span class="local-path-label" data-testid="local-path">your connection</span>{{end}}</span>
             {{template "last-up" .LastUp}}
             {{if .Badge}}<span class="badge" title="{{.BadgeTitle}}" data-testid="tile-badge">{{.Badge}}</span>{{end}}
           </a>
@@ -132,10 +139,6 @@
     </p>
     {{end}}
 
-    {{if .BudgetNote}}
-    <p class="banner" data-testid="budget-banner" role="status">{{.BudgetNote}}</p>
-    {{end}}
-
     {{if .TorBudget}}
     <p class="muted small" data-testid="tor-budget">{{.TorBudget}}</p>
     {{end}}
@@ -200,7 +203,7 @@
       <details class="sector{{if .Muted}} muted-group{{end}}" data-testid="sector" data-sector="{{.Name}}" {{if not .Healthy}}open{{end}}>
         <summary class="sector-title {{.WorstCls}}">
           <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
-          {{if .Flag}}<span data-testid="sector-flag"><img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span>{{end}}
+          {{if .Flag}}<span data-testid="sector-flag">{{template "group-mark" .}}</span>{{else}}{{template "group-mark" .}}{{end}}
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
           {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}

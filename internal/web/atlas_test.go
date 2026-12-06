@@ -5,13 +5,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/store"
 	"github.com/Greg-2600/netweather/internal/web"
+	"golang.org/x/net/html"
 )
 
 func atlasFixture() *board.Memory {
@@ -216,9 +219,15 @@ func TestAtlasIHINoScoreChipMatchesBoard(t *testing.T) {
 	if !strings.Contains(page, `data-testid="atlas-ihi-chip"`) {
 		t.Fatalf("atlas omitted the IHI chip for a builder with no scoreable components:\n%s", page)
 	}
-	if !strings.Contains(page, `title="No component could be scored yet."`) ||
-		!strings.Contains(page, `>IHI -</a>`) {
+	if !strings.Contains(page, `title="No component could be scored yet.`) ||
+		!strings.Contains(page, `>Health index -</a>`) {
 		t.Fatalf("atlas IHI chip does not state the no-score note:\n%s", page)
+	}
+	if !strings.Contains(page, `id="atlas-ihi"`) || !strings.Contains(page, `href="#atlas-ihi"`) {
+		t.Error("the no-score chip does not link to the health index section")
+	}
+	if !strings.Contains(page, "Higher is healthier") || !strings.Contains(page, "external outages") {
+		t.Error("the no-score chip does not explain the index")
 	}
 }
 
@@ -297,12 +306,26 @@ func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {
 	}
 	for _, want := range []string{
 		`data-testid="atlas-live"`,
-		`data-testid="atlas-search"`,
+		`data-testid="atlas-stat-rail"`,
+		`class="atlas-stat-label"`,
 		`data-testid="atlas-detail"`,
 		`data-testid="board"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("root atlas missing %q", want)
+		}
+	}
+	for _, gone := range []string{
+		`data-testid="atlas-search"`,
+		`id="atlas-filter"`,
+		`Filter Atlas`,
+		`data-testid="atlas-pin-link"`,
+		`Open the full view`,
+		`data-atlas-href`,
+		`data-filtered`,
+	} {
+		if strings.Contains(page, gone) {
+			t.Errorf("root atlas still has removed control %q", gone)
 		}
 	}
 
@@ -333,5 +356,184 @@ func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {
 	_ = body(t, legacy)
 	if legacy.StatusCode != http.StatusOK {
 		t.Errorf("non-browser /map status=%d, want 200", legacy.StatusCode)
+	}
+}
+
+func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	ts := newServerWithHealth(t, testToken, fixture(), &fakeHealth{index: ihi.Index{
+		Score: 82.4,
+		Parts: []ihi.Part{{Name: "Own health", Score: 90, Weight: 1, At: at}},
+	}})
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	root, err := html.Parse(strings.NewReader(body(t, resp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var section *html.Node
+	var links []*html.Node
+	eachHTMLNode(root, func(n *html.Node) {
+		if n.Type != html.ElementNode {
+			return
+		}
+		if htmlAttr(n, "id") == "atlas-ihi" {
+			section = n
+		}
+		if n.Data == "a" && htmlAttr(n, "href") == "#atlas-ihi" {
+			links = append(links, n)
+		}
+	})
+	if section == nil {
+		t.Fatal("no element has id atlas-ihi, so the health index link goes nowhere")
+	}
+	if len(links) < 3 {
+		t.Fatalf("links to #atlas-ihi = %d, want the header, the summary, and the glance", len(links))
+	}
+	explainer := ""
+	eachHTMLNode(section, func(n *html.Node) {
+		if n.Type == html.ElementNode && htmlAttr(n, "data-testid") == "atlas-ihi-explainer" {
+			explainer = nodeText(n)
+		}
+	})
+	for _, phrase := range []string{"Higher is healthier", "external outages", "does not open an incident"} {
+		if !strings.Contains(explainer, phrase) {
+			t.Errorf("explanation %q missing %q", explainer, phrase)
+		}
+	}
+	for _, link := range links {
+		title := htmlAttr(link, "title")
+		for _, phrase := range []string{"Higher is healthier", "external outages"} {
+			if !strings.Contains(title, phrase) {
+				t.Errorf("tooltip %q missing %q", title, phrase)
+			}
+		}
+		if !strings.Contains(strings.ToLower(htmlAttr(link, "aria-label")), "higher is healthier") {
+			t.Errorf("accessible name %q does not say how to read the score", htmlAttr(link, "aria-label"))
+		}
+		if !strings.Contains(nodeText(link), "Health index") {
+			t.Errorf("link text %q is not a plain-language label", nodeText(link))
+		}
+	}
+}
+
+func TestAtlasStatLabelsIncludeTheLongStates(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	ts := newAtlasServer(t, board.NewMemory(
+		board.Target{ID: "up", Name: "Up", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+		board.Target{
+			ID: "reach", Name: "Reach", Host: "reach.example", Country: "DE", Sector: "cloud",
+			State: board.StateUpReachability,
+		},
+		board.Target{
+			ID: "unm", Name: "Unm", Host: "unm.example", Country: "BR", Sector: "cloud",
+			State: board.StateBlocked, Measurability: "unmeasurable",
+		},
+		board.Target{
+			ID: "q", Name: "Never", Host: "never.example", Country: "US", Sector: "cloud",
+			State: board.StateDown, Stage: "http",
+		},
+		board.Target{
+			ID: "down", Name: "Down", Host: "down.example", Country: "GB", Sector: "airline",
+			State: board.StateDown, Stage: "http", LastUp: now,
+		},
+	))
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/atlas") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	for _, want := range []string{
+		`<span class="atlas-stat-label">Up (reachability only)</span>`,
+		`<span class="atlas-stat-label">Unmeasurable</span>`,
+		`<span class="atlas-stat-label">Quarantined</span>`,
+		`<span class="atlas-stat-label">Down</span>`,
+		`data-testid="atlas-stat-up_reachability"`,
+		`data-testid="atlas-stat-unmeasurable"`,
+		`data-testid="atlas-stat-quarantined"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("atlas stat rail missing %q", want)
+		}
+	}
+}
+
+func TestGroupSwitchScriptKeepsPlace(t *testing.T) {
+	t.Parallel()
+
+	atlasJS, err := os.ReadFile("static/atlas.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appJS, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`a[data-group], a[data-atlas-group]`,
+		"history.replaceState",
+		"preventDefault",
+		"preventScroll",
+		"netweather:board-updated",
+		`[data-testid="atlas-board"]`,
+		".atlas-embedded-board",
+	} {
+		if !strings.Contains(string(atlasJS), want) {
+			t.Errorf("atlas.js missing %q", want)
+		}
+	}
+	if !strings.Contains(string(appJS), "netweather:board-updated") || !strings.Contains(string(appJS), "function indexTiles") {
+		t.Error("app.js does not rebind tiles after an in-place group change")
+	}
+}
+
+func TestAtlasAssetsDropTheFilterAndFullView(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"static/app.css", "static/atlas.js", "templates/atlas.html"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, gone := range []string{
+			"atlas-search", "atlas-filter", "atlas-pin-link", "data-filtered",
+			"Open the full view", "Filter Atlas",
+		} {
+			if strings.Contains(text, gone) {
+				t.Errorf("%s still contains %q", path, gone)
+			}
+		}
+	}
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		".atlas-stat-label",
+		"width: max-content",
+		"overflow-wrap: anywhere",
+		"justify-content: flex-end",
+		"justify-content: flex-start",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css missing %q", want)
+		}
 	}
 }
