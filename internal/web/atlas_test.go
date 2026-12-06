@@ -430,6 +430,62 @@ func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
 	}
 }
 
+func TestAtlasInPageAnchorsResolve(t *testing.T) {
+	t.Parallel()
+
+	ts := newAtlasServer(t, atlasFixture())
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/atlas") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	root, err := html.Parse(strings.NewReader(body(t, resp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := make(map[string]bool)
+	var links []*html.Node
+	eachHTMLNode(root, func(n *html.Node) {
+		if n.Type != html.ElementNode {
+			return
+		}
+		if id := htmlAttr(n, "id"); id != "" {
+			ids[id] = true
+		}
+		if n.Data == "a" && strings.HasPrefix(htmlAttr(n, "href"), "#") {
+			links = append(links, n)
+		}
+	})
+
+	for _, link := range links {
+		target := strings.TrimPrefix(htmlAttr(link, "href"), "#")
+		if target == "" {
+			continue
+		}
+		if !ids[target] {
+			t.Errorf("in-page link %q points to #%s, which has no id target", nodeText(link), target)
+		}
+	}
+
+	// Every Atlas section named by the page's own links and labels needs an
+	// anchor, not only the corridor and health index sections.
+	for _, id := range []string{
+		"atlas-projection", "atlas-glance", "atlas-board", "atlas-map",
+		"atlas-world", "atlas-hubs", "atlas-corridors", "atlas-coverage",
+		"atlas-incidents", "atlas-feeds", "atlas-ihi", "atlas-diagnostics",
+	} {
+		if !ids[id] {
+			t.Errorf("Atlas section %q has no id anchor", id)
+		}
+	}
+}
+
 func TestAtlasStatLabelsIncludeTheLongStates(t *testing.T) {
 	t.Parallel()
 
