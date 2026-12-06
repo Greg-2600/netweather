@@ -423,7 +423,8 @@ What it asserts, and nothing more:
 | `TestKeyboardReachesTiles` | tiles are in the tab order |
 | `TestTargetDetailNavigation` | tile → detail → back works |
 | `TestMobileViewportDoesNotOverflow` | no horizontal overflow at 390 px |
-| `TestAtlasMapFirstHoverAndPin` | `/atlas` renders the combined projection above every detail section, the server-rendered hover card appears on hover, click-to-pin fills the detail panel, unpin restores it, and the page has only same-origin scripts and no external refs |
+| `TestAtlasMapFirstHoverAndPin` | `/atlas` renders the combined projection above every detail section, the server-rendered hover card appears on hover, click-to-pin fills the detail panel, unpin restores it, the page has only same-origin scripts and no external refs, and the removed filter and full-view link stay absent |
+| `TestAtlasStatRailFitsAtPhoneAndDesktop` | hero stat boxes, including the long state labels, verdict, and IHI, stay inside their borders and the viewport at 375px and 1280px, size the long label wider than a short one, and align within each row |
 
 It also fails on any `console.error` or uncaught page error, with one documented exception: the deliberate `401` from a failed login, which is asserted by the error box instead.
 
@@ -441,7 +442,8 @@ It also fails on any `console.error` or uncaught page error, with one documented
 | `atlas`, `atlas-projection`, `atlas-pin`, `atlas-unpin` | combined map-first page and pin panel |
 | `atlas-map-country`, `atlas-map-hub`, `atlas-map-corridor`, `atlas-map-line` | markers and links sharing the hero projection |
 | `atlas-group`, `atlas-coverage`, `atlas-incident`, `atlas-feed`, `atlas-ihi`, `atlas-diagnostics` | the detail sections that must stay on one page |
-| `atlas-live`, `atlas-search`, `atlas-detail`, `atlas-detail-close` | live pulse, global filter, and in-page detail dialog |
+| `atlas-live`, `atlas-stat-rail`, `atlas-stat-<state>`, `atlas-verdict-stat`, `atlas-ihi-stat` | live pulse and the hero stat boxes |
+| `atlas-detail`, `atlas-detail-close` | in-page detail dialog |
 | `atlas-corridor-history`, `atlas-corridor-graph` | 24-hour corridor RTT history and baseline markers |
 
 Renaming a test id is a deliberate act; changing a class is not. That asymmetry is the point.

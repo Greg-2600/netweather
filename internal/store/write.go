@@ -57,13 +57,12 @@ type Target struct {
 	IntervalS int
 	// Enrichment, learned after the target exists. It is not part of the
 	// config contract, so UpsertTarget never overwrites it.
-	ASN           int
-	Prefix        string
-	CDN           string
-	ASCountry     string
-	ASName        string
-	IXNames       string
-	Measurability string
+	ASN       int
+	Prefix    string
+	CDN       string
+	ASCountry string
+	ASName    string
+	IXNames   string
 }
 
 // EnsureVantage inserts a vantage or updates its labels. Ensuring an id again
@@ -85,7 +84,7 @@ func (s *Store) EnsureVantage(ctx context.Context, id, kind, role string) error 
 }
 
 // UpsertTarget inserts or updates a target, preserving its learned enrichment
-// columns (ASN, CDN, measurability) on update (SCHEMA.md §4.1).
+// columns (ASN, CDN) on update (SCHEMA.md §4.1).
 func (s *Store) UpsertTarget(ctx context.Context, t Target) error {
 	now := time.Now().UnixMilli()
 	_, err := s.writer.ExecContext(ctx, `

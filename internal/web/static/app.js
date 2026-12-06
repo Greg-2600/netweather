@@ -3,18 +3,25 @@
 (() => {
   "use strict";
 
-  const conn = document.querySelector('[data-testid="connection"]');
   const tiles = new Map();
 
-  document.querySelectorAll('[data-testid="tile"]').forEach((el) => {
-    tiles.set(el.dataset.target, el);
-  });
+  // The board markup can be replaced when the grouping lens changes. Look the
+  // nodes up again rather than keeping the ones from the first render.
+  function indexTiles() {
+    tiles.clear();
+    document.querySelectorAll('[data-testid="tile"]').forEach((el) => {
+      tiles.set(el.dataset.target, el);
+    });
+  }
 
   function setConnection(state, text) {
+    const conn = document.querySelector('[data-testid="connection"]');
     if (!conn) return;
     conn.dataset.state = state;
     conn.textContent = text;
   }
+
+  indexTiles();
 
   function recount() {
     const counts = new Map();
@@ -75,10 +82,20 @@
 
   if (!window.EventSource) {
     setConnection("retrying", "Live updates unsupported");
+    document.addEventListener("netweather:board-updated", () => {
+      indexTiles();
+      setConnection("retrying", "Live updates unsupported");
+    });
     return;
   }
 
   const es = new EventSource("/events");
+
+  document.addEventListener("netweather:board-updated", () => {
+    indexTiles();
+    if (es.readyState === EventSource.OPEN) setConnection("live", "Live");
+    else setConnection("retrying", "Reconnecting…");
+  });
 
   es.onopen = () => setConnection("live", "Live");
   es.onerror = () => setConnection("retrying", "Reconnecting…");

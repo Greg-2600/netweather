@@ -10,6 +10,10 @@ changed between two images without it.
 
 ### Added
 
+- The reference Helm chart now matches the canonical `deploy/k8s` manifests:
+  named `http` port, the same startup/readiness/liveness probes and security
+  contexts, and a Secret-backed `NETWEATHER_UI_TOKEN`, with CI lint/render
+  checks and tests (#9).
 - The Helm chart and the raw Kubernetes manifest now carry the feed environment
   variables: `NETWEATHER_FEEDS`, the per-feed interval and timeout overrides,
   the IODA lookback and level limit, provider endpoint overrides, and the
@@ -311,6 +315,10 @@ changed between two images without it.
 
 ### Changed
 
+- The reference Helm chart now keeps the data PVC on `helm uninstall` with
+  `helm.sh/resource-policy: keep` and rejects the reserved
+  `NETWEATHER_UI_TOKEN`, `NETWEATHER_TOR`, and `NETWEATHER_TOR_SOCKS` keys under
+  `env`, because the chart sets them itself (#9).
 - Health, coverage, verdict, scope sampling, the board snapshot, `/metrics`,
   and `netweather doctor` now read measurability from the query vantage's
   `target_state` row instead of the global `target.measurability` alias. A
@@ -409,8 +417,23 @@ changed between two images without it.
   a pre-migration backup is taken first. A target with no up observation on
   record says so instead of showing a time.
 
+### Removed
+
+- The transitional `target.measurability` alias is gone. Migration `0030` drops
+  the column after every reader and writer moved to the per-vantage
+  `target_state` value, so one vantage's calibration cannot disagree with a
+  derived copy. The pre-migration backup remains the rollback point.
+
 ### Fixed
 
+- Atlas hero stat boxes size to their labels. Long states such as
+  "Up (reachability only)", "Unmeasurable", and "Quarantined" wrap inside the
+  border instead of painting past it, and the row stays aligned at 375px and
+  1280px.
+- The Atlas header filter is removed. It did not change the map, and the
+  markup, script, and style that only served it are gone.
+- The pin panel no longer offers "Open the full view". A browser has no
+  separate map page; that link only reloaded Atlas.
 - Tor exit rotation now sends the country inside braces,
   `SETCONF ExitNodes={DE} StrictNodes=1`, instead of a bare `DE`. Tor reads a
   bare value as a relay nickname, so no circuit could be built in 1.0.7, every
