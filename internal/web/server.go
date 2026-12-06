@@ -5329,6 +5329,9 @@ type torExitView struct {
 	Flag    string
 	Label   string
 	Targets int
+	// Unmeasurable is how many of Targets this exit cannot see. It is omitted
+	// from the footer sentence when zero so a healthy exit stays quiet.
+	Unmeasurable int
 	// Seen is false until a probe has gone through the exit.
 	Seen         bool
 	LastSeen     string // RFC 3339 UTC, for the time element
@@ -5353,7 +5356,7 @@ func (s *server) torFooter(ctx context.Context) torFooterView {
 	view := torFooterView{Active: true}
 	seen := 0
 	for _, e := range exits {
-		row := torExitView{Country: e.Country, Targets: e.Targets, Flag: flagCode(e.Country)}
+		row := torExitView{Country: e.Country, Targets: e.Targets, Unmeasurable: e.Unmeasurable, Flag: flagCode(e.Country)}
 		if e.Country == "" {
 			row.Label = "Exit country not pinned"
 		} else {

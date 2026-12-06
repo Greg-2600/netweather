@@ -240,7 +240,7 @@
       <li data-testid="tor-exit" data-country="{{.Country}}">
         {{if .Flag}}<img class="flag" src="{{flagURL .Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{end}}
         <b class="mono">{{.Label}}</b>:
-        {{.Targets}} target(s),
+        {{.Targets}} target(s){{if .Unmeasurable}} ({{.Unmeasurable}} unmeasurable){{end}},
         {{if .Seen}}last seen <time datetime="{{.LastSeen}}" title="{{.LastSeenText}}">{{.LastSeenText}}</time>{{else}}no probes yet{{end}}
       </li>
       {{end}}

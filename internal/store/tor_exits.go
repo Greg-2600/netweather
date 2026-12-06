@@ -10,13 +10,15 @@ import (
 // TorExit is one Tor vantage as the board footer shows it. Country is the
 // two letter code the exit was pinned and verified to (the vantage id is
 // "tor-<cc>"); it is empty for an unpinned single Tor vantage. Targets is how
-// many targets have been probed through it and LastSeen is its newest probe.
-// No exit address or relay fingerprint is stored or returned.
+// many targets have been probed through it, Unmeasurable is how many of those
+// the exit cannot see, and LastSeen is its newest probe. No exit address or
+// relay fingerprint is stored or returned.
 type TorExit struct {
-	VantageID string
-	Country   string
-	Targets   int
-	LastSeen  time.Time
+	VantageID    string
+	Country      string
+	Targets      int
+	Unmeasurable int
+	LastSeen     time.Time
 }
 
 // DisableUnusedTorVantages disables every enabled Tor vantage whose id is not
@@ -72,7 +74,10 @@ func (s *Store) DisableUnusedTorVantages(ctx context.Context, live map[string]bo
 // zero LastSeen, so the caller can say "no probes yet" instead of inventing one.
 func (s *Store) TorExits(ctx context.Context) ([]TorExit, error) {
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT v.id, COUNT(ts.target_id), COALESCE(MAX(ts.last_probe_at), 0)
+		SELECT v.id, COUNT(ts.target_id),
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable'
+		                         THEN 1 ELSE 0 END), 0),
+		       COALESCE(MAX(ts.last_probe_at), 0)
 		FROM vantage v
 		LEFT JOIN target_state ts ON ts.vantage_id = v.id
 		WHERE v.kind = 'socks5' AND v.enabled = 1
@@ -90,7 +95,7 @@ func (s *Store) TorExits(ctx context.Context) ([]TorExit, error) {
 			e    TorExit
 			last int64
 		)
-		if err := rows.Scan(&e.VantageID, &e.Targets, &last); err != nil {
+		if err := rows.Scan(&e.VantageID, &e.Targets, &e.Unmeasurable, &last); err != nil {
 			return nil, fmt.Errorf("store: scan tor exit: %w", err)
 		}
 		if cc, ok := strings.CutPrefix(e.VantageID, "tor-"); ok && len(cc) == 2 {

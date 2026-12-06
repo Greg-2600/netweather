@@ -14,7 +14,7 @@ import (
 func TestTorExitsReportsCountryCountsAndLastSeen(t *testing.T) {
 	t.Parallel()
 
-	s, _ := openTest(t)
+	s, path := openTest(t)
 	ctx := context.Background()
 	seed(t, s)
 
@@ -49,6 +49,9 @@ func TestTorExitsReportsCountryCountsAndLastSeen(t *testing.T) {
 	if err := s.Record(ctx, probes); err != nil {
 		t.Fatal(err)
 	}
+	// One of tor-de's targets is unmeasurable there, so the footer can say so
+	// without counting it as a visible target on a different exit.
+	setVantageMeasurability(t, path, "tor-de", "t2", "unmeasurable")
 
 	exits, err = s.TorExits(ctx)
 	if err != nil {
@@ -62,10 +65,10 @@ func TestTorExitsReportsCountryCountsAndLastSeen(t *testing.T) {
 		byID[e.VantageID] = e
 	}
 	de := byID["tor-de"]
-	if de.Country != "DE" || de.Targets != 2 || !de.LastSeen.Equal(later) {
+	if de.Country != "DE" || de.Targets != 2 || de.Unmeasurable != 1 || !de.LastSeen.Equal(later) {
 		t.Errorf("tor-de = %+v", de)
 	}
-	if jp := byID["tor-jp"]; jp.Country != "JP" || jp.Targets != 0 || !jp.LastSeen.IsZero() {
+	if jp := byID["tor-jp"]; jp.Country != "JP" || jp.Targets != 0 || jp.Unmeasurable != 0 || !jp.LastSeen.IsZero() {
 		t.Errorf("tor-jp = %+v, want registered with no probes", jp)
 	}
 	if un := byID["tor"]; un.Country != "" {

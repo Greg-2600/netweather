@@ -108,6 +108,23 @@ func TestTorFooterListsRealExitCountries(t *testing.T) {
 	}
 }
 
+func TestTorFooterCountsUnmeasurableTargetsPerExit(t *testing.T) {
+	t.Parallel()
+
+	seen := time.Date(2026, 12, 1, 15, 30, 0, 0, time.UTC)
+	page := torFooterPage(t, fakeTorExits{exits: []store.TorExit{
+		{VantageID: "tor-de", Country: "DE", Targets: 12, Unmeasurable: 3, LastSeen: seen},
+		{VantageID: "tor-jp", Country: "JP", Targets: 12, LastSeen: seen},
+	}})
+
+	if !strings.Contains(page, "12 target(s) (3 unmeasurable)") {
+		t.Fatalf("the unmeasurable count is missing:\n%s", page)
+	}
+	if strings.Contains(page, "0 unmeasurable") {
+		t.Error("a fully measurable exit must not render a zero unmeasurable count")
+	}
+}
+
 func TestTorFooterWhenNoExitHasBeenSeen(t *testing.T) {
 	t.Parallel()
 
