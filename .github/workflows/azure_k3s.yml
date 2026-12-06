@@ -5,12 +5,14 @@ on:
     paths:
       - "deploy/azure/**"
       - "deploy/k8s/**"
+      - "deploy/helm/**"
       - ".github/workflows/azure_k3s.yml"
   push:
     branches: [main]
     paths:
       - "deploy/azure/**"
       - "deploy/k8s/**"
+      - "deploy/helm/**"
       - ".github/workflows/azure_k3s.yml"
 
 permissions:
@@ -49,3 +51,64 @@ jobs:
           docker run --rm -v "$PWD/deploy/k8s:/manifests:ro" \
             ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -ignore-missing-schemas -summary /manifests
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install Helm
+        run: |
+          set -euo pipefail
+          curl -fsSLo /tmp/helm.tar.gz https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  /tmp/helm.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/helm.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - name: lint chart
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm/netweather
+
+      - name: render default values
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: render without Tor
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            --set tor.enabled=false \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: render without persistence
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            --set persistence.enabled=false \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: validate rendered secret and probes
+        run: |
+          set -euo pipefail
+          rendered="$(helm template netweather deploy/helm/netweather --namespace netweather)"
+          if printf '%s\n' "$rendered" | grep -A3 'name: NETWEATHER_UI_TOKEN' | grep -q 'value:'; then
+            echo "NETWEATHER_UI_TOKEN must use a secretKeyRef, not a literal value" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$rendered" | grep -q 'secretKeyRef'; then
+            echo "rendered Deployment lacks a secretKeyRef" >&2
+            exit 1
+          fi
+          for want in /healthz startupProbe readinessProbe livenessProbe NETWEATHER_FEEDS; do
+            if ! printf '%s\n' "$rendered" | grep -q -- "$want"; then
+              echo "rendered Deployment lacks $want" >&2
+              exit 1
+            fi
+          done

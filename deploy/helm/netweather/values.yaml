@@ -1,17 +1,26 @@
 image:
-  repository: netweather
-  tag: latest
+  repository: ghcr.io/greg-2600/netweather
+  tag: "1.0.10"
   pullPolicy: IfNotPresent
 
 replicaCount: 1
+
+containerPort: 2600
 
 service:
   type: ClusterIP
   port: 2600
 
+# The chart never creates this Secret; create it before installing.
+auth:
+  existingSecret: netweather-auth
+  secretKey: token
+
+# NETWEATHER_UI_TOKEN, NETWEATHER_TOR, and NETWEATHER_TOR_SOCKS are reserved:
+# the chart sets them itself, so do not add them to env.
 env:
-  NETWEATHER_TOKEN: "change-me"
   NETWEATHER_DATA: /data
+  NETWEATHER_UI_LISTEN: "0.0.0.0:2600"
   # Feeds are opt-in. Empty values keep the compiled defaults, so an operator
   # who sets none polls no feed. Radar and Atlas credentials are optional.
   NETWEATHER_FEEDS: ""
@@ -35,10 +44,41 @@ env:
   NETWEATHER_RIS_STREAM: ""
   NETWEATHER_RIS_WS_URL: ""
 
+probes:
+  path: /healthz
+  startup:
+    periodSeconds: 5
+    failureThreshold: 30
+  readiness:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
 # The default install includes the full field-trial target fleet baked into
-# the binary and one unpinned Tor corroboration sidecar. Set enabled: false to
-# run direct only. The repository and tag default to the main image's values,
-# with "-tor" appended to the repository, matching the release workflow.
+# the binary and one Tor corroboration sidecar. Set enabled: false to run
+# direct only. The repository and tag default to the main image's values, with
+# "-tor" appended to the repository, matching the release workflow.
 tor:
   enabled: true
   image:
