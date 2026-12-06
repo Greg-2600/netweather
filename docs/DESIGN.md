@@ -345,7 +345,7 @@ Rules:
 
 **Implemented, the shipped configuration surface:** the target file has no `vantages:` block. The direct vantage is implicit (`local`, `direct`, `primary`). The app enables the unpinned Tor vantage with `NETWEATHER_TOR=true` and uses `tor:9050` in Compose. `NETWEATHER_TOR_EXIT_COUNTRY` enables one pinned exit; `NETWEATHER_TOR_VANTAGES` enables several with `CC=host:port` entries:
 `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050`.
-`NETWEATHER_TOR_MAX` defaults to 25 targets per exit and `NETWEATHER_TOR_DAILY_MB` defaults to 50 MB per exit. The agent applies the 2s pace and ten-minute interval floor from §5.7. The YAML above is the intended general shape, not input the binary accepts today: a second source of truth for the same knobs is the drift `DESIGN.md` §13.2 rejects. The rules still hold — a non-primary vantage is stored under its own vantage id and can never move a target to `DOWN`.
+`NETWEATHER_TOR_MAX` defaults to 25 targets per exit and `NETWEATHER_TOR_DAILY_MB` defaults to 50 MB per exit. The agent applies the 2s pace and ten-minute interval floor from §5.7. The bounded slot selection puts hosts that exit has not calibrated as unmeasurable first, using id order within each group, so a known wall cannot take a slot from a host the exit can see; an empty or failed calibration read keeps the previous id order. The YAML above is the intended general shape, not input the binary accepts today: a second source of truth for the same knobs is the drift `DESIGN.md` §13.2 rejects. The rules still hold — a non-primary vantage is stored under its own vantage id and can never move a target to `DOWN`.
 
 #### The abstraction: one dialer
 

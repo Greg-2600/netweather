@@ -68,6 +68,33 @@ func (s *Store) States(ctx context.Context, vantageID string) (map[string]Target
 	return out, nil
 }
 
+// UnmeasurableTargets returns the target ids a vantage has calibrated as
+// unmeasurable. A target with no row for the vantage is measurable, so only
+// explicit calibration rows appear. Callers use this to spend a bounded probe
+// budget on hosts the vantage can actually see first.
+func (s *Store) UnmeasurableTargets(ctx context.Context, vantageID string) (map[string]struct{}, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT target_id FROM target_state
+		WHERE vantage_id = ? AND measurability = 'unmeasurable'`, vantageID)
+	if err != nil {
+		return nil, fmt.Errorf("store: unmeasurable targets: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]struct{})
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: scan unmeasurable target: %w", err)
+		}
+		out[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unmeasurable targets: %w", err)
+	}
+	return out, nil
+}
+
 // Stats is the small diagnostic surface used by /api/v1/meta and by tests: it
 // proves the pragmas actually applied rather than trusting the DSN.
 type Stats struct {

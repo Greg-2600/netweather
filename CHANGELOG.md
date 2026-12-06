@@ -315,6 +315,13 @@ changed between two images without it.
 
 ### Changed
 
+- The bounded Tor target selection now spends each exit's 25 slots on hosts
+  that exit has not calibrated as unmeasurable first, using id order as the
+  stable tie-break. A target still fills a free slot, but a known wall no longer
+  takes a slot ahead of a host the exit can actually see. The read uses the
+  existing per-vantage `target_state.measurability` row; an empty or failed
+  calibration read keeps the previous id order, and there is no migration or
+  new network call.
 - The Tor exits footer now counts how many of an exit's probed targets are
   `unmeasurable` on that exit, shown in parentheses only when non zero. The
   target total still counts every probed target, so an exit that cannot see a

@@ -442,11 +442,14 @@ the transitional `target.measurability` alias, but readers use `target_state`.
    vantage, default `local`. Both target endpoints put `measurability`, and a
    non empty `measurability_reason`, on each vantage row, while the top level
    field follows the request vantage.
-7. Optional follow ups: **Partly done**. The target level alias is dropped
+7. Optional follow ups: **Implemented**. The target level alias is dropped
    (migration `0030`); every reader and writer uses `target_state`. The footer
    now counts unmeasurable targets per Tor exit from that same row, without
-   changing the target total or adding a schema change. Spending the 25 target
-   Tor budget on measurable hosts first remains open.
+   changing the target total or adding a schema change. The 25 target Tor
+   budget is spent on measurable hosts first: a target the exit has calibrated
+   as unmeasurable moves behind measurable and not-yet-calibrated hosts, with
+   id order as the stable tie-break, so a wall cannot take a slot from a host
+   the exit can actually see.
 
 Acceptance so far: offline tests cover the migration backfill, a local
 refresh, a non-primary refresh that leaves the alias and local row alone,
@@ -458,7 +461,9 @@ covered by a Tor-only and a local-only wall fixture across the board, health,
 coverage, verdict, scope, metrics, and doctor readers. UI and API exposure is
 covered by store, web, and API tests for a target that is unmeasurable only on
 Tor and ok on local, the escaped reason, the quiet section naming, the request
-vantage alias, and the per exit footer count that stays quiet at zero.
+vantage alias, and the per exit footer count that stays quiet at zero. The Tor
+selection order is covered offline for known unmeasurable hosts, a partially
+filled cap, an empty calibration, and the per-vantage store read.
 
 ---
 

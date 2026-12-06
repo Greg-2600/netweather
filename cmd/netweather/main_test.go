@@ -551,7 +551,7 @@ func TestSelectTorTargets(t *testing.T) {
 		{ID: "b", Instrument: "tcp", Interval: 5 * time.Minute, Vantage: "local"},
 	}
 
-	got := selectTorTargets(base, 2, "tor")
+	got := selectTorTargets(base, 2, "tor", nil)
 	if len(got) != 2 {
 		t.Fatalf("selected = %d, want the cap of 2", len(got))
 	}
@@ -573,15 +573,46 @@ func TestSelectTorTargets(t *testing.T) {
 	}
 
 	// A zero cap falls back to the default cap rather than selecting nothing.
-	if n := len(selectTorTargets(base, 0, "tor")); n != 3 {
+	if n := len(selectTorTargets(base, 0, "tor", nil)); n != 3 {
 		t.Fatalf("default cap selected %d, want the three tcp-based targets", n)
 	}
 
 	// Non-TCP instruments are never selected.
-	for _, tg := range selectTorTargets(base, 10, "tor") {
+	for _, tg := range selectTorTargets(base, 10, "tor", nil) {
 		if tg.Instrument == "dns" {
 			t.Fatal("dns target selected for Tor; DNS does not run over this dialer")
 		}
+	}
+}
+
+func TestSelectTorTargetsPrefersMeasurableHosts(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "a-blind", Instrument: "http", Interval: time.Minute},
+		{ID: "b-ready", Instrument: "http", Interval: time.Minute},
+		{ID: "c-blind", Instrument: "tls", Interval: time.Minute},
+		{ID: "d-ready", Instrument: "tcp", Interval: time.Minute},
+	}
+	blind := map[string]struct{}{"a-blind": {}, "c-blind": {}}
+
+	// A known unmeasurable host must not take a slot from a measurable one,
+	// even when it sorts earlier by id.
+	got := selectTorTargets(base, 2, "tor-us", blind)
+	if len(got) != 2 || got[0].ID != "b-ready" || got[1].ID != "d-ready" {
+		t.Fatalf("selection = %+v, want b-ready,d-ready", got)
+	}
+
+	// Measurable hosts come first, then a blind host fills the remaining slot.
+	got = selectTorTargets(base, 3, "tor-us", blind)
+	if len(got) != 3 || got[0].ID != "b-ready" || got[1].ID != "d-ready" || got[2].ID != "a-blind" {
+		t.Fatalf("selection = %+v, want b-ready,d-ready,a-blind", got)
+	}
+
+	// Without calibration the previous stable id order is unchanged.
+	got = selectTorTargets(base, 2, "tor-us", nil)
+	if len(got) != 2 || got[0].ID != "a-blind" || got[1].ID != "b-ready" {
+		t.Fatalf("selection without calibration = %+v, want a-blind,b-ready", got)
 	}
 }
 
@@ -596,16 +627,16 @@ func TestSelectTorTargetsHonoursSkipVantages(t *testing.T) {
 	}
 
 	// The skipped target is removed before the cap, so "c" takes its slot.
-	got := selectTorTargets(base, 2, "tor-us")
+	got := selectTorTargets(base, 2, "tor-us", nil)
 	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
 		t.Fatalf("selection = %+v, want b,c", got)
 	}
 
 	// A specific pin only skips that id. The kind "tor" still covers it all.
-	if got := selectTorTargets(base, 10, "tor-us"); len(got) != 3 {
+	if got := selectTorTargets(base, 10, "tor-us", nil); len(got) != 3 {
 		t.Fatalf("tor-us selection = %d, want a,b,c (tor-de is still eligible)", len(got))
 	}
-	if got := selectTorTargets(base, 10, "tor-de"); len(got) != 2 {
+	if got := selectTorTargets(base, 10, "tor-de", nil); len(got) != 2 {
 		t.Fatalf("tor-de selection = %d, want b,c", len(got))
 	}
 }
