@@ -76,7 +76,7 @@
       </div>
     </div>
 
-    <section class="atlas-projection" data-testid="atlas-projection"
+    <section class="atlas-projection" id="atlas-projection" data-testid="atlas-projection"
              aria-label="Network map">
       <div class="atlas-hero-head">
         <p class="muted small">
@@ -165,7 +165,7 @@
       </div>
     </section>
 
-    <section class="atlas-section" data-testid="atlas-glance" aria-labelledby="atlas-glance-title">
+    <section class="atlas-section" id="atlas-glance" data-testid="atlas-glance" aria-labelledby="atlas-glance-title">
       <h2 id="atlas-glance-title">At a glance</h2>
       <div class="summary" aria-label="State summary">
         {{range .Board.Counts}}
@@ -218,7 +218,7 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-board" aria-labelledby="atlas-board-title">
+    <section class="atlas-section" id="atlas-board" data-testid="atlas-board" aria-labelledby="atlas-board-title">
       <h2 id="atlas-board-title">Board groups <span class="muted small">— <a href="/">open board</a></span></h2>
       <nav class="grouping" aria-label="Group targets by" data-testid="atlas-group-toggle">
         <span class="muted small">Group by</span>
@@ -249,7 +249,7 @@
       {{if .Board.VantageNote}}<p class="muted small">{{.Board.VantageNote}}</p>{{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-map" aria-labelledby="atlas-map-title">
+    <section class="atlas-section" id="atlas-map" data-testid="atlas-map" aria-labelledby="atlas-map-title">
       <h2 id="atlas-map-title">Health treemap <span class="muted small">— <a href="#atlas-map">treemap</a></span></h2>
       <p class="muted small">
         Clustered by health: outages first, then blocked, degraded and healthy.
@@ -323,7 +323,7 @@
       </div>
     </section>
 
-    <section class="atlas-section" data-testid="atlas-world" aria-labelledby="atlas-world-title">
+    <section class="atlas-section" id="atlas-world" data-testid="atlas-world" aria-labelledby="atlas-world-title">
       <h2 id="atlas-world-title">Countries <span class="muted small">— <a href="#atlas-world">countries</a></span></h2>
       {{if .World.Countries}}
       {{if .World.CollapseUpCountries}}
@@ -388,7 +388,7 @@
       {{if .World.HubUnmapped}}<p class="muted small">{{.World.HubUnmapped}} hub label(s) have no anchor coordinate.</p>{{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-hubs" aria-labelledby="atlas-hubs-title">
+    <section class="atlas-section" id="atlas-hubs" data-testid="atlas-hubs" aria-labelledby="atlas-hubs-title">
       <h2 id="atlas-hubs-title">US hubs <span class="muted small">— <a href="#atlas-hubs">hubs</a></span></h2>
       <p class="muted small">
         City and state come from the existing <code>City, ST hub — site</code>
@@ -487,7 +487,7 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-coverage" aria-labelledby="atlas-coverage-title">
+    <section class="atlas-section" id="atlas-coverage" data-testid="atlas-coverage" aria-labelledby="atlas-coverage-title">
       <h2 id="atlas-coverage-title">Coverage <span class="muted small">— <a href="#atlas-coverage">coverage</a></span></h2>
       {{if .CoverageNote}}
       <p class="muted" data-testid="atlas-coverage-note">{{.CoverageNote}}</p>
@@ -529,7 +529,7 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-incidents" aria-labelledby="atlas-incidents-title">
+    <section class="atlas-section" id="atlas-incidents" data-testid="atlas-incidents" aria-labelledby="atlas-incidents-title">
       <h2 id="atlas-incidents-title">Incidents <span class="muted small">— <a href="#atlas-incidents">incidents</a></span></h2>
       {{if .IncidentsNote}}
       <p class="muted" data-testid="atlas-incidents-note">{{.IncidentsNote}}</p>
@@ -570,7 +570,7 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-feeds" aria-labelledby="atlas-feeds-title">
+    <section class="atlas-section" id="atlas-feeds" data-testid="atlas-feeds" aria-labelledby="atlas-feeds-title">
       <h2 id="atlas-feeds-title">Feeds <span class="muted small">— <a href="#atlas-feeds">feeds</a></span></h2>
       {{if .FeedsNote}}
       <p class="muted" data-testid="atlas-feeds-note">{{.FeedsNote}}</p>
@@ -631,7 +631,7 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-diagnostics" aria-labelledby="atlas-diagnostics-title">
+    <section class="atlas-section" id="atlas-diagnostics" data-testid="atlas-diagnostics" aria-labelledby="atlas-diagnostics-title">
       <h2 id="atlas-diagnostics-title">Diagnostics <span class="muted small">— <a href="#atlas-diagnostics">diagnostics</a></span></h2>
       {{if .Diagnostics.Note}}
       <p class="muted">{{.Diagnostics.Note}}</p>

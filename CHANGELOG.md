@@ -430,6 +430,10 @@ changed between two images without it.
 
 ### Fixed
 
+- Atlas section links now resolve. Each section carries an `id` matching its
+  name, so the in-page heading links, the diagnostics footer link, and the
+  Internet Health Index chips scroll to a real target instead of doing nothing.
+  A test checks every in-page link on the page.
 - Atlas hero stat boxes size to their labels. Long states such as
   "Up (reachability only)", "Unmeasurable", and "Quarantined" wrap inside the
   border instead of painting past it, and the row stays aligned at 375px and
