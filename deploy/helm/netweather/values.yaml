@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/greg-2600/netweather
-  tag: "1.0.5"
+  tag: "1.0.10"
   pullPolicy: IfNotPresent
 
 replicaCount: 1

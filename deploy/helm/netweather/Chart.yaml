@@ -3,4 +3,4 @@ name: netweather
 description: A self-hosted internet weather station.
 type: application
 version: 0.2.0
-appVersion: "1.0.5"
+appVersion: "1.0.10"
