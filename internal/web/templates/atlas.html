@@ -24,20 +24,18 @@
       <a href="#atlas-diagnostics">Diagnostics</a>
     </nav>
     <span class="live-pill" data-testid="atlas-live" data-state="connecting">CONNECTING</span>
-    <label class="atlas-search" for="atlas-filter">
-      <span class="sr-only">Filter Atlas</span>
-      <input type="search" id="atlas-filter" data-testid="atlas-search"
-             placeholder="Filter groups, countries, targets, feeds…" autocomplete="off">
-    </label>
     {{if .Board.Verdict.Verdict}}
     <span class="verdict verdict-{{.Board.Verdict.Verdict}}" data-testid="verdict"
           data-verdict="{{.Board.Verdict.Verdict}}" title="{{.Board.Verdict.Detail}}">{{.Board.Verdict.Verdict}}</span>
     {{end}}
     {{if .Board.Health.OK}}
     <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip" data-score="{{.Board.Health.Score}}"
-       title="Internet Health Index: {{.Board.Health.Score}} of 100">IHI {{.Board.Health.Score}}</a>
+       aria-label="Health index {{.Board.Health.Score}} of 100, higher is healthier"
+       title="{{.Board.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.Board.Health.Score}}</a>
     {{else if .Board.Health.Note}}
-    <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip" title="{{.Board.Health.Note}}">IHI -</a>
+    <a class="nav ihi-chip" href="#atlas-ihi" data-testid="ihi-chip"
+       aria-label="Health index unavailable. {{.Board.Health.Note}}"
+       title="{{.Board.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
     {{end}}
     <span class="muted small" data-testid="version">{{.Version}}</span>
     {{if .CSRF}}
@@ -50,26 +48,40 @@
     {{end}}
   </header>
 
+  {{if .Board.BudgetNote}}
+  <p class="banner" data-testid="budget-banner" role="status">{{.Board.BudgetNote}}</p>
+  {{end}}
+
   <main id="main" data-testid="atlas">
     <div class="atlas-hero">
       <div class="atlas-hero-copy">
         <p class="eyebrow">LIVE INTERNET WEATHER · ONE VIEW</p>
         <h1 class="sr-only">Atlas</h1>
       </div>
-      <div class="atlas-stat-rail" aria-label="Current state summary">
+      <div class="atlas-stat-rail" data-testid="atlas-stat-rail" aria-label="Current state summary">
         {{range .Board.Counts}}
         <div class="atlas-stat {{.Class}}" data-live-count-state="{{.State}}" data-testid="atlas-stat-{{.State}}">
-          <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
-          <b>{{.Count}}</b>
-          <span>{{.Label}}</span>
+          <span class="atlas-stat-top">
+            <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
+            <b>{{.Count}}</b>
+          </span>
+          <span class="atlas-stat-label">{{.Label}}</span>
         </div>
         {{end}}
         {{if .Board.Verdict.Verdict}}
         <div class="atlas-stat verdict-stat verdict-{{.Board.Verdict.Verdict}}"
-             data-testid="atlas-verdict-stat">{{.Board.Verdict.Verdict}}</div>
+             data-testid="atlas-verdict-stat">
+          <span class="atlas-stat-top"><b>{{.Board.Verdict.Verdict}}</b></span>
+          <span class="atlas-stat-label">Verdict</span>
+        </div>
         {{end}}
         {{if .IHI.Health.OK}}
-        <div class="atlas-stat ihi-stat">IHI {{.IHI.Health.Score}}</div>
+        <a class="atlas-stat ihi-stat" href="#atlas-ihi" data-testid="atlas-ihi-stat"
+           aria-label="Health index {{.IHI.Health.Score}} of 100, higher is healthier"
+           title="{{.IHI.Health.Score}} of 100. {{template "ihi-explainer"}}">
+          <span class="atlas-stat-top"><b>{{.IHI.Health.Score}}</b></span>
+          <span class="atlas-stat-label">Health index</span>
+        </a>
         {{end}}
       </div>
     </div>
@@ -96,7 +108,7 @@
           {{range .Corridors.MapLines}}
           <g class="projection-line atlas-line {{.StateCls}}" data-testid="atlas-map-line"
              data-atlas-kind="Corridor link" data-atlas-title="{{.ID}}" data-atlas-detail="{{.Title}}"
-             data-atlas-href="#atlas-corridors" role="img" tabindex="0" aria-label="{{.Title}}">
+             role="img" tabindex="0" aria-label="{{.Title}}">
             <title>{{.Title}}</title>
             {{range .Segments}}
             <line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"></line>
@@ -110,7 +122,7 @@
           <a class="projection-marker atlas-marker country-marker {{.WorstCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="{{.Href}}"
              data-testid="atlas-map-country" data-atlas-kind="Country" data-atlas-title="{{.Code}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="{{.Href}}"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Code}}</b> — {{.Title}}</span>
@@ -120,7 +132,7 @@
           <a class="projection-marker atlas-marker hub-marker {{.WorstCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="{{.Href}}"
              data-testid="atlas-map-hub" data-atlas-kind="US hub label" data-atlas-title="{{.Label}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="{{.Href}}"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span class="hub-glyph" aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Label}}</b> — {{.Title}}</span>
@@ -130,7 +142,7 @@
           <a class="projection-marker atlas-marker corridor-marker {{.StateCls}}"
              style="left: {{.X}}%; top: {{.Y}}%;" href="#atlas-corridors"
              data-testid="atlas-map-corridor" data-atlas-kind="Corridor label" data-atlas-title="{{.Code}}"
-             data-atlas-detail="{{.Title}}" data-atlas-href="#atlas-corridors"
+             data-atlas-detail="{{.Title}}"
              aria-label="{{.Title}}" title="{{.Title}}">
             <span aria-hidden="true">{{.Glyph}}</span>
             <span class="atlas-hover" role="tooltip"><b>{{.Code}}</b> — {{.Title}}</span>
@@ -158,9 +170,8 @@
         </div>
         <p class="muted small" data-testid="atlas-pin-detail">
           Hover or focus a marker to read it. Click a marker or corridor line to
-          pin its detail here; the link opens the full view.
+          pin its detail here.
         </p>
-        <a class="nav" data-testid="atlas-pin-link" href="#" hidden>Open the full view</a>
       </div>
     </section>
 
@@ -179,10 +190,13 @@
         {{end}}
         {{if .IHI.Health.OK}}
         <a class="nav ihi-chip" href="#atlas-ihi" data-testid="atlas-ihi-chip"
-           data-score="{{.IHI.Health.Score}}">IHI {{.IHI.Health.Score}}</a>
+           data-score="{{.IHI.Health.Score}}"
+           aria-label="Health index {{.IHI.Health.Score}} of 100, higher is healthier"
+           title="{{.IHI.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.IHI.Health.Score}}</a>
         {{else if .IHI.Health.Note}}
         <a class="nav ihi-chip" href="#atlas-ihi" data-testid="atlas-ihi-chip"
-           title="{{.IHI.Health.Note}}">IHI -</a>
+           aria-label="Health index unavailable. {{.IHI.Health.Note}}"
+           title="{{.IHI.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
         {{end}}
       </div>
       {{if .Board.Fleet.OK}}
@@ -230,7 +244,7 @@
         <tbody>
           {{range .Board.Groups}}
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
-            <td><span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
+            <td>{{template "group-mark" .}}<span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
             <td class="mono">{{.Count}}</td>
             <td class="{{.WorstCls}}">{{.Worst}}</td>
             <td><a href="/?group={{$.Board.Group}}">board lens</a></td>
@@ -259,6 +273,7 @@
         <h3>Worst right now</h3>
         {{range $i, $t := .Top}}
         <a class="worst-row" href="/targets/{{$t.Target}}" data-testid="atlas-worst-row">
+          {{if $t.Icon}}<img class="favicon-inline" src="{{$t.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
           <span class="worst-rank">{{$i}}</span>
           <span class="worst-name" title="{{$t.Label}}">{{$t.Label}}</span>
           <span class="worst-state">{{$t.StateLabel}}</span>
@@ -288,6 +303,7 @@
                data-tip-detail="{{.Detail}}" data-tip-why="{{.Why}}"
                data-tip-duration="{{.Duration}}" data-tip-group="{{.Group}}"
                style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;background:{{.Color}};">
+              {{if and .ShowFull .Icon}}<img class="favicon-inline" src="{{.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
               {{if .ShowFull}}<span class="map-tile-name">{{.Label}}</span>
               {{else if .ShowTicker}}<span class="map-tile-ticker">{{.Ticker}}</span>{{end}}
               {{if .ShowSub}}<span class="map-tile-sub">{{.Duration}}</span>{{end}}
@@ -406,6 +422,7 @@
             <a href="/targets/{{.Target}}" data-testid="atlas-hub-tile" class="map-tile hub-endpoint"
                title="{{.Tip}}" aria-label="{{.Tip}}"
                style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;background:{{.Color}};">
+              {{if and .ShowFull .Icon}}<img class="favicon-inline" src="{{.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
               {{if .ShowFull}}<span class="map-tile-name">{{.Label}}</span>
               {{else if .ShowTicker}}<span class="map-tile-ticker">{{.Ticker}}</span>{{end}}
               {{if .ShowSub}}<span class="map-tile-sub">{{.Duration}}</span>{{end}}
@@ -597,12 +614,13 @@
       {{end}}
     </section>
 
-    <section class="atlas-section" data-testid="atlas-ihi" aria-labelledby="atlas-ihi-title">
-      <h2 id="atlas-ihi-title">Internet Health Index <span class="muted small">— <a href="#atlas-ihi">IHI</a></span></h2>
+    <section class="atlas-section" id="atlas-ihi" data-testid="atlas-ihi" aria-labelledby="atlas-ihi-title">
+      <h2 id="atlas-ihi-title">Internet health index <span class="muted small">IHI</span></h2>
+      <p class="muted" id="atlas-ihi-explainer" data-testid="atlas-ihi-explainer">{{template "ihi-explainer"}}</p>
       {{if .IHI.Note}}
       <p class="muted" data-testid="atlas-ihi-note">{{.IHI.Note}}</p>
       {{else}}
-      <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100</p>
+      <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100. Higher is healthier.</p>
       {{if .IHI.Health.Parts}}
       <table class="probes">
         <thead><tr><th scope="col">Component</th><th scope="col">Score</th><th scope="col">Weight</th><th scope="col">At</th></tr></thead>

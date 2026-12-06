@@ -4,6 +4,10 @@ This page describes the credential model for the GitHub Actions to Azure deploy
 path. It contains no secret values, and the deploy path itself stores none in
 GitHub.
 
+The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
+The Helm chart in `deploy/helm/netweather` is a reference renderer of the same
+objects and is not used by cloud init or applied in production.
+
 ## GitHub Actions: zero secrets
 
 The deploy path uses **zero Actions secrets and zero environment secrets**. The
@@ -113,4 +117,5 @@ OIDC plus the cluster-resident `netweather-auth` secret already cover the need.
 
 - `deploy/azure/README.md` covers bootstrap, Terraform, and the server commands.
 - `deploy/k8s/deployment.yaml` shows the image fields and the secret reference.
+- `deploy/helm/netweather/README.md` documents the reference Helm chart.
 - `.github/workflows/deploy-azure.yml` is the deploy workflow.

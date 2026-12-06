@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -238,6 +239,172 @@ func TestHelmCarriesFeedEnvironment(t *testing.T) {
 	for _, want := range []string{"range $name, $value := .Values.env", "- name: {{ $name }}", "value: {{ $value | quote }}"} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("Helm deployment template lacks %q", want)
+		}
+	}
+}
+
+type helmProbe struct {
+	HTTPGet struct {
+		Path string `yaml:"path"`
+		Port any    `yaml:"port"`
+	} `yaml:"httpGet"`
+	InitialDelaySeconds int `yaml:"initialDelaySeconds"`
+	PeriodSeconds       int `yaml:"periodSeconds"`
+	TimeoutSeconds      int `yaml:"timeoutSeconds"`
+	FailureThreshold    int `yaml:"failureThreshold"`
+}
+
+func TestHelmProbesMatchRawManifest(t *testing.T) {
+	t.Parallel()
+
+	var raw struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name           string    `yaml:"name"`
+						StartupProbe   helmProbe `yaml:"startupProbe"`
+						ReadinessProbe helmProbe `yaml:"readinessProbe"`
+						LivenessProbe  helmProbe `yaml:"livenessProbe"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &raw); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+	var rawApp *struct {
+		Name           string    `yaml:"name"`
+		StartupProbe   helmProbe `yaml:"startupProbe"`
+		ReadinessProbe helmProbe `yaml:"readinessProbe"`
+		LivenessProbe  helmProbe `yaml:"livenessProbe"`
+	}
+	for i := range raw.Spec.Template.Spec.Containers {
+		if raw.Spec.Template.Spec.Containers[i].Name == "netweather" {
+			rawApp = &raw.Spec.Template.Spec.Containers[i]
+			break
+		}
+	}
+	if rawApp == nil {
+		t.Fatal("deploy/k8s/deployment.yaml has no netweather container")
+	}
+
+	valuesYAML := readRepoFile(t, "deploy/helm/netweather/values.yaml")
+	var chart struct {
+		Image struct {
+			Tag string `yaml:"tag"`
+		} `yaml:"image"`
+		Env    map[string]string `yaml:"env"`
+		Auth   map[string]string `yaml:"auth"`
+		Probes struct {
+			Path      string    `yaml:"path"`
+			Startup   helmProbe `yaml:"startup"`
+			Readiness helmProbe `yaml:"readiness"`
+			Liveness  helmProbe `yaml:"liveness"`
+		} `yaml:"probes"`
+	}
+	if err := yaml.Unmarshal([]byte(valuesYAML), &chart); err != nil {
+		t.Fatalf("values.yaml: %v", err)
+	}
+
+	type timing struct {
+		initial, period, timeout, failure int
+	}
+	asTiming := func(p helmProbe) timing {
+		return timing{p.InitialDelaySeconds, p.PeriodSeconds, p.TimeoutSeconds, p.FailureThreshold}
+	}
+	for _, tc := range []struct {
+		name  string
+		raw   helmProbe
+		chart helmProbe
+	}{
+		{"startup", rawApp.StartupProbe, chart.Probes.Startup},
+		{"readiness", rawApp.ReadinessProbe, chart.Probes.Readiness},
+		{"liveness", rawApp.LivenessProbe, chart.Probes.Liveness},
+	} {
+		if got, want := asTiming(tc.chart), asTiming(tc.raw); got != want {
+			t.Fatalf("%s probe timings = %+v, want %+v from deploy/k8s/deployment.yaml", tc.name, got, want)
+		}
+	}
+	if chart.Probes.Path != "/healthz" {
+		t.Fatalf("probes.path = %q, want /healthz", chart.Probes.Path)
+	}
+
+	tmpl := readRepoFile(t, "deploy/helm/netweather/templates/deployment.yaml")
+	for _, want := range []string{
+		"path: {{ .Values.probes.path }}",
+		"port: http",
+		"secretKeyRef",
+		".Values.containerSecurityContext",
+	} {
+		if !strings.Contains(tmpl, want) {
+			t.Fatalf("Helm deployment template lacks %q", want)
+		}
+	}
+	if !strings.Contains(valuesYAML, "readOnlyRootFilesystem: true") {
+		t.Fatal("values.yaml lacks readOnlyRootFilesystem: true")
+	}
+	numericPort := regexp.MustCompile(`(?m)^\s*port:\s*[0-9]+`)
+	if loc := numericPort.FindString(tmpl); loc != "" {
+		t.Fatalf("Helm deployment template uses a numeric port for a probe: %q", loc)
+	}
+	if strings.Contains(tmpl, "NETWEATHER_TOKEN") || strings.Contains(valuesYAML, "NETWEATHER_TOKEN") {
+		t.Fatal("Helm chart still references NETWEATHER_TOKEN")
+	}
+	if len(chart.Auth) != 2 {
+		t.Fatalf("auth = %v, want only existingSecret and secretKey", chart.Auth)
+	}
+	for _, key := range []string{"existingSecret", "secretKey"} {
+		if _, ok := chart.Auth[key]; !ok {
+			t.Fatalf("auth lacks %q", key)
+		}
+	}
+	if chart.Image.Tag == "" || strings.EqualFold(chart.Image.Tag, "latest") {
+		t.Fatalf("image.tag = %q, want a pinned release tag", chart.Image.Tag)
+	}
+}
+
+func TestHelmChartIsMarkedReference(t *testing.T) {
+	t.Parallel()
+
+	readme := strings.ToLower(readRepoFile(t, "deploy/helm/netweather/README.md"))
+	for _, want := range []string{"reference", "deploy/k8s", "production", "kubeconform", "helm lint"} {
+		if !strings.Contains(readme, want) {
+			t.Fatalf("chart README lacks %q", want)
+		}
+	}
+}
+
+func TestHelmChartKeepsTheDataClaim(t *testing.T) {
+	t.Parallel()
+
+	pvc := readRepoFile(t, "deploy/helm/netweather/templates/pvc.yaml")
+	if !strings.Contains(pvc, "helm.sh/resource-policy: keep") {
+		t.Fatal("PVC template lacks helm.sh/resource-policy: keep")
+	}
+	if !strings.Contains(pvc, "name: {{ .Release.Name }}-data") {
+		t.Fatal("PVC template lacks the <release>-data claim name")
+	}
+
+	README := strings.ToLower(readRepoFile(t, "deploy/helm/netweather/README.md"))
+	for _, want := range []string{"helm.sh/resource-policy: keep", "uninstall", "reuses", "netweather-data", "<release>-data", "kubectl -n netweather delete pvc netweather-data"} {
+		if !strings.Contains(README, want) {
+			t.Fatalf("chart README upgrade note lacks %q", want)
+		}
+	}
+}
+
+func TestHelmChartRejectsReservedEnvKeys(t *testing.T) {
+	t.Parallel()
+
+	tmpl := readRepoFile(t, "deploy/helm/netweather/templates/deployment.yaml")
+	if !strings.Contains(tmpl, "fail") {
+		t.Fatal("Helm deployment template lacks a fail for reserved env keys")
+	}
+	for _, want := range []string{"NETWEATHER_UI_TOKEN", "NETWEATHER_TOR", "NETWEATHER_TOR_SOCKS"} {
+		if !strings.Contains(tmpl, want) {
+			t.Errorf("Helm deployment template fail lacks %s", want)
 		}
 	}
 }

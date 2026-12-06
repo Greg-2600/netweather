@@ -26,8 +26,11 @@ type mapTile struct {
 	Why        string
 	StateLabel string
 	Tip        string
-	Up         int
-	Down       int
+	// Icon is the same-origin favicon or generated mark. Empty means the tile
+	// has no target id to draw one for.
+	Icon string
+	Up   int
+	Down int
 	// Weight is the layout area of the tile. It grows with severity and with
 	// the time spent in a bad state, so an outage dominates the map instead
 	// of being lost among hundreds of healthy targets.
