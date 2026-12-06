@@ -476,7 +476,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 // listener. Unlike buildTorVantage it does no startup verification and does not
 // register the vantage; the rotor does both only after the country is pinned and
 // verified at runtime.
-func buildTorRotationMember(st *store.Store, direct []agent.Target, lg *logging.Logger,
+func buildTorRotationMember(ctx context.Context, st *store.Store, direct []agent.Target, lg *logging.Logger,
 	userAgent string, spec torSpec, maxTargets, dailyMB int,
 ) (*agent.Agent, *bytecap.Budget, error) {
 	dial, err := netx.Socks5(spec.Socks)
@@ -493,7 +493,7 @@ func buildTorRotationMember(st *store.Store, direct []agent.Target, lg *logging.
 	}
 	torDial := probe.DialFunc(budget.Wrap(dial))
 
-	selected := selectTorTargets(direct, maxTargets, spec.ID)
+	selected := selectTorTargets(direct, maxTargets, spec.ID, torUnmeasurable(ctx, st, lg.Logger, spec.ID))
 	if len(selected) == 0 {
 		return nil, nil, fmt.Errorf("%s: no tcp-based targets are configured", spec.ID)
 	}
@@ -545,7 +545,7 @@ func buildTorRotation(ctx context.Context, st *store.Store, direct []agent.Targe
 			Control: cfg.Control,
 			ID:      "tor-" + strings.ToLower(cc),
 		}
-		ag, budget, err := buildTorRotationMember(st, direct, lg, userAgent, spec, maxTargets, dailyMB)
+		ag, budget, err := buildTorRotationMember(ctx, st, direct, lg, userAgent, spec, maxTargets, dailyMB)
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}

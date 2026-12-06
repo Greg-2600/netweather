@@ -2687,7 +2687,7 @@ func buildTorVantage(ctx context.Context, st *store.Store, direct []agent.Target
 	}
 	torDial := probe.DialFunc(budget.Wrap(dial))
 
-	selected := selectTorTargets(direct, maxTargets, spec.ID)
+	selected := selectTorTargets(direct, maxTargets, spec.ID, torUnmeasurable(ctx, st, lg.Logger, spec.ID))
 	if len(selected) == 0 {
 		return nil, nil, fmt.Errorf("%s: no tcp-based targets are configured", spec.ID)
 	}
@@ -2869,11 +2869,29 @@ func selectLocalTargets(direct []agent.Target) []agent.Target {
 	return out
 }
 
-// selectTorTargets copies the TCP-based targets under the vantage, sorted by id
-// so the selected subset is stable across restarts, and slows each interval to
-// the Tor floor. Targets that skip this vantage are removed before the cap, so
-// the budget is spent on hosts Tor is still allowed to see.
-func selectTorTargets(direct []agent.Target, max int, vantageID string) []agent.Target {
+// torUnmeasurable returns the ids the vantage has calibrated as blind. A read
+// failure must not keep the vantage down, so it logs once and returns nil,
+// which leaves the previous id ordering in force.
+func torUnmeasurable(ctx context.Context, st *store.Store, lg *slog.Logger, vantageID string) map[string]struct{} {
+	ids, err := st.UnmeasurableTargets(ctx, vantageID)
+	if err != nil {
+		if lg != nil {
+			lg.Warn("tor measurability unavailable; target selection keeps id order",
+				"event", "tor_measurability_read_failed", "component", "agent",
+				"vantage", vantageID, "error", err)
+		}
+		return nil
+	}
+	return ids
+}
+
+// selectTorTargets copies the TCP-based targets under the vantage, puts hosts
+// the vantage has not calibrated as unmeasurable first, and sorts each group by
+// id so the selected subset is stable across restarts. A bounded budget should
+// not go to a host this exit is known to be blind to while a measurable host is
+// left out. Targets that skip this vantage are removed before the cap, so the
+// budget is spent on hosts Tor is still allowed to see.
+func selectTorTargets(direct []agent.Target, max int, vantageID string, unmeasurable map[string]struct{}) []agent.Target {
 	if max <= 0 {
 		max = defaultTorMax
 	}
@@ -2891,7 +2909,14 @@ func selectTorTargets(direct []agent.Target, max int, vantageID string) []agent.
 			candidates = append(candidates, t)
 		}
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID < candidates[j].ID })
+	sort.Slice(candidates, func(i, j int) bool {
+		_, iBlind := unmeasurable[candidates[i].ID]
+		_, jBlind := unmeasurable[candidates[j].ID]
+		if iBlind != jBlind {
+			return !iBlind
+		}
+		return candidates[i].ID < candidates[j].ID
+	})
 
 	if len(candidates) > max {
 		candidates = candidates[:max]

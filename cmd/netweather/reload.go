@@ -69,7 +69,8 @@ func reloadTargetsWith(ctx context.Context, st *store.Store, ag *agent.Agent, lg
 			if i >= len(work.torAgents) {
 				break
 			}
-			work.torAgents[i].SetTargets(selectTorTargets(targets, maxTargets, spec.ID))
+			blind := torUnmeasurable(ctx, st, lg, spec.ID)
+			work.torAgents[i].SetTargets(selectTorTargets(targets, maxTargets, spec.ID, blind))
 		}
 	}
 	return nil
