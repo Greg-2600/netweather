@@ -92,9 +92,14 @@ type Result struct {
 	Authoritative bool
 	// Server is the DNS nameserver that answered when a target has fallbacks.
 	// It is evidence for the probe detail and is not stored as a target field.
-	Server     string
-	ErrorClass string
-	Err        error
+	Server string
+	// ReachabilityReason marks a result that proves the origin is serving but
+	// not that the configured path works. The agent uses it for the robots.txt
+	// fallback after a bot wall (DESIGN.md §5.3), so the result becomes
+	// UP_REACHABILITY instead of a clean UP.
+	ReachabilityReason string
+	ErrorClass         string
+	Err                error
 }
 
 // Failed reports whether the exchange produced a transport-class failure.

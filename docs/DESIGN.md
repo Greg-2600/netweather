@@ -267,7 +267,21 @@ Default recipe for targets that are mostly blocked:
 
 This measures **reachability** honestly instead of pretending to measure content.
 
-**Implemented as operator guidance, not an automatic rewrite.** netweather does not silently change a target's URL or instrument: the calibration marks a permanently blocked target `unmeasurable` (so it stops dragging health down), and an operator who wants the robots or TLS recipe configures it as an override (`DESIGN.md` §13.2). For the first step that is `path: /robots.txt` on an `http` target; `path` is http-only, must start with a single `/`, and may not carry a scheme, authority, query, fragment, or whitespace. For the second it is `probe: tls`. Rewriting the probe would change what the target measures without saying so, which is the kind of quiet reinterpretation the project rejects.
+**Implemented as operator guidance plus a bounded automatic fallback.** netweather
+does not silently change a target's URL or instrument: the calibration marks a
+permanently blocked target `unmeasurable` (so it stops dragging health down), and
+an operator who wants the robots or TLS recipe configures it as an override
+(`DESIGN.md` §13.2). For the first step that is `path: /robots.txt` on an `http`
+target; `path` is http-only, must start with a single `/`, and may not carry a
+scheme, authority, query, fragment, or whitespace. For the second it is `probe:
+tls`. In addition, when an `http` probe is classified `BLOCKED` by a bot-wall
+challenge (including a CloudFront edge error), the agent retries the same origin
+once with `GET /robots.txt`. A `200` or `404` there records `UP_REACHABILITY`
+with a reason that names the fallback; any other answer keeps the original
+`BLOCKED` result. The fallback is same-origin, uses the same guarded GET
+instrument, adds no new port, and is skipped when the target already probes
+`/robots.txt`. It proves the origin serves a fixed public path; it never turns a
+challenge into a clean `UP`.
 
 ### 5.4 What each instrument cannot tell you
 

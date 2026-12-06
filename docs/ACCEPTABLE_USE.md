@@ -53,7 +53,7 @@ Every instrument is a single request/response exchange with a fixed shape. There
 Properties that hold for all of them:
 
 - **Methods:** `GET` and `HEAD` only. Never `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `TRACE`.
-- **Paths:** a fixed path from config (`/`, `/robots.txt`, `/.well-known/security.txt`, a status JSON). Never crawled, never enumerated, never derived from page content.
+- **Paths:** a fixed path from config (`/`, `/robots.txt`, `/.well-known/security.txt`, a status JSON). Never crawled, never enumerated, never derived from page content. One bounded exception: an HTTP probe that a bot wall blocks may retry the same origin once at `/robots.txt`, the public reachability recipe in `DESIGN.md` §5.3.
 - **Redirects:** probes follow up to 5 hops, and each hop is re-validated (scheme, host, resolved address, port). Never to a private address. The logo fetch is stricter: at most 2 hops, and every hop must keep the exact scheme, host, and effective port of the target.
 - **No auth:** no credentials, cookies, API keys, or session tokens are ever sent to a probed target.
 - **No bodies stored, with one bounded exception:** probe response bodies are read to a 32 KB cap, matched against signatures, and discarded; one 200-byte summary line is kept. The logo fetch stores the sniffed image bytes, at most 64 KB, in the local cache so a visitor's browser never contacts the target. That cache is the only stored response body, it is replaced on refresh, and it is removed with the target.
