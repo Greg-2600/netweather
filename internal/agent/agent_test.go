@@ -627,6 +627,79 @@ func TestSuspendStopsProbingWithoutPausing(t *testing.T) {
 	}
 }
 
+func TestEgressPaceSpreadsProbes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	targets := []agent.Target{
+		target("a1", "a.example"),
+		target("a2", "b.example"),
+	}
+	p := newProber()
+	for _, tg := range targets {
+		p.set(tg.URL, probe.Result{Status: http.StatusOK})
+	}
+
+	checks := 0
+	a := agent.New(targets, p, &fakeSink{})
+	a.Now = at(now)
+	a.Rand = zeroRand
+	a.EgressPace = func() time.Duration {
+		checks++
+		if checks == 1 {
+			return 0
+		}
+		return 2 * time.Second
+	}
+	a.Sleep = func(time.Duration) {
+		t.Fatal("budget pacing should end the step, not sleep through the batch")
+	}
+
+	ran, err := a.Step(context.Background())
+	if err != nil || ran != 1 {
+		t.Fatalf("Step = (%d, %v), want one probe before the budget pace", ran, err)
+	}
+	if p.count("https://a.example/") != 1 || p.count("https://b.example/") != 0 {
+		t.Fatalf("probes = a:%d b:%d, want only the first target",
+			p.count("https://a.example/"), p.count("https://b.example/"))
+	}
+	if checks != 2 {
+		t.Fatalf("budget checks = %d, want one per target considered", checks)
+	}
+}
+
+func TestSuspendStopsMidStepAtTheBudgetLimit(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	targets := []agent.Target{
+		target("a1", "a.example"),
+		target("a2", "b.example"),
+	}
+	p := newProber()
+	for _, tg := range targets {
+		p.set(tg.URL, probe.Result{Status: http.StatusOK})
+	}
+
+	checks := 0
+	a := agent.New(targets, p, &fakeSink{})
+	a.Now = at(now)
+	a.Rand = zeroRand
+	a.Suspend = func() bool {
+		checks++
+		return checks > 2 // step start and the first probe are allowed
+	}
+
+	ran, err := a.Step(context.Background())
+	if err != nil || ran != 1 {
+		t.Fatalf("Step = (%d, %v), want the batch to stop at the limit", ran, err)
+	}
+	if p.count("https://a.example/") != 1 || p.count("https://b.example/") != 0 {
+		t.Fatalf("probes = a:%d b:%d, want only the first target",
+			p.count("https://a.example/"), p.count("https://b.example/"))
+	}
+}
+
 func TestPauseStopsProbing(t *testing.T) {
 	t.Parallel()
 
