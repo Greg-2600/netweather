@@ -35,29 +35,11 @@ func setVantageMeasurability(t *testing.T, path, vantageID, id, value string) {
 	}
 }
 
-// setAliasMeasurability writes only the transitional target.measurability
-// column, so a test can prove which queries still read the alias.
-func setAliasMeasurability(t *testing.T, path, id, value string) {
-	t.Helper()
-
-	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = raw.Close() }()
-
-	if _, err := raw.ExecContext(context.Background(),
-		`UPDATE target SET measurability = ? WHERE id = ?`, value, id); err != nil {
-		t.Fatalf("set measurability alias for %s: %v", id, err)
-	}
-}
-
-// setMeasurability writes the primary alias and the local per-vantage row, the
-// same pair RefreshMeasurability maintains for the primary vantage.
+// setMeasurability writes the local per-vantage row, the same value
+// RefreshMeasurability maintains for the primary vantage.
 func setMeasurability(t *testing.T, path, id, value string) {
 	t.Helper()
 
-	setAliasMeasurability(t, path, id, value)
 	setVantageMeasurability(t, path, "local", id, value)
 }
 

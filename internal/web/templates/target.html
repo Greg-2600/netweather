@@ -18,10 +18,10 @@
   <main id="main">
     <article class="card target-card" data-testid="target-detail">
       <h1>{{if .Tile.Icon}}<img class="detail-favicon" src="{{.Tile.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">{{end}}{{.Tile.Name}}</h1>
-      <p class="mono muted">{{if .Tile.Flag}}<span data-testid="target-flag"><img class="flag" src="{{flagURL .Tile.Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span> {{end}}{{.Tile.Host}}</p>
+      <p class="mono muted">{{if .Tile.Country}}{{if .Tile.Flag}}<span data-testid="target-flag"><img class="flag" src="{{flagURL .Tile.Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy"></span> {{end}}<span class="mono country-code"{{if not .Tile.Flag}} data-testid="flag-missing" title="No flag for {{.Tile.Country}}"{{end}}>{{.Tile.Country}}</span> {{end}}{{.Tile.Host}}</p>
       <p class="detail-state {{.Tile.Class}}">
         <span class="glyph" aria-hidden="true">{{.Tile.Glyph}}</span>
-        <b data-testid="target-state">{{.Tile.Text}}</b>
+        <b data-testid="target-state"{{if .Tile.StateTitle}} title="{{.Tile.StateTitle}}"{{end}}>{{.Tile.Text}}</b>
         {{if .Tile.Since}}<span class="muted">since {{.Tile.Since}}</span>{{end}}
         {{template "last-up" .Tile.LastUp}}
       </p>

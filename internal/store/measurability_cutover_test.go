@@ -13,7 +13,6 @@ func cutoverFixture(t *testing.T, specs []struct {
 	id        string
 	local     state.State
 	tor       state.State
-	alias     string
 	torWall   bool
 	localWall bool
 },
@@ -54,9 +53,6 @@ func cutoverFixture(t *testing.T, specs []struct {
 		if spec.torWall {
 			setVantageMeasurability(t, path, "tor-us", spec.id, "unmeasurable")
 		}
-		if spec.alias != "" {
-			setAliasMeasurability(t, path, spec.id, spec.alias)
-		}
 	}
 	if err := s.Record(ctx, probes); err != nil {
 		t.Fatal(err)
@@ -82,7 +78,6 @@ func TestMeasurabilityCutoverTorOnlyWall(t *testing.T) {
 		id        string
 		local     state.State
 		tor       state.State
-		alias     string
 		torWall   bool
 		localWall bool
 	}{
@@ -222,7 +217,6 @@ func TestMeasurabilityCutoverLocalOnlyWall(t *testing.T) {
 		id        string
 		local     state.State
 		tor       state.State
-		alias     string
 		torWall   bool
 		localWall bool
 	}{
@@ -340,10 +334,9 @@ func TestMeasurabilityCutoverMissingVantageRowFallsBackToOK(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The primary alias and the local row say unmeasurable, but this vantage
-	// has never probed the target, so there is no Tor row to read.
+	// The local row says unmeasurable, but this vantage has never probed the
+	// target, so there is no Tor row to read.
 	setMeasurability(t, path, "legacy", "unmeasurable")
-	setAliasMeasurability(t, path, "legacy", "unmeasurable")
 
 	local, err := s.TargetsWithState(ctx, "local")
 	if err != nil {

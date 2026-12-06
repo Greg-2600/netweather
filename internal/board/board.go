@@ -44,6 +44,10 @@ type Target struct {
 	Stage      string
 	ErrorClass string
 	HTTPStatus int
+	// Detail is the newest probe sentence, for example
+	// "challenge: header:x-amzn-waf-action". The tile uses it to name a bot
+	// challenge. The stored state stays blocked, so this is not an outage.
+	Detail string
 	// Metadata shown in the target drawer.
 	Port          int
 	Probe         string

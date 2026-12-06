@@ -23,13 +23,14 @@
   </header>
 
   <main>
-    <h1 class="page-title">Internet Health Index</h1>
+    <h1 class="page-title">Internet health index</h1>
+    <p class="muted" data-testid="ihi-explainer">{{template "ihi-explainer"}}</p>
 
     {{if .Note}}
     <p class="muted" data-testid="ihi-note">{{.Note}}</p>
     {{else}}
     <p class="ihi-score" data-testid="ihi-score" data-score="{{.Health.Score}}">
-      IHI <b>{{.Health.Score}}</b>
+      Health index <b>{{.Health.Score}}</b>
       <span class="muted small">of 100, higher is healthier</span>
     </p>
     {{if not .Health.OK}}
