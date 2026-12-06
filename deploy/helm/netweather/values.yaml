@@ -16,6 +16,8 @@ auth:
   existingSecret: netweather-auth
   secretKey: token
 
+# NETWEATHER_UI_TOKEN, NETWEATHER_TOR, and NETWEATHER_TOR_SOCKS are reserved:
+# the chart sets them itself, so do not add them to env.
 env:
   NETWEATHER_DATA: /data
   NETWEATHER_UI_LISTEN: "0.0.0.0:2600"

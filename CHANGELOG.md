@@ -315,6 +315,10 @@ changed between two images without it.
 
 ### Changed
 
+- The reference Helm chart now keeps the data PVC on `helm uninstall` with
+  `helm.sh/resource-policy: keep` and rejects the reserved
+  `NETWEATHER_UI_TOKEN`, `NETWEATHER_TOR`, and `NETWEATHER_TOR_SOCKS` keys under
+  `env`, because the chart sets them itself (#9).
 - Health, coverage, verdict, scope sampling, the board snapshot, `/metrics`,
   and `netweather doctor` now read measurability from the query vantage's
   `target_state` row instead of the global `target.measurability` alias. A

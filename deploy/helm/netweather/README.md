@@ -92,3 +92,12 @@ helm uninstall netweather --namespace netweather
 helm install netweather deploy/helm/netweather \
   --namespace netweather --create-namespace
 ```
+
+The data claim now has `helm.sh/resource-policy: keep`, so `helm uninstall`
+leaves the claim and its data in place. A later `helm install` with the same
+release name reuses it. The claim is named `<release>-data`, which for the
+example release `netweather` is `netweather-data`. Delete it on purpose with:
+
+```sh
+kubectl -n netweather delete pvc netweather-data
+```

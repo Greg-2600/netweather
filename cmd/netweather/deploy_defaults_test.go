@@ -375,3 +375,36 @@ func TestHelmChartIsMarkedReference(t *testing.T) {
 		}
 	}
 }
+
+func TestHelmChartKeepsTheDataClaim(t *testing.T) {
+	t.Parallel()
+
+	pvc := readRepoFile(t, "deploy/helm/netweather/templates/pvc.yaml")
+	if !strings.Contains(pvc, "helm.sh/resource-policy: keep") {
+		t.Fatal("PVC template lacks helm.sh/resource-policy: keep")
+	}
+	if !strings.Contains(pvc, "name: {{ .Release.Name }}-data") {
+		t.Fatal("PVC template lacks the <release>-data claim name")
+	}
+
+	README := strings.ToLower(readRepoFile(t, "deploy/helm/netweather/README.md"))
+	for _, want := range []string{"helm.sh/resource-policy: keep", "uninstall", "reuses", "netweather-data", "<release>-data", "kubectl -n netweather delete pvc netweather-data"} {
+		if !strings.Contains(README, want) {
+			t.Fatalf("chart README upgrade note lacks %q", want)
+		}
+	}
+}
+
+func TestHelmChartRejectsReservedEnvKeys(t *testing.T) {
+	t.Parallel()
+
+	tmpl := readRepoFile(t, "deploy/helm/netweather/templates/deployment.yaml")
+	if !strings.Contains(tmpl, "fail") {
+		t.Fatal("Helm deployment template lacks a fail for reserved env keys")
+	}
+	for _, want := range []string{"NETWEATHER_UI_TOKEN", "NETWEATHER_TOR", "NETWEATHER_TOR_SOCKS"} {
+		if !strings.Contains(tmpl, want) {
+			t.Errorf("Helm deployment template fail lacks %s", want)
+		}
+	}
+}

@@ -29,6 +29,11 @@ spec:
               containerPort: {{ .Values.containerPort }}
               protocol: TCP
           env:
+            {{- range $key, $_ := .Values.env }}
+            {{- if has $key (list "NETWEATHER_UI_TOKEN" "NETWEATHER_TOR" "NETWEATHER_TOR_SOCKS") }}
+            {{- fail (printf "%s is a reserved environment key and must not be set under env; the chart sets NETWEATHER_UI_TOKEN from auth.existingSecret and NETWEATHER_TOR / NETWEATHER_TOR_SOCKS from tor.enabled" $key) }}
+            {{- end }}
+            {{- end }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}
               value: {{ $value | quote }}
