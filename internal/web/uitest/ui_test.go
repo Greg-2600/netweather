@@ -1289,3 +1289,70 @@ func TestAtlasStatRailFitsAtPhoneAndDesktop(t *testing.T) {
 		}
 	}
 }
+
+func TestAtlasHeaderChipsFitAtPhoneAndDesktop(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	h := newHarnessWithDeps(t, fixture(), func(deps *web.Deps) {
+		deps.Version = "v1.0.9-123-gabcdef0123456789"
+		deps.Health = staticHealth{index: ihi.Index{
+			Score: 88,
+			Parts: []ihi.Part{{Name: "Own health", Score: 88, Weight: 1, At: now}},
+		}}
+		deps.Verdict = staticVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe"}}
+	})
+	h.login(t)
+
+	const layout = `() => {
+		const vw = document.documentElement.clientWidth;
+		const problems = [];
+		const bar = document.querySelector('.atlas-bar');
+		if (!bar) return 'missing atlas header';
+		const barBox = bar.getBoundingClientRect();
+		if (barBox.right > vw + 1 || barBox.left < -1) problems.push('header off page');
+
+		const check = (el, scope) => {
+			const id = el.getAttribute('data-testid') || el.className || el.tagName;
+			const b = el.getBoundingClientRect();
+			if (b.right > vw + 1 || b.left < -1) problems.push('offpage ' + scope + ' ' + id);
+			if (b.right > barBox.right + 1 || b.left < barBox.left - 1) problems.push('outside header ' + id);
+			if (el.scrollWidth > el.clientWidth + 1) problems.push('clipped ' + scope + ' ' + id);
+			const style = getComputedStyle(el);
+			if (style.minWidth !== '0px') problems.push('min-width ' + scope + ' ' + id + ' = ' + style.minWidth);
+			if (style.overflowWrap !== 'anywhere') problems.push('overflow-wrap ' + scope + ' ' + id + ' = ' + style.overflowWrap);
+		};
+
+		const headerChips = [...bar.querySelectorAll('.live-pill, .verdict, .ihi-chip, .atlas-brand-tag, .muted')];
+		if (headerChips.length < 5) problems.push('header chip count ' + headerChips.length);
+		for (const el of headerChips) check(el, 'header');
+
+		const summaryChips = [...document.querySelectorAll('.summary .chip')];
+		if (summaryChips.length < 3) problems.push('summary chip count ' + summaryChips.length);
+		for (const el of summaryChips) {
+			const b = el.getBoundingClientRect();
+			if (b.right > vw + 1 || b.left < -1) problems.push('offpage summary ' + (el.textContent || '').trim());
+			if (el.scrollWidth > el.clientWidth + 1) problems.push('clipped summary ' + (el.textContent || '').trim());
+			const style = getComputedStyle(el);
+			if (style.minWidth !== '0px') problems.push('summary min-width = ' + style.minWidth);
+			if (style.overflowWrap !== 'anywhere') problems.push('summary overflow-wrap = ' + style.overflowWrap);
+		}
+		return problems.join("\n");
+	}`
+
+	for _, width := range []int{1280, 375, 320} {
+		if err := h.page.SetViewportSize(width, 900); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.page.Goto(h.baseURL + "/atlas"); err != nil {
+			t.Fatalf("goto atlas at %d: %v", width, err)
+		}
+		raw, err := h.page.Evaluate(layout)
+		if err != nil {
+			t.Fatalf("measure %d: %v", width, err)
+		}
+		if msg, _ := raw.(string); msg != "" {
+			t.Fatalf("atlas chips at %dpx:\n%s", width, msg)
+		}
+	}
+}
