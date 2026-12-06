@@ -383,7 +383,7 @@ The token is read from `NETWEATHER_UI_TOKEN`, `TOKEN_FILE`, or the `nw-fieldtria
 This tool sends periodic requests to third-party sites. That is dual-use, so the limits are **enforced in code**, not documented and hoped for:
 
 - 30s minimum interval per host, not configurable lower
-- Per-host concurrency 1, a global rate ceiling (20 req/s steady, ramped from 2 req/s over ten minutes), and a 2 GB/day egress budget with a hard stop
+- Per-host concurrency 1, a global rate ceiling (20 req/s steady, ramped from 2 req/s over ten minutes), and a 2 GB/day egress budget that is paced across the UTC day with a hard stop
 - Outbound ports 80/443/53/123/853 only
 - Inbound: `2600` only, and a non-loopback bind requires auth
 - Private ranges blocked after DNS resolution **and** after every redirect

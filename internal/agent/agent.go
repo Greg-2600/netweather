@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,6 +276,10 @@ type Agent struct {
 	// example) has stopped this agent. It is not the operator's pause: the
 	// kill switch is Pause/Resume, and this is the vantage's own allowance.
 	Suspend func() bool
+	// EgressPace reports how long to wait before the next probe so a daily
+	// byte budget spreads across the UTC day instead of running out early.
+	// Nil disables it; Suspend remains the hard stop at the limit.
+	EgressPace func() time.Duration
 	// DNSQuery asks one resolver for one name. It is the seam the divergence
 	// path uses to probe every configured resolver; nil disables divergence.
 	DNSQuery func(ctx context.Context, server, name string) probe.DNSResult
@@ -409,28 +414,61 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 
 	now := a.now()
 
+	type dueTarget struct {
+		target Target
+		at     time.Time
+	}
 	a.mu.Lock()
 	if !a.primed {
 		a.primeLocked(now)
 		a.primed = true
 	}
-	pending := make([]Target, 0, len(a.targets))
+	pending := make([]dueTarget, 0, len(a.targets))
 	for _, t := range a.targets {
-		if at, ok := a.next[t.ID]; ok && now.Before(at) {
+		at := a.next[t.ID]
+		if !at.IsZero() && now.Before(at) {
 			continue
 		}
-		pending = append(pending, t)
+		pending = append(pending, dueTarget{target: t, at: at})
 	}
 	a.mu.Unlock()
+
+	// Oldest due target first. When the daily budget requires a reduced rate,
+	// this keeps the scheduler fair instead of retrying the head of the list
+	// while later targets starve.
+	sort.Slice(pending, func(i, j int) bool {
+		if pending[i].at.Equal(pending[j].at) {
+			return pending[i].target.ID < pending[j].target.ID
+		}
+		return pending[i].at.Before(pending[j].at)
+	})
 
 	batch := make([]store.Probe, 0, len(pending))
 	ran := 0
 
-	for _, t := range pending {
+	for _, due := range pending {
+		t := due.target
 		release, ok := a.Limiter.TryAcquire(t.Host)
 		if !ok {
 			// Another probe for the same registrable domain is in flight.
 			continue
+		}
+
+		// The hard budget stop can arrive mid-step when this batch is large
+		// enough to spend the last of the day's allowance. Stop here rather
+		// than let the rest of the pending batch slip past the limit.
+		if a.Suspend != nil && a.Suspend() {
+			release()
+			break
+		}
+
+		// Daily budget pacing: when the next probe would run ahead of the
+		// even-spend line, end this step and let the next tick re-check.
+		// Sleeping here would hold the whole due batch and make a reference
+		// target wait behind hundreds of others.
+		if a.EgressPace != nil && a.EgressPace() > 0 {
+			release()
+			break
 		}
 
 		// Global rate ceiling: wait out the remainder of the gap before this

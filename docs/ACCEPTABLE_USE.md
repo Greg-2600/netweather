@@ -81,7 +81,7 @@ These are the limits a reviewer should check first. Each is enforced at the stat
 | Per-stage deadline | DNS 5s total, TCP connect 5s, TLS handshake 5s, TTFB 14s, total 15s | Instrument contexts and transport timeouts. One DNS timeout retry is enabled by default inside the same 5s window (`NETWEATHER_DNS_RETRIES`, 0–2; `NETWEATHER_DNS_RETRY_DELAY_MS`, 0–200). Only a timeout is retried — negative answers, policy blocks, and malformed replies are final — so lost UDP datagrams do not flip a healthy anchor while request volume stays bounded |
 | Traceroute | ≤10 runs/hour, on demand only | Rate limiter, no scheduler path |
 | Tor vantages | ≤25 targets and ≥2s spacing per exit, daily MB budget per exit | Vantage policy |
-| Daily egress budget | 2 GB default, hard stop | Byte counter in the dialer. **Implemented:** `NETWEATHER_DAILY_MB` (default 2048, `0` disables) wraps the direct vantage's dialer, so every probe and self-check counts; once spent, the agent stops until UTC midnight and the board carries a banner naming the limit |
+| Daily egress budget | 2 GB default, hard stop | Byte counter in the dialer. **Implemented:** `NETWEATHER_DAILY_MB` (default 2048, `0` disables) wraps the direct vantage's dialer, so every probe and self-check counts. The agent spends the allowance evenly across the UTC day instead of exhausting it in a morning burst; if usage still reaches the cap early, it stops until UTC midnight and the board carries a banner naming the limit |
 | ICMP | Echo request only, never the sole up/down signal | Instrument policy |
 | Private address ranges | RFC1918, loopback, link-local, CGNAT, ULA, metadata IP | Dialer, after DNS and after every redirect |
 
