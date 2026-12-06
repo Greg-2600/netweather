@@ -389,6 +389,9 @@ func serve(lg *logging.Logger) error {
 	ag.MonitorPathBlocked = monitorPathGate.Blocked
 	if directBudget != nil {
 		ag.Suspend = directBudget.Exhausted
+		// Spend the same allowance across the whole UTC day rather than in
+		// one morning burst that leaves the board blind until midnight.
+		ag.EgressPace = directBudget.Pace
 	}
 
 	// The global request ceiling from DESIGN.md §6.2: 20 req/s by default and
