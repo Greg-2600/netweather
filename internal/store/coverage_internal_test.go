@@ -3,6 +3,7 @@ package store //nolint:testpackage // exercises unexported helpers and their err
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -201,6 +202,9 @@ func TestReadMethodsReportMalformedRows(t *testing.T) {
 
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	// Scope history is filtered to the hour-of-week buckets in SQL, so the
+	// malformed row must sit in a bucket that the read actually selects.
+	scopeBucket := now.UTC().Truncate(time.Hour).UnixMilli() / 3600000
 
 	cases := []struct {
 		name  string
@@ -313,8 +317,8 @@ func TestReadMethodsReportMalformedRows(t *testing.T) {
 		{
 			name: "scope history",
 			setup: []string{
-				`CREATE TABLE scope_sample (scope TEXT, scope_value TEXT, bucket TEXT, health INTEGER, coverage INTEGER)`,
-				`INSERT INTO scope_sample VALUES ('global', '', 'bad', 1, 1)`,
+				`CREATE TABLE scope_sample (scope TEXT, scope_value TEXT, bucket INTEGER, health TEXT, coverage INTEGER)`,
+				fmt.Sprintf(`INSERT INTO scope_sample VALUES ('global', '', %d, 'bad', 1)`, scopeBucket),
 			},
 			call: func(s *Store) error { _, err := s.ScopeHistory(ctx, "global", "", now); return err },
 		},
@@ -322,7 +326,7 @@ func TestReadMethodsReportMalformedRows(t *testing.T) {
 			name: "scope coverage history",
 			setup: []string{
 				`CREATE TABLE scope_sample (scope TEXT, scope_value TEXT, bucket INTEGER, health INTEGER, coverage TEXT)`,
-				`INSERT INTO scope_sample VALUES ('global', '', 999999999, 1, 'bad')`,
+				fmt.Sprintf(`INSERT INTO scope_sample VALUES ('global', '', %d, 1, 'bad')`, scopeBucket),
 			},
 			call: func(s *Store) error { _, err := s.ScopeCoverageHistory(ctx, "global", "", now); return err },
 		},
