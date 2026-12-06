@@ -48,6 +48,8 @@ type recordingSink struct {
 	failures   []string
 	upsertErr  error
 	successErr error
+	failureErr error
+	attempts   int
 }
 
 func (s *recordingSink) UpsertExternalEvents(_ context.Context, events []store.ExternalEvent) error {
@@ -83,8 +85,18 @@ func (s *recordingSink) RecordFeedSuccess(context.Context, string, time.Time) er
 func (s *recordingSink) RecordFeedFailure(_ context.Context, _, detail string, _ time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.attempts++
+	if s.failureErr != nil {
+		return s.failureErr
+	}
 	s.failures = append(s.failures, detail)
 	return nil
+}
+
+func (s *recordingSink) failureAttempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attempts
 }
 
 func (s *recordingSink) SetFeedNextPoll(context.Context, string, time.Time) error { return nil }

@@ -68,7 +68,10 @@ func (s *Store) MarkAtypicalDay(ctx context.Context, day, scope, scopeValue, sou
 		return 0, fmt.Errorf("store: atypical day %s: %w", day, err)
 	}
 
-	deleted, _ := res.RowsAffected()
+	deleted, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: atypical day %s rows: %w", day, err)
+	}
 	return deleted, nil
 }
 

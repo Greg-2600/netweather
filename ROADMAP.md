@@ -391,7 +391,7 @@ compiled cadence for every feed.
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Later** | `svc-booking`, `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer` now use path `/robots.txt`; an automatic fallback for every bot-wall target is still later work |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Implemented** | The Helm values and raw Kubernetes manifest carry the feed list, cadence and timeout overrides, IODA lookback and level limit, provider endpoints, and the statuspage, Atlas, and RIS inputs. Empty defaults keep feeds opt-in; the manifest's Radar and Atlas credentials are optional secret references |
-| Atlas sections header navigation | **Later** | An open question whether to remove the sections navigation from the Atlas header |
+| Atlas sections header navigation | **Implemented** | The duplicate section jump list is removed from the Atlas header. The page keeps its section ids and the map, board, search, and detail panels as the primary path, and an offline page test pins the absence of the header nav |
 | `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
 | k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
 
