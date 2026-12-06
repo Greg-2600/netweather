@@ -1122,8 +1122,12 @@ enclosing `<details>` when a live update turns an up tile into a problem.
 disclosure, "Tor exits". It is read only and built from facts the monitor already
 stores: each Tor vantage registers as `tor-<cc>` after its exit country was
 verified through the proxy (section 5.7), so the country is the vantage id, the
-target count is the number of `target_state` rows for that vantage, and last seen
-is the newest `last_probe_at`. A vantage that has not probed yet is listed as
+target count is the number of `target_state` rows for that vantage, the
+unmeasurable count is how many of those rows carry `measurability =
+'unmeasurable'` for that exit, and last seen is the newest `last_probe_at`. The
+unmeasurable count is shown in parentheses only when non zero, so a fully
+measurable exit stays quiet, and it never changes the target total. A vantage
+that has not probed yet is listed as
 "no probes yet" and never given a time. When no Tor vantage runs the panel says
 "Tor probing is not active." An unpinned single Tor vantage is labelled "Exit
 country not pinned" instead of guessing a country. Only vantages this process is

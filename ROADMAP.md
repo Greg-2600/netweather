@@ -443,9 +443,10 @@ the transitional `target.measurability` alias, but readers use `target_state`.
    non empty `measurability_reason`, on each vantage row, while the top level
    field follows the request vantage.
 7. Optional follow ups: **Partly done**. The target level alias is dropped
-   (migration `0030`); every reader and writer uses `target_state`. Spending the
-   25 target Tor budget on measurable hosts first and counting unmeasurable
-   targets per exit in the footer remain open.
+   (migration `0030`); every reader and writer uses `target_state`. The footer
+   now counts unmeasurable targets per Tor exit from that same row, without
+   changing the target total or adding a schema change. Spending the 25 target
+   Tor budget on measurable hosts first remains open.
 
 Acceptance so far: offline tests cover the migration backfill, a local
 refresh, a non-primary refresh that leaves the alias and local row alone,
@@ -456,8 +457,8 @@ and skipped targets omitted from the matching work list. The query cutover is
 covered by a Tor-only and a local-only wall fixture across the board, health,
 coverage, verdict, scope, metrics, and doctor readers. UI and API exposure is
 covered by store, web, and API tests for a target that is unmeasurable only on
-Tor and ok on local, the escaped reason, the quiet section naming, and the
-request vantage alias.
+Tor and ok on local, the escaped reason, the quiet section naming, the request
+vantage alias, and the per exit footer count that stays quiet at zero.
 
 ---
 

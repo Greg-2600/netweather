@@ -315,6 +315,12 @@ changed between two images without it.
 
 ### Changed
 
+- The Tor exits footer now counts how many of an exit's probed targets are
+  `unmeasurable` on that exit, shown in parentheses only when non zero. The
+  target total still counts every probed target, so an exit that cannot see a
+  host is visible without pretending the host was not probed. The count comes
+  from the existing per-vantage `target_state.measurability` column, so there is
+  no migration and no new network call.
 - The reference Helm chart now keeps the data PVC on `helm uninstall` with
   `helm.sh/resource-policy: keep` and rejects the reserved
   `NETWEATHER_UI_TOKEN`, `NETWEATHER_TOR`, and `NETWEATHER_TOR_SOCKS` keys under
