@@ -434,6 +434,9 @@ changed between two images without it.
   "Up (reachability only)", "Unmeasurable", and "Quarantined" wrap inside the
   border instead of painting past it, and the row stays aligned at 375px and
   1280px.
+- The Atlas header chips (live pill, verdict, health index, and version) and
+  the board state chips wrap long text inside their borders instead of
+  spilling past them at phone and desktop widths.
 - The Atlas header filter is removed. It did not change the map, and the
   markup, script, and style that only served it are gone.
 - The pin panel no longer offers "Open the full view". A browser has no
