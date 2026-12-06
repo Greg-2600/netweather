@@ -117,7 +117,12 @@ func ParseCountryAnchors(body string) []Entry {
 // because the generated fleet already asks them; an IDN generic TLD keeps XN
 // because it is not a country.
 func isCountryTLD(name string) bool {
-	if strings.Contains(name, ".") || name == "" {
+	if strings.Contains(name, ".") || !validNSName(name) {
+		return false
+	}
+	// The generated id is a stable key with the same shape as a seed id, so a
+	// label too long for that key is skipped rather than emitted invalid.
+	if !idRE.MatchString("cctld-" + name) {
 		return false
 	}
 	if strings.HasPrefix(name, "xn--") {

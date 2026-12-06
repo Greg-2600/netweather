@@ -195,7 +195,10 @@ func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
 	}
-	probeID, _ := res.LastInsertId()
+	probeID, err := res.LastInsertId()
+	if err != nil {
+		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
+	}
 
 	up, degraded, down, blocked, unknown := counters(p.State)
 	if _, err := tx.ExecContext(ctx, `
@@ -313,25 +316,26 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 	// inserted just above, so it is the newest row.
 	recentFails := 0
 	blockedStreak := 0
-	recent, errRecent := recentObservations(ctx, tx, p.TargetID, p.VantageID)
-	if errRecent == nil {
-		for i, row := range recent {
-			if row.state == state.Down {
-				if i < 3 {
-					recentFails++
-				}
+	recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
+	if recentErr != nil {
+		return nil, recentErr
+	}
+	for i, row := range recent {
+		if row.state == state.Down {
+			if i < 3 {
+				recentFails++
 			}
 		}
-		if p.State == state.Blocked && len(recent) > 0 {
-			sig := recent[0].signature
-			blockedStreak = 1
-			for _, row := range recent[1:] {
-				if row.state == state.Blocked && row.signature == sig {
-					blockedStreak++
-					continue
-				}
-				break
+	}
+	if p.State == state.Blocked && len(recent) > 0 {
+		sig := recent[0].signature
+		blockedStreak = 1
+		for _, row := range recent[1:] {
+			if row.state == state.Blocked && row.signature == sig {
+				blockedStreak++
+				continue
 			}
+			break
 		}
 	}
 
