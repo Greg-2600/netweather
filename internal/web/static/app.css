@@ -239,6 +239,9 @@ body.auth {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 0.2rem 0.65rem;
@@ -246,7 +249,8 @@ body.auth {
   color: var(--muted);
 }
 
-.chip b { color: var(--text); }
+.chip .label { min-width: 0; overflow-wrap: anywhere; }
+.chip b { flex: none; color: var(--text); }
 
 /* Grouping toggle: the board is about "airlines are down" only when the
    reader chose that lens (DESIGN.md §10.2). */
@@ -1329,7 +1333,7 @@ tr.small-coverage { color: var(--muted); }
 .live-pill[data-state="live"] { color: var(--up); border-color: var(--up); }
 .live-pill[data-state="retrying"] { color: var(--down); border-color: var(--down); }
 .live-pill, .atlas-bar > .verdict, .atlas-bar > .ihi-chip, .atlas-brand-tag {
-  flex: 0 0 auto; max-width: 100%;
+  flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
 }
 .atlas-bar > .muted { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 

@@ -539,3 +539,55 @@ func TestAtlasAssetsDropTheFilterAndFullView(t *testing.T) {
 		}
 	}
 }
+
+func TestAtlasAndSummaryChipsWrapInsideTheirBoxes(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	rule := func(selector string) string {
+		t.Helper()
+		start := strings.Index(css, selector+" {")
+		if start < 0 {
+			t.Fatalf("app.css has no rule for %q", selector)
+		}
+		start += len(selector) + 1
+		end := strings.IndexByte(css[start:], '}')
+		if end < 0 {
+			t.Fatalf("app.css rule for %q has no close brace", selector)
+		}
+		return css[start : start+end]
+	}
+
+	for _, tc := range []struct {
+		selector string
+		want     []string
+	}{
+		{
+			selector: ".live-pill, .atlas-bar > .verdict, .atlas-bar > .ihi-chip, .atlas-brand-tag",
+			want:     []string{"flex: 0 0 auto", "min-width: 0", "max-width: 100%", "overflow-wrap: anywhere"},
+		},
+		{
+			selector: ".atlas-bar > .muted",
+			want:     []string{"min-width: 0", "max-width: 100%", "overflow-wrap: anywhere"},
+		},
+		{
+			selector: ".chip",
+			want:     []string{"display: inline-flex", "min-width: 0", "max-width: 100%", "overflow-wrap: anywhere"},
+		},
+		{
+			selector: ".chip .label",
+			want:     []string{"min-width: 0", "overflow-wrap: anywhere"},
+		},
+	} {
+		block := rule(tc.selector)
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("rule %q missing %q", tc.selector, want)
+			}
+		}
+	}
+}
