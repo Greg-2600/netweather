@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Greg-2600/netweather/internal/agent"
 	"github.com/Greg-2600/netweather/internal/fakeinternet"
@@ -140,12 +142,64 @@ func TestInstrumentsCheckReturnsAnUnclassifiedTransportError(t *testing.T) {
 	}
 }
 
+func TestInstrumentsCheckReportsAClassOnlyFailure(t *testing.T) {
+	t.Parallel()
+
+	// ICMP partial loss reports a class with no underlying error. Preflight
+	// must still fail the target and name the class.
+	ping := &probe.ICMP{
+		Count:   2,
+		Timeout: 50 * time.Millisecond,
+		Open: func() (probe.EchoTransport, error) {
+			return &partialEcho{reply: map[int]bool{1: true}}, nil
+		},
+		Resolve: func(context.Context, string) (netip.Addr, error) {
+			return netip.MustParseAddr("192.0.2.9"), nil
+		},
+	}
+	checker := preflight.New(agent.Instruments{ICMP: ping})
+
+	target := agent.Target{ID: "lossy", Instrument: "icmp", Address: "anchor.example"}
+	err := checker.Check(context.Background(), target)
+	if err == nil || err.Error() != "icmp_loss_partial" {
+		t.Fatalf("error = %v, want icmp_loss_partial", err)
+	}
+}
+
 func TestWriteReturnsAWriterError(t *testing.T) {
 	t.Parallel()
 
 	err := preflight.Write(failingWriter{}, []preflight.Report{{Target: "ok", Detail: "ok"}})
 	if err == nil {
 		t.Fatal("Write hid the writer error")
+	}
+}
+
+func TestWriteReturnsAWriterErrorFromAFlushedRow(t *testing.T) {
+	t.Parallel()
+
+	// A formfeed makes tabwriter flush the row immediately, so the writer error
+	// surfaces from the row write rather than the final Flush.
+	err := preflight.Write(failingWriter{}, []preflight.Report{{Target: "ok\f"}})
+	if err == nil {
+		t.Fatal("Write hid the row writer error")
+	}
+}
+
+func TestWriteUsesAPlaceholderForAnEmptyDetail(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	if err := preflight.Write(&out, []preflight.Report{{Target: "ok"}}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output lines = %q", lines)
+	}
+	fields := strings.Fields(lines[1])
+	if len(fields) != 3 || fields[2] != "-" {
+		t.Fatalf("row = %q, want an empty-detail placeholder", lines[1])
 	}
 }
 
@@ -170,6 +224,28 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("write failed")
+}
+
+// partialEcho answers only the sequence numbers in reply.
+type partialEcho struct {
+	reply map[int]bool
+	seq   int
+}
+
+func (e *partialEcho) SendEcho(_ netip.Addr, _, seq int) error {
+	e.seq = seq
+	return nil
+}
+
+func (e *partialEcho) Recv(time.Time) (netip.Addr, probe.TraceMessage, error) {
+	if !e.reply[e.seq] {
+		return netip.Addr{}, probe.TraceMessage{}, errors.New("timeout")
+	}
+	return netip.MustParseAddr("192.0.2.9"), probe.TraceMessage{Kind: "echo_reply", Seq: e.seq}, nil
+}
+
+func (e *partialEcho) Close() error {
+	return nil
 }
 
 func startInternet(t *testing.T) *fakeinternet.Internet {
