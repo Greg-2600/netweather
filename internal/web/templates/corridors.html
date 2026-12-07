@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -21,7 +22,7 @@
     <a class="nav" href="/map">Map</a>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">Corridors</h1>
     <p class="muted" data-testid="corridors-summary">
       One row per configured path pair. A step change is judged against the
@@ -84,9 +85,9 @@
     <table class="probes" id="corridor-table" data-testid="corridors">
       <thead>
         <tr>
-          <th>Corridor</th><th>Path</th><th>RTT</th><th>Baseline</th>
-          <th>24h</th><th>Loss</th><th>Sampled</th><th>State</th>
-          <th>Since</th><th>Detail</th>
+          <th scope="col">Corridor</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
+          <th scope="col">24h</th><th scope="col">Loss</th><th scope="col">Sampled</th><th scope="col">State</th>
+          <th scope="col">Since</th><th scope="col">Detail</th>
         </tr>
       </thead>
       <tbody>

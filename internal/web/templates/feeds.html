@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -22,7 +23,7 @@
     <a class="nav" href="/map">Map</a>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">Feeds</h1>
     <p class="muted" data-testid="feeds-summary">
       External corroboration sources. A feed is evidence, not a verdict: it
@@ -35,7 +36,7 @@
     {{if .Feeds}}
     <table class="probes" data-testid="feed-list">
       <thead>
-        <tr><th>Feed</th><th>Last OK</th><th>Next poll</th><th>Failures</th><th>Status</th></tr>
+        <tr><th scope="col">Feed</th><th scope="col">Last OK</th><th scope="col">Next poll</th><th scope="col">Failures</th><th scope="col">Status</th></tr>
       </thead>
       <tbody>
         {{range .Feeds}}
@@ -61,7 +62,7 @@
     <h2 class="page-title">Recent external events</h2>
     <table class="probes" data-testid="event-list">
       <thead>
-        <tr><th>Feed</th><th>Evidence</th><th>Kind</th><th>Severity</th><th>Country</th><th>ASN</th><th>Started</th><th>Ended</th><th>Observed</th></tr>
+        <tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Severity</th><th scope="col">Country</th><th scope="col">ASN</th><th scope="col">Started</th><th scope="col">Ended</th><th scope="col">Observed</th></tr>
       </thead>
       <tbody>
         {{range .Events}}
