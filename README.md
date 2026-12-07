@@ -92,7 +92,7 @@ Everything builds and tests with one command: **`go run ./internal/devtool verif
 mkdir -p data secrets
 printf '%s' "$(openssl rand -hex 32)" > secrets/ui_token
 chmod 600 secrets/ui_token
-sudo chown -R 65532:65532 data   # Linux bind mounts only; the image owns /data
+sudo chown -R 65532:65532 data secrets   # Linux bind mounts only; the container runs as UID 65532
 docker compose up -d
 ```
 
