@@ -28,11 +28,12 @@ const RISLiveWSFeed = "ris-live-ws"
 const DefaultRISLiveWSURL = "wss://ris-live.ripe.net/v1/ws/?client=netweather"
 
 const (
-	defaultWSFlushEvery  = 10 * time.Second
-	defaultWSDialBackoff = time.Second
-	defaultWSMaxBackoff  = time.Minute
-	defaultWSReadBuffer  = 1 << 20
-	defaultWSBatchSize   = 128
+	defaultWSFlushEvery       = 10 * time.Second
+	defaultWSDialBackoff      = time.Second
+	defaultWSMaxBackoff       = time.Minute
+	defaultWSReadBuffer       = 1 << 20
+	defaultWSBatchSize        = 128
+	defaultWSHandshakeTimeout = 10 * time.Second
 )
 
 // WSConn is the narrow part of a WebSocket connection the stream needs. Both
@@ -68,6 +69,10 @@ type RISLiveWS struct {
 	// ReconnectBase and ReconnectMax bound the backoff after a disconnect.
 	ReconnectBase time.Duration
 	ReconnectMax  time.Duration
+	// HandshakeTimeout bounds the TCP/TLS/WebSocket opening handshake. Without
+	// it an upstream that accepts the socket and then stalls can pin the
+	// stream forever, because the library's handshake read takes no context.
+	HandshakeTimeout time.Duration
 	// MaxBatch caps one write, so a busy firehose cannot grow memory without
 	// bound while the store is slow.
 	MaxBatch int
@@ -114,6 +119,13 @@ func (r *RISLiveWS) reconnectMax() time.Duration {
 		return defaultWSMaxBackoff
 	}
 	return r.ReconnectMax
+}
+
+func (r *RISLiveWS) handshakeTimeout() time.Duration {
+	if r.HandshakeTimeout <= 0 {
+		return defaultWSHandshakeTimeout
+	}
+	return r.HandshakeTimeout
 }
 
 func (r *RISLiveWS) maxBatch() int {
@@ -436,6 +448,14 @@ func (r *RISLiveWS) open(ctx context.Context) (WSConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("feeds: ris-live-ws dial: %w", err)
 	}
+	// newClient's handshake read does not take a context, so bound the whole
+	// open sequence at the socket. The deadline is cleared after the upgrade:
+	// this connection is meant to stay open for hours, and a stale read
+	// deadline would kill the first frame.
+	if err := netConn.SetDeadline(time.Now().Add(r.handshakeTimeout())); err != nil {
+		_ = netConn.Close()
+		return nil, fmt.Errorf("feeds: ris-live-ws deadline: %w", err)
+	}
 
 	var rwc io.ReadWriteCloser = netConn
 	if u.Scheme == "wss" {
@@ -459,6 +479,10 @@ func (r *RISLiveWS) open(ctx context.Context) (WSConn, error) {
 	if err != nil {
 		_ = rwc.Close()
 		return nil, fmt.Errorf("feeds: ris-live-ws handshake: %w", err)
+	}
+	if err := netConn.SetDeadline(time.Time{}); err != nil {
+		_ = rwc.Close()
+		return nil, fmt.Errorf("feeds: ris-live-ws deadline: %w", err)
 	}
 	return ws, nil
 }

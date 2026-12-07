@@ -566,3 +566,61 @@ func TestRISLiveWSOpenHandshakePaths(t *testing.T) {
 		}
 	})
 }
+
+func TestRISLiveWSOpenHandshakeIsBounded(t *testing.T) {
+	t.Parallel()
+
+	// Accept the TCP connection but never answer the WebSocket upgrade. The
+	// handshake read in x/net/websocket takes no context, so without a socket
+	// deadline open would wait forever.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+
+	dialer := &netx.Dialer{
+		Policy:   netx.DefaultPolicy(),
+		Resolver: fixedResolver{},
+		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
+		},
+	}
+	stream := &RISLiveWS{
+		URL:              "ws://example.com/stream",
+		Dialer:           dialer,
+		HandshakeTimeout: 50 * time.Millisecond,
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := stream.open(context.Background())
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("open accepted a stalled handshake")
+		}
+		if !strings.Contains(err.Error(), "handshake") {
+			t.Fatalf("error = %v, want a handshake timeout", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("open did not return; the handshake has no deadline")
+	}
+
+	select {
+	case conn := <-accepted:
+		_ = conn.Close()
+	case <-time.After(time.Second):
+	}
+}
