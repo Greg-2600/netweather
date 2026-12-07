@@ -3,13 +3,39 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // compressionThreshold is the documented cut-off: JSON under 1 KiB is not worth
 // the header and CPU, and a small response compressed is usually larger.
 const compressionThreshold = 1024
+
+// gzipWriterPool reuses compressors between responses. A default gzip.Writer
+// allocates the flate hash tables, about 1 MiB, so paying that per API response
+// is the largest allocation in the HTTP path. Reset makes a used writer safe to
+// hand to the next request; the pool is bounded by the number of Ps and the
+// garbage collector, so a burst cannot pin an unbounded amount.
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		return gzip.NewWriter(io.Discard)
+	},
+}
+
+func getGzipWriter(w io.Writer) *gzip.Writer {
+	zw := gzipWriterPool.Get().(*gzip.Writer)
+	zw.Reset(w)
+	return zw
+}
+
+func putGzipWriter(zw *gzip.Writer) {
+	// Drop the reference to the response before parking the writer, so a
+	// pooled compressor cannot keep a handler's writer alive.
+	zw.Reset(io.Discard)
+	gzipWriterPool.Put(zw)
+}
 
 // compressibleType limits compression to bodies where gzip reliably helps and
 // the client expects it. SSE is explicitly excluded: compression buffers, and a
@@ -108,19 +134,28 @@ func (w *compressWriter) Write(p []byte) (int, error) {
 		return w.writeNow(p)
 	}
 
-	w.buf.Write(p)
-	if w.buf.Len() < compressionThreshold {
+	// Buffer only enough to make the threshold decision. Keeping the rest out
+	// of the buffer bounds it at compressionThreshold even when a handler
+	// writes a whole multi-megabyte JSON body in one call.
+	room := compressionThreshold - w.buf.Len()
+	if len(p) < room {
+		w.buf.Write(p)
 		return len(p), nil
 	}
+	w.buf.Write(p[:room])
 
 	w.Header().Set("Content-Encoding", "gzip")
 	w.commitHeader()
-	w.gz = gzip.NewWriter(w.ResponseWriter)
+	w.gz = getGzipWriter(w.ResponseWriter)
 	if _, err := w.gz.Write(w.buf.Bytes()); err != nil {
 		return 0, err
 	}
 	w.buf.Reset()
-	return len(p), nil
+	if len(p) == room {
+		return len(p), nil
+	}
+	n, err := w.gz.Write(p[room:])
+	return room + n, err
 }
 
 func (w *compressWriter) writeNow(p []byte) (int, error) {
@@ -165,7 +200,10 @@ func (w *compressWriter) Close() error {
 	w.closed = true
 
 	if w.gz != nil {
-		return w.gz.Close()
+		err := w.gz.Close()
+		putGzipWriter(w.gz)
+		w.gz = nil
+		return err
 	}
 	if w.disabled || w.buf.Len() == 0 {
 		// A handler that wrote only a status still needs its headers sent.
