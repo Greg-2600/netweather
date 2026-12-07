@@ -3,8 +3,6 @@ package web
 import (
 	"net/http"
 	"strings"
-
-	"github.com/Greg-2600/netweather/internal/board"
 )
 
 // handleLogo serves a cached target favicon from this instance. It validates
@@ -29,21 +27,11 @@ func (s *server) handleLogo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := s.deps.Source.Snapshot(r.Context())
+	target, found, err := s.lookupTarget(r.Context(), rest)
 	if err != nil {
-		s.deps.Logger.Warn("logo snapshot failed", "event", "logo_failed", "component", "http", "error", err)
+		s.deps.Logger.Warn("logo target lookup failed", "event", "logo_failed", "component", "http", "error", err)
 		http.Error(w, "board unavailable", http.StatusServiceUnavailable)
 		return
-	}
-
-	var target board.Target
-	found := false
-	for _, t := range targets {
-		if t.ID == rest {
-			target = t
-			found = true
-			break
-		}
 	}
 	if !found {
 		http.Error(w, "not found", http.StatusNotFound)
