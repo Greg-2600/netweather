@@ -151,8 +151,10 @@ func squarifySectors(items []sqSector, x, y, w, h float64) {
 	bestRatio := math.Inf(1)
 	rowSum := 0.0
 	for len(rest) > 0 {
-		newRow := append([]sqSector{}, row...)
-		newRow = append(newRow, rest[0])
+		// Append in place and only commit the longer slice when the ratio
+		// improves. The old copy-on-try made the squarify pass quadratic in
+		// allocations for a large sector.
+		newRow := append(row, rest[0])
 		newRowSum := rowSum + rest[0].area
 		ratio := worstRatioSector(newRow, newRowSum, w, h)
 		if ratio < bestRatio {
@@ -270,8 +272,9 @@ func squarifyItems(items []sqItem, x, y, w, h float64) {
 	bestRatio := math.Inf(1)
 	rowSum := 0.0
 	for len(rest) > 0 {
-		newRow := append([]sqItem{}, row...)
-		newRow = append(newRow, rest[0])
+		// See squarifySectors: commit the append only when it improves the
+		// aspect ratio, instead of cloning the row on every trial.
+		newRow := append(row, rest[0])
 		newRowSum := rowSum + rest[0].area
 		ratio := worstRatio(newRow, newRowSum, w, h)
 		if ratio < bestRatio {

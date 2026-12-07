@@ -852,7 +852,11 @@ func groupBy(targets []board.Target, mode string) []groupView {
 
 	groups := make([]groupView, 0, len(order))
 	for _, name := range order {
-		members := board.Order(byName[name])
+		// The only caller hands groupBy a fleet already ordered by
+		// board.Order, and appending preserves that order inside each group.
+		// Copying every group through board.Order again only to sort it back
+		// into the same order is pure allocation.
+		members := byName[name]
 		worst := members[0].State // members are already severity-ordered
 
 		healthy := true
@@ -4065,16 +4069,23 @@ type ihiView struct {
 	Note    string
 }
 
+// ihiViewFromHealth wraps an already-computed index for the /ihi page and the
+// atlas section, so both surfaces show the same number without recomputing it.
+func (s *server) ihiViewFromHealth(health healthView) ihiView {
+	view := ihiView{Version: s.deps.Version, Health: health}
+	if s.deps.Health == nil {
+		view.Note = "The health index is not configured on this instance."
+	}
+	return view
+}
+
 // buildIHIView assembles the index and its component breakdown. The atlas
 // shows the same number and the same explicit "not configured" note.
 func (s *server) buildIHIView(ctx context.Context) ihiView {
-	view := ihiView{Version: s.deps.Version}
 	if s.deps.Health == nil {
-		view.Note = "The health index is not configured on this instance."
-	} else {
-		view.Health = toHealthView(s.deps.Health.Build(ctx))
+		return s.ihiViewFromHealth(healthView{})
 	}
-	return view
+	return s.ihiViewFromHealth(toHealthView(s.deps.Health.Build(ctx)))
 }
 
 // handleIHI is the page behind the board's index chip. It carries the same
