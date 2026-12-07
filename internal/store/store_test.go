@@ -984,6 +984,121 @@ func TestFoldBuildsHourlyAndDaily(t *testing.T) {
 	}
 }
 
+func TestFoldRefoldsJustClosedHour(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	closed := now.Add(-90 * time.Minute) // the 11:00 hour, just closed
+	if err := s.Record(ctx, []store.Probe{probeAt(closed, state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// A probe can land just after the hour boundary with a timestamp inside
+	// the hour that was already folded. The next pass must still see it.
+	if err := store.UpsertRollup5mForTest(ctx, s, "t1", "local", closed.Add(10*time.Minute), 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	hour, err := s.RollupFor(ctx, "1h", "t1", "local", closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 3 {
+		t.Fatalf("hourly n = %d, want 3 (late bucket not re-folded)", hour.N)
+	}
+}
+
+func TestFoldFoldsNewlyClosedHour(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	if err := s.Record(ctx, []store.Probe{probeAt(now.Add(-90*time.Minute), state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// This probe is in the still-open 12:00 hour, so the first fold leaves it
+	// at the 5-minute resolution. It must appear once that hour closes.
+	newlyClosed := now.Add(-20 * time.Minute) // 12:10
+	if err := s.Record(ctx, []store.Probe{probeAt(newlyClosed, state.Down)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	hour, err := s.RollupFor(ctx, "1h", "t1", "local", newlyClosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 1 || hour.Down != 1 {
+		t.Fatalf("newly closed hour = %+v, want the one down probe", hour)
+	}
+}
+
+func TestFoldReopenRebuildsWindow(t *testing.T) {
+	ctx := context.Background()
+
+	path := filepath.Join(t.TempDir(), "netweather.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	seed(t, s)
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	old := now.Add(-30 * time.Hour)
+	if err := s.Record(ctx, []store.Probe{probeAt(old, state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a 5-minute bucket missed by a crash or an earlier failure.
+	if err := store.UpsertRollup5mForTest(ctx, s, "t1", "local", old.Add(15*time.Minute), 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("store.Open after restart: %v", err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	// A fresh process has no fold watermark, so it must fold the full window
+	// once and pick the missed bucket up.
+	if _, err := reopened.Fold(ctx, now.Add(20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	hour, err := reopened.RollupFor(ctx, "1h", "t1", "local", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 4 {
+		t.Fatalf("hourly n after restart = %d, want 4", hour.N)
+	}
+}
+
 func TestPruneAppliesRetention(t *testing.T) {
 	t.Parallel()
 
