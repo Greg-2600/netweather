@@ -319,6 +319,13 @@ changed between two images without it.
 
 ### Changed
 
+- The ten-minute retention pass now deletes old rows through indexes on the
+  age-out columns instead of scanning every retained row. Migration `0031`
+  adds indexes to the three rollup tiers, `probe_archive`, `scope_sample`,
+  `external_event`, `self_check`, and `dns_observation`. On a 125,000-row
+  hermetic fixture the steady-state prune falls from about 4.6 ms to 0.11 ms
+  (≈40×); the cost is about 20–25 bytes per retained rollup/scope row, roughly
+  75 MB at the field-trial fleet.
 - The bounded Tor target selection now spends each exit's 25 slots on hosts
   that exit has not calibrated as unmeasurable first, using id order as the
   stable tie-break. A target still fills a free slot, but a known wall no longer

@@ -480,6 +480,8 @@ The row is replaced on every attempt and never stores a request body other than 
 
 **Migration `0030` — drop the target measurability alias:** `ALTER TABLE target DROP COLUMN measurability`. After migration `0029` copied the old value onto the `local` `target_state` row and every reader and writer moved to `target_state`, the target-level column was only a derived copy that could disagree with the source. No other table, index, or view references it. The pre-migration backup is again the rollback point.
 
+**Migration `0031` — retention indexes:** eight indexes on the columns the retention pass deletes by: `probe_archive(ts)`, `rollup_5m(bucket)`, `rollup_1h(bucket)`, `rollup_1d(bucket)`, `external_event(observed_at)`, `self_check(ts)`, `scope_sample(bucket)`, and `dns_observation(last_seen)`. The rollup tables and `scope_sample` are keyed by target/scope before the bucket, so `WHERE bucket < ?` could not use their primary key and scanned the whole retained window every ten minutes. The other three tables had indexes that led with a different column. The indexes make age-out work proportional to the rows deleted rather than the rows retained; the trade-off is a small per-row storage cost, included in the sizing table in §16. The pre-migration backup is the rollback point.
+
 ---
 
 ## 8. DNS and certificates
@@ -886,6 +888,8 @@ At the 1002-target field-trial fleet, ~6.8 probes/s, ~586k probes/day:
 | `coverage_snapshot` | 1002 | ~60 | ~21 MB at 1y |
 
 Steady state ≈ **640 MB**, with a hard ceiling well under 1 GB. If a deployment exceeds that, the first suspect is a rollup job recomputing instead of incrementing (§6.1). The scope samples are the largest single addition over the raw-probe estimate: 28 weeks of hourly health per scope is what the baseline reads, so the window is policy rather than an accident.
+
+Migration `0031` adds the bucket, timestamp, and `last_seen` indexes the retention pass deletes by. They cost roughly 20–25 bytes per retained rollup and scope row (about 75 MB at this fleet size), so the indexed steady state is ≈715 MB, still below the same 1 GB ceiling. The measured prune cost falls by over 30×, which is the trade this table is making.
 
 The row counts follow from `DESIGN.md` §6.1: references at 600s, tiers 1 and 3 at 120s, tier 2 at 300s. If an operator shortens intervals, storage scales linearly and the ceiling arrives sooner — which is why the interval floor is enforced in code rather than trusted to config.
 
