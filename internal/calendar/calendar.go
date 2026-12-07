@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -20,6 +21,11 @@ import (
 // DateLayout is the only accepted date shape. A time zone is deliberately not
 // accepted: a calendar day is a UTC day, the same key the baseline uses.
 const DateLayout = "2006-01-02"
+
+// MaxFileBytes bounds the calendar file before it is read or parsed, matching
+// the target-config limit. A calendar has at most one short line per day, so a
+// larger file is a typo or a symlink to the wrong file, not a real calendar.
+const MaxFileBytes = 1 << 20
 
 // Entry is one atypical day. Regions narrow the exclusion to country scopes;
 // an empty list applies the day to every scope.
@@ -36,12 +42,31 @@ type File struct {
 // Load reads and validates a calendar file. An absent file is reported as
 // (nil, nil): no calendar is a normal deployment, not a startup failure.
 func Load(path string) ([]Entry, error) {
-	raw, err := os.ReadFile(path) // #nosec G304 -- operator-supplied NETWEATHER_CALENDAR.
+	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("calendar: %w", err)
+	}
+	if info.Size() > MaxFileBytes {
+		return nil, fmt.Errorf("calendar: %s is %d bytes; limit is %d", path, info.Size(), MaxFileBytes)
+	}
+
+	f, err := os.Open(path) // #nosec G304 -- operator-supplied NETWEATHER_CALENDAR.
+	if err != nil {
+		return nil, fmt.Errorf("calendar: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	// Read one byte past the cap so a file that grew after Stat is still
+	// refused without buffering the whole thing.
+	raw, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("calendar: %w", err)
+	}
+	if len(raw) > MaxFileBytes {
+		return nil, fmt.Errorf("calendar: %s is larger than %d bytes", path, MaxFileBytes)
 	}
 	return Parse(raw)
 }
@@ -49,6 +74,10 @@ func Load(path string) ([]Entry, error) {
 // Parse validates calendar YAML. Unknown fields are refused, because a typo
 // that silently does nothing is worse than a startup error.
 func Parse(raw []byte) ([]Entry, error) {
+	if len(raw) > MaxFileBytes {
+		return nil, fmt.Errorf("calendar: input is %d bytes; limit is %d", len(raw), MaxFileBytes)
+	}
+
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 
