@@ -135,14 +135,12 @@ changed between two images without it.
   every embedded file for active content or external references.
 
 - An offline accessibility rules pass covers the Atlas, board, login, incidents
-  list, incident detail, and target detail pages on every change: one heading,
-  a skip link to the main landmark, scoped table headers, labelled controls, and
-  machine-readable timeline times. Atlas gained the skip link, the `main`
-  landmark id, scoped headers, and an explicitly associated filter label, and
-  its embedded board no longer introduces a second `main` landmark. The
-  incidents list gained the skip link, the `main` landmark id, and scoped
-  headers. The target detail page gained the skip link, the `main` landmark id,
-  and scoped headers. No dependency or browser requirement was added.
+  list, incident detail, target detail, map, hubs, world, corridors, coverage,
+  feeds, IHI, and diagnostics pages on every change: one heading, a skip link
+  to the main landmark, a scope on every table header, labelled controls, and
+  machine-readable timeline times. The legacy pages gained the same skip link
+  and `main` landmark id as the primary views, and their column and row headers
+  now declare `scope`. No dependency or browser requirement was added.
 - Operators can declare maintenance windows through `POST /api/v1/maintenance`
   and see them, with affected components and planned/completed state, on the
   incidents page alongside real incidents. A window is context only: it never

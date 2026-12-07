@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -22,7 +23,7 @@
     <span class="muted small" data-testid="version">{{.Version}}</span>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">Diagnostics</h1>
     <p class="muted" data-testid="diagnostics-summary">
       The log ring and the logging setup. The release image has no shell, so
@@ -48,7 +49,7 @@
     <h2 class="section-title">Active debug scopes</h2>
     {{if .Scopes}}
     <table class="probes" data-testid="diagnostics-scopes">
-      <thead><tr><th>ID</th><th>Selectors</th><th>Level</th><th>Expires</th></tr></thead>
+      <thead><tr><th scope="col">ID</th><th scope="col">Selectors</th><th scope="col">Level</th><th scope="col">Expires</th></tr></thead>
       <tbody>
         {{range .Scopes}}
         <tr data-testid="diagnostics-scope">
@@ -70,7 +71,7 @@
     <h2 class="section-title">Recent records</h2>
     {{if .Records}}
     <table class="probes log-table" data-testid="diagnostics-records">
-      <thead><tr><th>Time</th><th>Level</th><th>Message</th><th>Attributes</th></tr></thead>
+      <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th><th scope="col">Attributes</th></tr></thead>
       <tbody>
         {{range .Records}}
         <tr data-testid="diagnostics-record" data-level="{{.Level}}">
