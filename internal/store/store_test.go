@@ -3578,6 +3578,74 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	}
 }
 
+func TestAllTargetVantagesMatchesPerTargetReads(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	if err := s.EnsureVantage(ctx, "tor-1", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertTarget(ctx, store.Target{
+		ID: "t2", Host: "delta.example", Port: 443, Probe: "http",
+		Name: "Delta", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Record(ctx, []store.Probe{
+		probeAt(base, state.Down),
+		{TargetID: "t1", VantageID: "tor-1", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
+		{TargetID: "t2", VantageID: "local", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := s.AllTargetVantages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("targets = %d, want 2", len(all))
+	}
+	for _, id := range []string{"t1", "t2"} {
+		want, err := s.TargetVantages(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := all[id]
+		if len(got) != len(want) {
+			t.Fatalf("%s rows = %d, want %d", id, len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s row %d = %+v, want %+v", id, i, got[i], want[i])
+			}
+		}
+	}
+	if len(all["t1"]) != 2 || all["t1"][0].ID != "local" || all["t1"][1].ID != "tor-1" {
+		t.Fatalf("t1 ordering = %+v", all["t1"])
+	}
+	if _, ok := all["missing"]; ok {
+		t.Fatal("a target with no state row appeared in the fleet map")
+	}
+
+	// A disabled target is not on the board, so its state rows are not part of
+	// the fleet read either.
+	if err := s.DisableTarget(ctx, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	all, err = s.AllTargetVantages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := all["t2"]; ok {
+		t.Fatal("a disabled target appeared in the fleet map")
+	}
+}
+
 func TestFlappingTargetsGetLowConfidenceProbes(t *testing.T) {
 	t.Parallel()
 
