@@ -454,14 +454,16 @@ Configured per target. All optional.
 
 | Check | Passes when |
 |---|---|
-| `status_in` | status ∈ set |
+| `status` | status ∈ set |
 | `body_contains` | substring present (case-insensitive) |
 | `body_not_contains` | substring absent |
 | `body_regex` | regex matches |
 | `title_contains` | `<title>` contains |
 | `header_present` | header exists |
-| `header_value` | header equals |
-| `json_path` | JSON path resolves to expected value |
+| `header_name` | header to compare; required when `header_value` is set |
+| `header_value` | `header_name` equals this value |
+| `json_path` | dot-separated path resolves in the JSON body |
+| `json_value` | value at `json_path`, compared as text (`fmt.Sprint`) |
 | `min_body_bytes` | body length ≥ n |
 
 Outcomes:
