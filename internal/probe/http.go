@@ -34,6 +34,12 @@ const (
 	// contact so an abuse desk can tell the monitor from a scanner
 	// (ACCEPTABLE_USE.md §7); main builds the attributed form.
 	DefaultUserAgent = "netweather (+https://github.com/Greg-2600/netweather)"
+
+	// tlsSessionCacheSize bounds the HTTP client's TLS session cache. The
+	// cache holds a small ticket/state blob per host, never a connection, so a
+	// repeated probe can resume the handshake instead of re-sending the
+	// certificate chain. Sized above the shipped HTTP fleet's distinct hosts.
+	tlsSessionCacheSize = 512
 )
 
 // BuildUserAgent returns the documented identification string:
@@ -156,9 +162,15 @@ func TransportForDial(dial DialFunc) *http.Transport {
 		dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
 	}
 	return &http.Transport{
-		Proxy:                 nil,
-		DialContext:           dial,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		Proxy:       nil,
+		DialContext: dial,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			// Reuse the server's session ticket on later probes. A probe
+			// interval is longer than IdleConnTimeout, so without this every
+			// exchange pays for the certificate chain again.
+			ClientSessionCache: tls.NewLRUClientSessionCache(tlsSessionCacheSize),
+		},
 		ForceAttemptHTTP2:     true,
 		MaxConnsPerHost:       1,
 		MaxIdleConns:          4,

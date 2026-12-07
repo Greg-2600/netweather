@@ -252,7 +252,7 @@ Not every target needs HTTP. A bank that bot-walls you is better measured with `
 - Identifying headers, but **no fingerprint spoofing**: the operator `User-Agent` (see below) and `Accept: */*`. No browser-specific `Accept-Language`, and no header order tricks. The transport negotiates `Accept-Encoding: gzip` and decompresses, so the classifier sees text rather than gzip bytes.
 - **Identify yourself.** `User-Agent: netweather/0.1 (+https://github.com/<owner>/netweather)`. This is both polite and a deliberate anti-evasion stance: operators can see who you are and block you if they want.
 - Follow ≤5 redirects. Re-run the private-IP check **on every hop** (§14).
-- HTTP/2 where offered. No TLS session-ticket tricks beyond the standard client cache.
+- HTTP/2 where offered. **Implemented:** the HTTP transport keeps a bounded standard-library TLS client session cache (512 hosts), so a repeated probe to the same host resumes the handshake instead of re-sending the certificate chain; the probe interval is longer than the idle-connection timeout, so this saves bytes without holding connections open. There are no ticket tricks beyond the standard cache.
 - 15s end-to-end ceiling, shared by the Tor vantage (its 2s probe spacing is the slower constraint). Response headers must arrive within 14s, so the overall bound stays authoritative while a slow first byte (8 to 10 seconds on some sites) does not flap the target. Body read cap 32 KB, or 2 KiB when only status and headers are needed.
 
 ### 5.3 The robots.txt trick
