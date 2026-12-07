@@ -6,6 +6,16 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
+// HandleSOCKS exposes Internet.handleSOCKS to tests with a scripted conn.
+func HandleSOCKS(i *Internet, conn net.Conn) { i.handleSOCKS(conn) }
+
+// ServeDNS runs Internet.serveDNS against conn so tests can drive the reply
+// write failure path.
+func ServeDNS(i *Internet, conn net.PacketConn) {
+	i.dnsConn = conn
+	i.serveDNS()
+}
+
 // Test-only access to the fake internet's unexported pure helpers. The linter
 // requires the tests themselves to live in package fakeinternet_test.
 
