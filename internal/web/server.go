@@ -2666,6 +2666,7 @@ func (s *server) handleIncidentAnnotate(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "annotation is not configured", http.StatusServiceUnavailable)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxActionBody)
 	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
