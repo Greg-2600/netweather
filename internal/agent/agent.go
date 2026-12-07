@@ -480,7 +480,10 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		a.primeLocked(now)
 		a.primed = true
 	}
-	pending := make([]dueTarget, 0, len(a.targets))
+	// Grow only with the work that is actually due. probeLoop calls Step every
+	// second even when no target is due; preallocating the whole fleet made
+	// each idle tick allocate and zero a slice as large as the target list.
+	var pending []dueTarget
 	for _, t := range a.targets {
 		at := a.next[t.ID]
 		if !at.IsZero() && now.Before(at) {
