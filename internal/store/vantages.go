@@ -67,6 +67,67 @@ func (s *Store) VantageMeasurability(ctx context.Context, targetID string) ([]Va
 	return out, nil
 }
 
+// AllTargetVantages returns every enabled target's confirmed state for every
+// vantage, keyed by target id. It is the fleet-shaped form of TargetVantages:
+// one query instead of one per target, which is what keeps the targets list
+// bounded when a deployment has hundreds of targets and a corroborating
+// vantage or two.
+//
+// Each target's rows are primary first and then by id, matching TargetVantages.
+// A target with no state row is absent from the map rather than present with
+// an empty slice.
+func (s *Store) AllTargetVantages(ctx context.Context) (map[string][]VantageState, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT ts.target_id, v.id, COALESCE(v.kind, ''), COALESCE(v.role, ''),
+		       ts.state, ts.since, ts.last_probe_at,
+		       COALESCE(ts.measurability, 'ok'),
+		       COALESCE(ts.measurability_reason, ''),
+		       COALESCE(ts.measurability_at, 0)
+		FROM target_state ts
+		JOIN target t ON t.id = ts.target_id
+		JOIN vantage v ON v.id = ts.vantage_id
+		WHERE t.enabled = 1
+		ORDER BY ts.target_id,
+		         CASE v.role WHEN 'primary' THEN 0 ELSE 1 END,
+		         v.id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: all target vantages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string][]VantageState)
+	for rows.Next() {
+		var (
+			targetID string
+			row      VantageState
+			since    int64
+			last     int64
+			at       int64
+		)
+		if err := rows.Scan(&targetID, &row.ID, &row.Kind, &row.Role, &row.State,
+			&since, &last, &row.Measurability, &row.MeasurabilityReason, &at); err != nil {
+			return nil, fmt.Errorf("store: scan all target vantages: %w", err)
+		}
+		if row.Measurability == "" {
+			row.Measurability = "ok"
+		}
+		if since > 0 {
+			row.Since = time.UnixMilli(since).UTC()
+		}
+		if last > 0 {
+			row.LastProbe = time.UnixMilli(last).UTC()
+		}
+		if at > 0 {
+			row.MeasurabilityAt = time.UnixMilli(at).UTC()
+		}
+		out[targetID] = append(out[targetID], row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: all target vantages: %w", err)
+	}
+	return out, nil
+}
+
 // TargetVantages returns every vantage's confirmed state for one target,
 // primary first and then by id so the output is stable. A target with only the
 // direct vantage returns one row; a deployment with Tor returns two.

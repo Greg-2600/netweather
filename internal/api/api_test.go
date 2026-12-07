@@ -4214,6 +4214,26 @@ func (f *fakeVantageStates) TargetVantages(context.Context, string) ([]store.Van
 	return f.rows, f.err
 }
 
+// fakeFleetVantageStates implements both shapes: the fleet read the handler
+// prefers, and the per-target fallback it must not touch when the fleet read
+// works.
+type fakeFleetVantageStates struct {
+	all        map[string][]store.VantageState
+	err        error
+	fleetCalls int
+	perCalls   int
+}
+
+func (f *fakeFleetVantageStates) TargetVantages(context.Context, string) ([]store.VantageState, error) {
+	f.perCalls++
+	return nil, nil
+}
+
+func (f *fakeFleetVantageStates) AllTargetVantages(context.Context) (map[string][]store.VantageState, error) {
+	f.fleetCalls++
+	return f.all, f.err
+}
+
 func TestTargetDetailCarriesEveryVantage(t *testing.T) {
 	t.Parallel()
 
@@ -4381,6 +4401,83 @@ func TestTargetListCarriesMeasurabilityPerVantage(t *testing.T) {
 	}
 	if len(env.Data) != 1 || env.Data[0].Measurability != "unmeasurable" {
 		t.Fatalf("top level measurability did not follow the request vantage: %+v", env.Data)
+	}
+}
+
+func TestTargetListReadsFleetVantagesOnce(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	vantages := &fakeFleetVantageStates{all: map[string][]store.VantageState{
+		"1": {
+			{ID: "local", Kind: "direct", Role: "primary", State: "up", Since: since},
+			{
+				ID: "tor-us", Kind: "socks5", Role: "corroboration", State: "blocked", Since: since,
+				Measurability: "unmeasurable", MeasurabilityReason: "blocked share 0.96",
+			},
+		},
+		"2": {
+			{ID: "local", Kind: "direct", Role: "primary", State: "down", Since: since},
+		},
+	}}
+
+	h, err := api.New(
+		api.Config{Listen: "127.0.0.1:2600", Token: testToken},
+		api.Deps{
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Source: board.NewMemory(
+				board.Target{ID: "1", Name: "Chase", Host: "chase.com", Class: "service", State: board.StateUp},
+				board.Target{ID: "2", Name: "Delta", Host: "delta.com", Class: "service", State: board.StateDown},
+				board.Target{ID: "3", Name: "Root", Host: "198.41.0.4", Class: "network", State: board.StateUnknown},
+			),
+			Vantages:  vantages,
+			Vantage:   "local",
+			Version:   "test",
+			StartedAt: time.Now(),
+		},
+	)
+	if err != nil {
+		t.Fatalf("api.New: %v", err)
+	}
+
+	rec := do(h, http.MethodGet, "/api/v1/targets", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if vantages.fleetCalls != 1 {
+		t.Fatalf("fleet reads = %d, want 1", vantages.fleetCalls)
+	}
+	if vantages.perCalls != 0 {
+		t.Fatalf("per-target reads = %d, want 0 when the fleet read works", vantages.perCalls)
+	}
+
+	var env struct {
+		Data []struct {
+			ID       string `json:"id"`
+			Vantages []struct {
+				ID                  string `json:"id"`
+				State               string `json:"state"`
+				Measurability       string `json:"measurability"`
+				MeasurabilityReason string `json:"measurability_reason"`
+			} `json:"vantages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Data) != 3 {
+		t.Fatalf("targets = %+v, want three", env.Data)
+	}
+	if len(env.Data[0].Vantages) != 2 || env.Data[0].Vantages[1].ID != "tor-us" ||
+		env.Data[0].Vantages[1].Measurability != "unmeasurable" ||
+		env.Data[0].Vantages[1].MeasurabilityReason != "blocked share 0.96" {
+		t.Fatalf("target 1 vantages = %+v", env.Data[0].Vantages)
+	}
+	if len(env.Data[1].Vantages) != 1 || env.Data[1].Vantages[0].State != "down" {
+		t.Fatalf("target 2 vantages = %+v", env.Data[1].Vantages)
+	}
+	if len(env.Data[2].Vantages) != 0 {
+		t.Fatalf("target 3 vantages = %+v, want none", env.Data[2].Vantages)
 	}
 }
 
