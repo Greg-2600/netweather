@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"hash/fnv"
 	"html"
@@ -35,21 +36,37 @@ func (s *server) handleIcon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := s.deps.Source.Snapshot(r.Context())
+	target, found, err := s.lookupTarget(r.Context(), id)
 	if err != nil {
-		s.deps.Logger.Warn("icon snapshot failed", "event", "icon_failed", "component", "http", "error", err)
+		s.deps.Logger.Warn("icon target lookup failed", "event", "icon_failed", "component", "http", "error", err)
 		http.Error(w, "board unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if !found {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	serveTargetIcon(w, target)
+}
 
+// lookupTarget reads one target by id. A Source that implements board.Lookup
+// answers with a point read; older or test sources fall back to a full
+// snapshot. Both paths validate against the live board, so a deleted target
+// still becomes a 404 instead of a stale asset.
+func (s *server) lookupTarget(ctx context.Context, id string) (board.Target, bool, error) {
+	if lookup, ok := s.deps.Source.(board.Lookup); ok {
+		return lookup.LookupTarget(ctx, id)
+	}
+	targets, err := s.deps.Source.Snapshot(ctx)
+	if err != nil {
+		return board.Target{}, false, err
+	}
 	for _, t := range targets {
 		if t.ID == id {
-			serveTargetIcon(w, t)
-			return
+			return t, true, nil
 		}
 	}
-
-	http.Error(w, "not found", http.StatusNotFound)
+	return board.Target{}, false, nil
 }
 
 // serveTargetIcon writes the generated mark for one target. The icon is stable

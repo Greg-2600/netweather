@@ -32,6 +32,27 @@ func TestSnapshotPreservesOrder(t *testing.T) {
 	}
 }
 
+func TestLookupTargetReturnsOneCopy(t *testing.T) {
+	t.Parallel()
+
+	m := fixture()
+	got, ok, err := m.LookupTarget(context.Background(), "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || got.Host != "united.com" {
+		t.Fatalf("LookupTarget = (%+v, %v), want the United target", got, ok)
+	}
+	got.State = board.StateUp
+	again, _, _ := m.LookupTarget(context.Background(), "2")
+	if again.State != board.StateDown {
+		t.Fatal("LookupTarget exposed internal state")
+	}
+	if _, ok, err := m.LookupTarget(context.Background(), "nope"); err != nil || ok {
+		t.Fatalf("LookupTarget(unknown) = (_, %v, %v), want (false, nil)", ok, err)
+	}
+}
+
 func TestSnapshotIsACopy(t *testing.T) {
 	t.Parallel()
 

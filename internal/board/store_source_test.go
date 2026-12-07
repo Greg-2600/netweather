@@ -70,6 +70,17 @@ func TestStoreSourceReadsTheBoard(t *testing.T) {
 	if byID["t2"].State != state.Unknown {
 		t.Errorf("t2 state = %s, want unknown", byID["t2"].State)
 	}
+
+	one, ok, err := src.LookupTarget(ctx, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || one.State != state.Up || one.Sector != "financial/banking" {
+		t.Fatalf("LookupTarget(t1) = (%+v, %v), want the probed target", one, ok)
+	}
+	if _, ok, err := src.LookupTarget(ctx, "nope"); err != nil || ok {
+		t.Fatalf("LookupTarget(nope) = (_, %v, %v), want (false, nil)", ok, err)
+	}
 }
 
 func TestStoreSourceReadsMeasurabilityFromItsVantage(t *testing.T) {
@@ -146,6 +157,9 @@ func TestStoreSourceClosedReturnsError(t *testing.T) {
 
 	if _, err := src.Snapshot(ctx); err == nil {
 		t.Fatal("a closed store should surface an error, not an empty board")
+	}
+	if _, _, err := src.LookupTarget(ctx, "t1"); err == nil {
+		t.Fatal("a closed store should surface an error, not a missing target")
 	}
 }
 

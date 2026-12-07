@@ -90,6 +90,14 @@ type Source interface {
 	Snapshot(ctx context.Context) ([]Target, error)
 }
 
+// Lookup is an optional Source capability for callers that need one target, not
+// the fleet. The icon and logo routes use it so a page of N tiles costs N point
+// reads instead of N full-fleet snapshots. Sources without it keep working
+// through the Snapshot fallback.
+type Lookup interface {
+	LookupTarget(ctx context.Context, id string) (Target, bool, error)
+}
+
 // Watcher notifies subscribers that the board changed. The channel is a signal,
 // not data: receivers take a fresh snapshot.
 type Watcher interface {
@@ -128,6 +136,14 @@ func (m *Memory) Snapshot(context.Context) ([]Target, error) {
 		out = append(out, m.byID[id])
 	}
 	return out, nil
+}
+
+// LookupTarget returns one target by id without copying the whole fleet.
+func (m *Memory) LookupTarget(_ context.Context, id string) (Target, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	t, ok := m.byID[id]
+	return t, ok, nil
 }
 
 // Set changes one target's state and notifies watchers. It reports whether the
