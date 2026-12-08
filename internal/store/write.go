@@ -446,16 +446,26 @@ type observation struct {
 	signature string
 }
 
+// recentObservationsQuery reads the newest probes for one target and vantage.
+//
+// The index is pinned: without it SQLite prefers probe_vantage_ts for the
+// vantage_id predicate and then has to walk that vantage's retained history to
+// find five rows for this target. Ordering by ts rather than insertion id lets
+// probe_target_ts satisfy the order, so the LIMIT stops after the target's own
+// newest rows instead of scanning and sorting its whole 72-hour window. A late
+// backfill is still judged against the day its timestamps belong to.
+const recentObservationsQuery = `
+		SELECT state, COALESCE(error_class, ''), COALESCE(detail, '')
+		FROM probe INDEXED BY probe_target_ts
+		WHERE target_id = ? AND vantage_id = ?
+		ORDER BY ts DESC, id DESC
+		LIMIT 5`
+
 // recentObservations returns the newest probes for one target and vantage,
 // newest first. Five are enough for the widest rule ("two of three") plus the
 // BLOCKED signature walk.
 func recentObservations(ctx context.Context, tx *sql.Tx, targetID, vantageID string) ([]observation, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT state, COALESCE(error_class, ''), COALESCE(detail, '')
-		FROM probe
-		WHERE target_id = ? AND vantage_id = ?
-		ORDER BY id DESC
-		LIMIT 5`, targetID, vantageID)
+	rows, err := tx.QueryContext(ctx, recentObservationsQuery, targetID, vantageID)
 	if err != nil {
 		return nil, fmt.Errorf("store: recent observations: %w", err)
 	}
