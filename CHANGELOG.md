@@ -10,6 +10,10 @@ changed between two images without it.
 
 ### Added
 
+- The Atlas, target pages and incident pages now show plain language info tips on
+  technical labels, section headings and table columns. Every term comes from
+  one same origin glossary, `internal/web/static/glossary.json`, so the wording
+  stays consistent and a new term is one JSON entry (#161).
 - An `http` target that a bot wall classifies `BLOCKED` now retries the same
   origin once with `GET /robots.txt` (the reachability recipe in `DESIGN.md`
   §5.3). A `200` or `404` there records `UP_REACHABILITY` with the fallback
