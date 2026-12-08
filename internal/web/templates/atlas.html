@@ -166,7 +166,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-glance" data-testid="atlas-glance" aria-labelledby="atlas-glance-title">
-      <h2 id="atlas-glance-title">At a glance</h2>
+      <h2 id="atlas-glance-title" data-gloss="at_a_glance">At a glance</h2>
       <div class="summary" aria-label="State summary">
         {{range .Board.Counts}}
         <span class="chip {{.Class}}" data-live-count-state="{{.State}}" data-testid="atlas-count-{{.State}}">
@@ -219,7 +219,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-board" data-testid="atlas-board" aria-labelledby="atlas-board-title">
-      <h2 id="atlas-board-title">Board groups <span class="muted small">— <a href="/">open board</a></span></h2>
+      <h2 id="atlas-board-title" data-gloss="board_groups">Board groups <span class="muted small">— <a href="/">open board</a></span></h2>
       <nav class="grouping" aria-label="Group targets by" data-testid="atlas-group-toggle">
         <span class="muted small">Group by</span>
         {{range .Board.GroupOptions}}
@@ -230,7 +230,7 @@
       </nav>
       {{if .Board.Groups}}
       <table class="probes" data-testid="atlas-groups">
-        <thead><tr><th scope="col">Group</th><th scope="col">Targets</th><th scope="col">Worst</th><th scope="col">Link</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="group">Group</th><th scope="col" data-gloss="targets">Targets</th><th scope="col" data-gloss="worst">Worst</th><th scope="col">Link</th></tr></thead>
         <tbody>
           {{range .Board.Groups}}
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
@@ -250,7 +250,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-map" data-testid="atlas-map" aria-labelledby="atlas-map-title">
-      <h2 id="atlas-map-title">Health treemap <span class="muted small">— <a href="#atlas-map">treemap</a></span></h2>
+      <h2 id="atlas-map-title" data-gloss="treemap">Health treemap <span class="muted small">— <a href="#atlas-map">treemap</a></span></h2>
       <p class="muted small">
         Clustered by health: outages first, then blocked, degraded and healthy.
         Box area is severity × time in state. Hover a box for the target, the raw
@@ -260,7 +260,7 @@
       {{with .Map.Health}}
       {{if .Top}}
       <div class="atlas-worst">
-        <h3>Worst right now</h3>
+        <h3 data-gloss="worst_right_now">Worst right now</h3>
         <ol class="worst-list">
           {{range $i, $t := .Top}}
           <li class="worst-item">
@@ -329,7 +329,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-world" data-testid="atlas-world" aria-labelledby="atlas-world-title">
-      <h2 id="atlas-world-title">Countries <span class="muted small">— <a href="#atlas-world">countries</a></span></h2>
+      <h2 id="atlas-world-title" data-gloss="countries">Countries <span class="muted small">— <a href="#atlas-world">countries</a></span></h2>
       {{if .World.Countries}}
       {{if .World.CollapseUpCountries}}
       <div class="world-grid" data-testid="atlas-country-grid">
@@ -394,7 +394,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-hubs" data-testid="atlas-hubs" aria-labelledby="atlas-hubs-title">
-      <h2 id="atlas-hubs-title">US hubs <span class="muted small">— <a href="#atlas-hubs">hubs</a></span></h2>
+      <h2 id="atlas-hubs-title" data-gloss="us_hubs">US hubs <span class="muted small">— <a href="#atlas-hubs">hubs</a></span></h2>
       <p class="muted small">
         City and state come from the existing <code>City, ST hub — site</code>
         name convention, not a schema column. Every marker is a label anchor,
@@ -436,7 +436,7 @@
 
     <section class="atlas-section" id="atlas-corridors" data-testid="atlas-corridors"
              aria-labelledby="atlas-corridors-title">
-      <h2 id="atlas-corridors-title">Corridors <span class="muted small">— <a href="#atlas-corridors">corridors</a></span></h2>
+      <h2 id="atlas-corridors-title" data-gloss="corridor">Corridors <span class="muted small">— <a href="#atlas-corridors">corridors</a></span></h2>
       <p class="muted small">
         A corridor is evidence about a configured path label pair, never a target
         state. Labels are operator conventions, not measured locations or a
@@ -445,8 +445,8 @@
       </p>
       {{if .Corridors.Rows}}
       <table class="probes" data-testid="atlas-corridor-table">
-        <thead><tr><th scope="col">Corridor</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
-          <th scope="col">Loss</th><th scope="col">State</th><th scope="col">Since</th><th scope="col">Detail</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="corridor">Corridor</th><th scope="col" data-gloss="path">Path</th><th scope="col" data-gloss="rtt">RTT</th><th scope="col" data-gloss="baseline">Baseline</th>
+          <th scope="col" data-gloss="loss">Loss</th><th scope="col" data-gloss="state">State</th><th scope="col" data-gloss="since">Since</th><th scope="col" data-gloss="detail">Detail</th></tr></thead>
         <tbody>
           {{range .Corridors.Rows}}
           <tr data-testid="corridor-row" data-corridor="{{.ID}}" data-state="{{.State}}">
@@ -494,7 +494,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-coverage" data-testid="atlas-coverage" aria-labelledby="atlas-coverage-title">
-      <h2 id="atlas-coverage-title">Coverage <span class="muted small">— <a href="#atlas-coverage">coverage</a></span></h2>
+      <h2 id="atlas-coverage-title" data-gloss="coverage">Coverage <span class="muted small">— <a href="#atlas-coverage">coverage</a></span></h2>
       {{if .CoverageNote}}
       <p class="muted" data-testid="atlas-coverage-note">{{.CoverageNote}}</p>
       {{else}}
@@ -508,7 +508,7 @@
       </p>
       {{if .Coverage.Sectors}}
       <table class="probes" data-testid="atlas-coverage-sectors">
-        <thead><tr><th scope="col">Sector</th><th scope="col">Measured</th><th scope="col">Coverage</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="sector">Sector</th><th scope="col" data-gloss="measured">Measured</th><th scope="col" data-gloss="coverage">Coverage</th></tr></thead>
         <tbody>
           {{range .Coverage.Sectors}}
           <tr data-testid="atlas-coverage-row" data-value="{{.Value}}">
@@ -536,12 +536,12 @@
     </section>
 
     <section class="atlas-section" id="atlas-incidents" data-testid="atlas-incidents" aria-labelledby="atlas-incidents-title">
-      <h2 id="atlas-incidents-title">Incidents <span class="muted small">— <a href="#atlas-incidents">incidents</a></span></h2>
+      <h2 id="atlas-incidents-title" data-gloss="incident">Incidents <span class="muted small">— <a href="#atlas-incidents">incidents</a></span></h2>
       {{if .IncidentsNote}}
       <p class="muted" data-testid="atlas-incidents-note">{{.IncidentsNote}}</p>
       {{else if .Incidents.Incidents}}
       <table class="probes">
-        <thead><tr><th scope="col">Opened</th><th scope="col">Scope</th><th scope="col">Headline</th><th scope="col">Confidence</th><th scope="col">State</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="opened">Opened</th><th scope="col" data-gloss="scope">Scope</th><th scope="col" data-gloss="headline">Headline</th><th scope="col" data-gloss="confidence">Confidence</th><th scope="col" data-gloss="state">State</th></tr></thead>
         <tbody>
           {{range .Incidents.Incidents}}
           <tr data-testid="atlas-incident" data-incident="{{.ID}}">
@@ -558,10 +558,10 @@
       <p class="muted" data-testid="atlas-no-incidents">No incidents are recorded.</p>
       {{end}}
       {{if .Incidents.MaintenanceWindows}}
-      <h3>Planned maintenance</h3>
+      <h3 data-gloss="maintenance">Planned maintenance</h3>
       <p class="muted">Declared work is context, not an outage verdict.</p>
       <table class="probes" data-testid="atlas-maintenance-list">
-        <thead><tr><th scope="col">Window (UTC)</th><th scope="col">Components</th><th scope="col">Reason</th><th scope="col">State</th></tr></thead>
+        <thead><tr><th scope="col">Window (UTC)</th><th scope="col">Components</th><th scope="col">Reason</th><th scope="col" data-gloss="state">State</th></tr></thead>
         <tbody>
           {{range .Incidents.MaintenanceWindows}}
           <tr data-testid="atlas-maintenance-row">
@@ -577,7 +577,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-feeds" data-testid="atlas-feeds" aria-labelledby="atlas-feeds-title">
-      <h2 id="atlas-feeds-title">Feeds <span class="muted small">— <a href="#atlas-feeds">feeds</a></span></h2>
+      <h2 id="atlas-feeds-title" data-gloss="feeds">Feeds <span class="muted small">— <a href="#atlas-feeds">feeds</a></span></h2>
       {{if .FeedsNote}}
       <p class="muted" data-testid="atlas-feeds-note">{{.FeedsNote}}</p>
       {{else}}
@@ -593,7 +593,7 @@
       {{end}}
       {{if .Feeds.Events}}
       <table class="probes" data-testid="atlas-feed-events">
-        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Country</th><th scope="col">Observed</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="feed">Feed</th><th scope="col" data-gloss="evidence">Evidence</th><th scope="col" data-gloss="kind">Kind</th><th scope="col" data-gloss="country">Country</th><th scope="col" data-gloss="observed">Observed</th></tr></thead>
         <tbody>
           {{range .Feeds.Events}}
           <tr data-testid="atlas-feed-event"><td>{{.Feed}}</td><td>{{.Evidence}}</td><td>{{.Kind}}</td>
@@ -611,7 +611,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-ihi" data-testid="atlas-ihi" aria-labelledby="atlas-ihi-title">
-      <h2 id="atlas-ihi-title">Internet health index <span class="muted small">IHI</span></h2>
+      <h2 id="atlas-ihi-title" data-gloss="health_index">Internet health index <span class="muted small">IHI</span></h2>
       <p class="muted" id="atlas-ihi-explainer" data-testid="atlas-ihi-explainer">{{template "ihi-explainer"}}</p>
       {{if .IHI.Note}}
       <p class="muted" data-testid="atlas-ihi-note">{{.IHI.Note}}</p>
@@ -619,7 +619,7 @@
       <p><b class="mono" data-testid="atlas-ihi-score">{{.IHI.Health.Score}}</b> of 100. Higher is healthier.</p>
       {{if .IHI.Health.Parts}}
       <table class="probes">
-        <thead><tr><th scope="col">Component</th><th scope="col">Score</th><th scope="col">Weight</th><th scope="col">At</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="component">Component</th><th scope="col" data-gloss="score">Score</th><th scope="col" data-gloss="weight">Weight</th><th scope="col" data-gloss="at">At</th></tr></thead>
         <tbody>
           {{range .IHI.Health.Parts}}
           <tr data-testid="atlas-ihi-part"><td>{{.Name}}</td><td class="mono">{{.Score}}</td>
@@ -638,7 +638,7 @@
     </section>
 
     <section class="atlas-section" id="atlas-diagnostics" data-testid="atlas-diagnostics" aria-labelledby="atlas-diagnostics-title">
-      <h2 id="atlas-diagnostics-title">Diagnostics <span class="muted small">— <a href="#atlas-diagnostics">diagnostics</a></span></h2>
+      <h2 id="atlas-diagnostics-title" data-gloss="diagnostics">Diagnostics <span class="muted small">— <a href="#atlas-diagnostics">diagnostics</a></span></h2>
       {{if .Diagnostics.Note}}
       <p class="muted">{{.Diagnostics.Note}}</p>
       {{else}}
@@ -678,5 +678,6 @@
   <script src="/static/age.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/atlas.js" defer></script>
+  <script src="/static/tips.js" defer></script>
 </body>
 </html>

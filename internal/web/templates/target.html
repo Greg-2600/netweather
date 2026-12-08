@@ -49,7 +49,7 @@
       <h2 class="section-title">Historical uptime</h2>
       {{if .Uptime}}
       <table class="probes" data-testid="target-uptime">
-        <thead><tr><th scope="col">Window</th><th scope="col">Uptime</th><th scope="col">Judged observations</th></tr></thead>
+        <thead><tr><th scope="col">Window</th><th scope="col" data-gloss="uptime">Uptime</th><th scope="col">Judged observations</th></tr></thead>
         <tbody>
           {{range .Uptime}}
           <tr data-testid="uptime-row" data-window="{{.Label}}"{{if .Known}} data-uptime="{{.Percent}}"{{end}}>
@@ -71,7 +71,7 @@
       <h2 class="section-title">State changes</h2>
       {{if .Changes}}
       <table class="probes" data-testid="state-changes">
-        <thead><tr><th scope="col">Time</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Reason</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="time">Time</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Reason</th></tr></thead>
         <tbody>
           {{range .Changes}}
           <tr data-testid="change-row">
@@ -90,7 +90,7 @@
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}
       <table class="probes" data-testid="target-corroboration">
-        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="feed">Feed</th><th scope="col" data-gloss="evidence">Evidence</th><th scope="col" data-gloss="kind">Kind</th><th scope="col" data-gloss="place">Place</th><th scope="col" data-gloss="severity">Severity</th><th scope="col" data-gloss="started">Started</th><th scope="col" data-gloss="ended">Ended</th></tr></thead>
         <tbody>
           {{range .Corroboration}}
           <tr data-testid="target-corroboration-row">
@@ -118,7 +118,7 @@
       <p class="muted small">Declared page: <span class="mono">{{.StatusURL}}</span></p>
       {{if .Provider}}
       <table class="probes" data-testid="provider-corroboration">
-        <thead><tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="feed">Feed</th><th scope="col" data-gloss="evidence">Evidence</th><th scope="col" data-gloss="kind">Kind</th><th scope="col" data-gloss="place">Place</th><th scope="col" data-gloss="severity">Severity</th><th scope="col" data-gloss="started">Started</th><th scope="col" data-gloss="ended">Ended</th></tr></thead>
         <tbody>
           {{range .Provider}}
           <tr data-testid="provider-corroboration-row">
@@ -179,7 +179,7 @@
       {{if .Probes}}
       <table class="probes" data-testid="probe-history">
         <thead>
-          <tr><th scope="col">Time</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Class</th><th scope="col">Latency</th><th scope="col">Detail</th></tr>
+          <tr><th scope="col" data-gloss="time">Time</th><th scope="col" data-gloss="state">State</th><th scope="col" data-gloss="stage">Stage</th><th scope="col" data-gloss="class">Class</th><th scope="col" data-gloss="latency">Latency</th><th scope="col" data-gloss="detail">Detail</th></tr>
         </thead>
         <tbody>
           {{range .Probes}}
@@ -203,7 +203,7 @@
       <h2 class="section-title">Vantages</h2>
       {{if .Vantages}}
       <table class="probes" data-testid="target-vantages">
-        <thead><tr><th scope="col">Vantage</th><th scope="col">Origin</th><th scope="col">Role</th><th scope="col">State</th><th scope="col">Measurability</th><th scope="col">Since</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="vantage">Vantage</th><th scope="col">Origin</th><th scope="col">Role</th><th scope="col" data-gloss="state">State</th><th scope="col">Measurability</th><th scope="col" data-gloss="since">Since</th></tr></thead>
         <tbody>
           {{range .Vantages}}
           <tr data-testid="target-vantage-row" data-vantage="{{.ID}}" data-state="{{.State}}" data-continent="{{.Continent}}" data-measurability="{{.Measurability}}">
@@ -235,7 +235,7 @@
       <h2 class="section-title">Why?</h2>
       {{if .Why}}
       <table class="probes log-table" data-testid="target-why">
-        <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th><th scope="col">Attributes</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="time">Time</th><th scope="col">Level</th><th scope="col">Message</th><th scope="col">Attributes</th></tr></thead>
         <tbody>
           {{range .Why}}
           <tr data-testid="target-why-row" data-level="{{.Level}}">
@@ -257,6 +257,7 @@
     </article>
   </main>
   <script src="/static/age.js" defer></script>
+  <script src="/static/tips.js" defer></script>
 </body>
 </html>
 

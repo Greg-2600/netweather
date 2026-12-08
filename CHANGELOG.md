@@ -10,6 +10,10 @@ changed between two images without it.
 
 ### Added
 
+- The Atlas, target pages and incident pages now show plain language info tips on
+  technical labels, section headings and table columns. Every term comes from
+  one same origin glossary, `internal/web/static/glossary.json`, so the wording
+  stays consistent and a new term is one JSON entry (#161).
 - US hub targets now show their state flag from the bundled Wikimedia Commons
   set (`us-ca` through `us-wy`, plus `us-dc`). The flag appears beside the name
   in Worst right now, on board target tiles, on target pages, and in the Atlas

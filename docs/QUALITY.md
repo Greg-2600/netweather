@@ -426,6 +426,7 @@ What it asserts, and nothing more:
 | `TestAtlasMapFirstHoverAndPin` | `/atlas` renders the combined projection above every detail section, the server-rendered hover card appears on hover, click-to-pin fills the detail panel, unpin restores it, the page has only same-origin scripts and no external refs, and the removed filter and full-view link stay absent |
 | `TestAtlasStatRailFitsAtPhoneAndDesktop` | hero stat boxes, including the long state labels, verdict, and IHI, stay inside their borders and the viewport at 375px and 1280px, size the long label wider than a short one, and align within each row |
 | `TestAtlasHeaderChipsFitAtPhoneAndDesktop` | the live pill, verdict, health index, version, and board state chips wrap inside their boxes and stay on the page at 1280px, 375px, and 320px |
+| `TestAtlasGlossaryTooltips` | a glossary tip opens on hover and on keyboard focus, closes on Escape, opens on a phone tap, covers a Worst right now reason code, and opening it does not move the decorated element |
 
 It also fails on any `console.error` or uncaught page error, with one documented exception: the deliberate `401` from a failed login, which is asserted by the error box instead.
 
