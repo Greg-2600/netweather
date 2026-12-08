@@ -1555,12 +1555,15 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
   margin: 0.35rem 0 0;
   padding: 0;
   display: grid;
-  gap: 2px;
+  grid-template-columns: 2rem 1.25rem minmax(0, max-content) auto minmax(0, 1fr) minmax(7.5rem, auto);
+  column-gap: 0.55rem;
+  row-gap: 2px;
 }
-.worst-item { margin: 0; padding: 0; }
+.worst-item { display: contents; }
 .worst-row {
   display: grid;
-  grid-template-columns: 2rem 1.25rem minmax(0, 1fr) auto minmax(6rem, 0.9fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   grid-template-areas: "rank flag name state detail duration";
   align-items: center;
   gap: 0.55rem;
@@ -1588,6 +1591,7 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 26rem;
 }
 .worst-pill {
   grid-area: state;
