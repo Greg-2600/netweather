@@ -1543,3 +1543,109 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
 /* "Last seen up" timers for down items: text first, colour is only a helper. */
 .last-up { display: block; font-size: 0.72rem; color: var(--muted); }
 .sector-down-age { font-size: 0.72rem; font-weight: 500; text-transform: none; color: var(--down); }
+
+/* --- Worst right now (#157): one fixed grid per row ------------------------
+   The rank, flag, name, status, reason, and duration are placed into named
+   areas, so adding or removing a decorative image cannot shift a field into
+   the wrong column. On phones the same row becomes two lines. */
+.atlas-worst,
+.health-worst { display: block; }
+.worst-list {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 2rem 1.25rem minmax(0, max-content) auto minmax(0, 1fr) minmax(7.5rem, auto);
+  column-gap: 0.55rem;
+  row-gap: 2px;
+}
+.worst-item { display: contents; }
+.worst-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-areas: "rank flag name state detail duration";
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border-radius: 4px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+.worst-row:hover,
+.worst-row:focus-visible { background: #1b2430; }
+.worst-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.worst-rank {
+  grid-area: rank;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.worst-flag { grid-area: flag; width: 20px; height: 15px; flex: none; }
+.worst-name {
+  grid-area: name;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 26rem;
+}
+.worst-pill {
+  grid-area: state;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: #0b0f14;
+  background: var(--unknown);
+}
+.worst-pill.state-down { color: #fff; background: var(--down); }
+.worst-pill.state-degraded { color: #0b0f14; background: var(--degraded); }
+.worst-pill.state-blocked { color: #fff; background: var(--blocked); }
+.worst-pill.state-config_error { color: #0b0f14; background: var(--config); }
+.worst-pill.state-unknown,
+.worst-pill.state-unmeasurable { color: #fff; background: var(--unknown); }
+.worst-pill.state-up,
+.worst-pill.state-up_reachability { color: #0b0f14; background: var(--up); }
+.worst-detail {
+  grid-area: detail;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.worst-duration {
+  grid-area: duration;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.worst-duration b { color: var(--text); font-weight: 700; }
+.worst-duration-label { color: var(--muted); font-weight: 400; }
+
+@media (max-width: 600px) {
+  .worst-row {
+    grid-template-columns: 1.5rem 1.25rem minmax(0, 1fr) auto;
+    grid-template-areas:
+      "rank flag name state"
+      "rank flag detail duration";
+    column-gap: 0.45rem;
+    row-gap: 0.1rem;
+    padding: 0.4rem 0.25rem;
+  }
+  .worst-detail { white-space: nowrap; }
+  .worst-duration { font-size: 0.78rem; }
+}
