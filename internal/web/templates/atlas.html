@@ -261,16 +261,21 @@
       {{if .Top}}
       <div class="atlas-worst">
         <h3>Worst right now</h3>
-        {{range $i, $t := .Top}}
-        <a class="worst-row" href="/targets/{{$t.Target}}" data-testid="atlas-worst-row">
-          {{if $t.Icon}}<img class="favicon-inline" src="{{$t.Icon}}" alt="" width="16" height="16" loading="lazy">{{end}}
-          <span class="worst-rank">{{$i}}</span>
-          <span class="worst-name" title="{{$t.Label}}">{{$t.Label}}</span>
-          <span class="worst-state">{{$t.StateLabel}}</span>
-          <span class="worst-detail">{{$t.Detail}}</span>
-          <span class="worst-duration">{{$t.Duration}}</span>
-        </a>
-        {{end}}
+        <ol class="worst-list">
+          {{range $i, $t := .Top}}
+          <li class="worst-item">
+            <a class="worst-row" href="/targets/{{$t.Target}}" data-testid="atlas-worst-row"
+               aria-label="{{inc $i}}. {{$t.Label}}, {{$t.StateLabel}}{{with $t.Reason}}, {{.}}{{end}}{{if and $t.Duration (ne $t.Duration "—")}}, {{$t.DurationLead}} {{$t.Duration}}{{end}}">
+              <span class="worst-rank">{{inc $i}}</span>
+              {{if $t.Flag}}<img class="flag worst-flag" src="{{flagURL $t.Flag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{else}}<span class="worst-flag" aria-hidden="true"></span>{{end}}
+              <span class="worst-name" title="{{$t.Label}}">{{$t.Label}}</span>
+              <span class="worst-state worst-pill {{$t.StateCls}}">{{$t.StateLabel}}</span>
+              <span class="worst-detail"{{if $t.Detail}} title="{{$t.Detail}}"{{end}}>{{$t.Reason}}</span>
+              {{if and $t.Duration (ne $t.Duration "—")}}<span class="worst-duration"><span class="worst-duration-label">{{$t.DurationLead}}</span> <b>{{$t.Duration}}</b></span>{{else}}<span class="worst-duration"></span>{{end}}
+            </a>
+          </li>
+          {{end}}
+        </ol>
       </div>
       {{end}}
       {{end}}
@@ -403,6 +408,7 @@
                  style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;">
           {{if .ShowHead}}
           <header class="map-sector-head" style="background:{{.Color}};">
+            {{if .StateFlag}}<img class="flag" src="{{flagURL .StateFlag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{end}}
             <a class="map-sector-name" href="{{.Href}}" title="{{.Label}}">{{.Label}}</a>
             <span class="map-sector-stat">{{.Worst}} · {{.Count}}</span>
           </header>

@@ -2,6 +2,10 @@
 //
 // The artwork is flag-icons 7.6.0 (MIT). The licence text sits beside the
 // files in LICENSE-flag-icons.txt and the credit is in THIRD_PARTY_NOTICES.md.
+//
+// The us-xx files are the 50 US state flags and the District of Columbia flag
+// from Wikimedia Commons, mostly public domain and optimized with SVGO. Their
+// per-file sources and licences are in THIRD_PARTY_NOTICES.md.
 package flags
 
 import (

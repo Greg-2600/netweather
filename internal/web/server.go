@@ -1515,8 +1515,13 @@ func toTile(t board.Target) tileView {
 		}
 	}
 
-	if t.Country != "" {
-		aria += ", country " + strings.ToUpper(t.Country)
+	country := displayCode(t)
+	if country != "" {
+		label := "country "
+		if t.Sector == "us/hub" {
+			label = "state "
+		}
+		aria += ", " + label + country
 	}
 
 	badge, badgeTitle := badgeFor(t)
@@ -1524,12 +1529,11 @@ func toTile(t board.Target) tileView {
 		aria += ", " + badgeTitle
 	}
 
-	country := strings.ToUpper(strings.TrimSpace(t.Country))
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
-		Flag: flagCode(t.Country), Country: country,
+		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
@@ -3542,6 +3546,8 @@ func hubMapTile(t board.Target, cityState, site, title string, now time.Time) *m
 		Label: site, Ticker: compactLabel(site), Target: t.ID, Icon: tileIcon(t),
 		State: string(t.State), Group: cityState, Color: tileStateColor(t.State),
 		Detail: detail, Duration: humanDuration(d), DurationS: d.Seconds(),
+		DurationLead: durationLead(t.State),
+		Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 		Kind: tileEntity(t), Endpoint: targetEndpoint(t), Why: why,
 		StateLabel: stateLabel, Tip: title,
 		Weight: tileWeight(t.State, d),
@@ -3603,6 +3609,7 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			Count:  len(members), Color: tileStateColor(worst),
 			Order: board.SeverityRank(worst),
 			Worst: worst.Text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			StateFlag: stateFlag(state),
 			// The board's sector grouping is the closest existing drill-down:
 			// there is no city column in schema 25, so no fake filter is added.
 			Href: "/?group=sector",
@@ -4323,6 +4330,8 @@ func (s *server) buildMapData(ctx context.Context, by string) (mapView, error) {
 			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID, Icon: tileIcon(t),
 			State: string(t.State), Group: sec.Label, Color: tileStateColor(t.State),
 			Detail: detail, Duration: dur, DurationS: d.Seconds(),
+			DurationLead: durationLead(t.State),
+			Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 			Kind: kind, Endpoint: endpoint, Why: why, StateLabel: stateLabel,
 			Tip:    mapTip(t.Name, kind, stateLabel, detail, dur, why),
 			Weight: weight,

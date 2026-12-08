@@ -172,8 +172,11 @@ func TestAtlasBoardSurfacesShowFlagsAndFavicons(t *testing.T) {
 		t.Fatal("atlas rendered no worst-now rows")
 	}
 	for _, row := range worst {
-		if len(atlasImages(row, "favicon-inline")) == 0 {
-			t.Error("a worst-now row has no favicon")
+		if len(atlasImages(row, "favicon-inline")) != 0 {
+			t.Error("a worst-now row still carries a generated favicon")
+		}
+		if len(atlasImages(row, "flag")) == 0 {
+			t.Error("a worst-now row has no flag")
 		}
 	}
 
