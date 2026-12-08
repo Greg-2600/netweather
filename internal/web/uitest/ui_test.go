@@ -119,11 +119,11 @@ type fakeCorridors struct {
 	endpoints map[string][]string
 }
 
-func (f *fakeCorridors) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeCorridors) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.statuses, nil
 }
 
-func (f *fakeCorridors) CorridorSeries(context.Context, time.Time) (map[string][]store.CorridorSample, error) {
+func (f *fakeCorridors) CorridorSeries(context.Context, time.Time, ...map[string]string) (map[string][]store.CorridorSample, error) {
 	return f.series, nil
 }
 
@@ -531,7 +531,8 @@ func TestCorridorNameAndHover(t *testing.T) {
 
 	for _, cell := range []struct{ selector, want string }{
 		{":nth-child(1)", "www.nytimes.com:443 and www.bbc.co.uk:443"},
-		{":nth-child(2)", "www.nytimes.com:443 → www.bbc.co.uk:443"},
+		{":nth-child(2)", "Vantage direct"},
+		{":nth-child(3)", "near www.nytimes.com:443, far www.bbc.co.uk:443"},
 	} {
 		value, err := row.Locator("td"+cell.selector).Evaluate("el => el.getAttribute('title')", nil)
 		if err != nil {

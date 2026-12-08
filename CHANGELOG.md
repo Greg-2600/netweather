@@ -10,6 +10,29 @@ changed between two images without it.
 
 ### Added
 
+- Corridors now measure the path they name. The field-trial endpoints are RIPE
+  Atlas anchors physically in each city (near first, far second), not CDN
+  fronted websites, and an optional `via: tor:CC` times the pair through a Tor
+  exit near the from city so the shared circuit overhead cancels. The sample is
+  the median far connect minus the median near connect; loss counts only failed
+  far attempts and a dead near vantage records nothing, so a Tor circuit failure
+  cannot open a loss step. Samples carry `vantage` and a `series` key
+  (`vantage|near,far`), and the page, API, and detector read only the current
+  series, so an endpoint or vantage change starts a fresh baseline. Migration
+  `0032` adds the four columns additively. `/api/v1/corridors` gains `vantage`,
+  `near`, `far`, `near_ms`, and `far_ms`, and the Atlas table gains a Vantage
+  column, a plain-language sentence, and `collecting baseline` for a series with
+  fewer than eight samples.
+- The default Tor rotation list is now `US,DE,NL,JP,SG,AU,ZA`. Brazil had zero
+  running Tor exits on 2026-12-07 and produced zero probes for three days; South
+  Africa had ten running exits. The total Tor volume is unchanged because the
+  country count is the same, and `NETWEATHER_TOR_DAILY_MB` is untouched.
+- Corridor samples through Tor share that vantage's existing daily byte budget.
+  A pinned sidecar samples its corridors every five minutes; in rotation mode
+  the rotor samples a country's corridors after verification and before the
+  agent steps, bounded by 90 seconds, so one sample lands about every 35 minutes
+  and two consecutive samples about every 70 minutes.
+
 - An `http` target that a bot wall classifies `BLOCKED` now retries the same
   origin once with `GET /robots.txt` (the reachability recipe in `DESIGN.md`
   §5.3). A `200` or `404` there records `UP_REACHABILITY` with the fallback

@@ -41,7 +41,7 @@ netweather answers these, in this order:
 
 **Status: phases 0–3 implemented** (OIDC deferred to *Later*). The binary probes configured targets over HTTP, TLS, TCP, DNS, DoH, DoT, QUIC (UDP/443 reachability), NTP, and ICMP on a tiered scheduler; classifies each result; writes to SQLite; and serves a store-backed board with live SSE updates, the versioned API, and a hardened container image.
 
-Incidents with chronological detail timelines, baseline anomalies, coverage, self-checks, exports, feeds (IODA, Radar, Statuspage, AWS, GCP, Azure, Atlas, RIPE RIS Live), ASN/CDN/PeeringDB enrichment, certificate issuer pinning, per-resolver DNS divergence, provider status mapping, idempotent actions, on-demand traceroute, the world view, configuration-driven corridors with captured traces, the Internet Health Index, SSE replay, a Feeds status page, a FinViz-style **treemap health map**, and a map-first **Atlas at `/` (also `/atlas`) with everything on one page** are all implemented. Legacy tab URLs now redirect browsers to Atlas. Tor vantages (six pinned exits) are on by default in compose; Tailscale is a compose profile; traceroute and RIPE's software probe have their own opt-in overlays. Remote vantage agents (`netweather agent`) run the same instruments on a remote host and report to `/api/v1/vantages/{id}/reports`.
+Incidents with chronological detail timelines, baseline anomalies, coverage, self-checks, exports, feeds (IODA, Radar, Statuspage, AWS, GCP, Azure, Atlas, RIPE RIS Live), ASN/CDN/PeeringDB enrichment, certificate issuer pinning, per-resolver DNS divergence, provider status mapping, idempotent actions, on-demand traceroute, the world view, configuration-driven corridors that time RIPE Atlas anchors and can run through a Tor exit near the from city, the Internet Health Index, SSE replay, a Feeds status page, a FinViz-style **treemap health map**, and a map-first **Atlas at `/` (also `/atlas`) with everything on one page** are all implemented. Legacy tab URLs now redirect browsers to Atlas. Tor vantages (six pinned exits) are on by default in compose; Tailscale is a compose profile; traceroute and RIPE's software probe have their own opt-in overlays. Remote vantage agents (`netweather agent`) run the same instruments on a remote host and report to `/api/v1/vantages/{id}/reports`.
 
 > [!NOTE]
 > **Known limits, stated rather than hidden:** QUIC is UDP/443 reachability, not a full handshake; the DF-bit PMTU probe is Linux-only; IPv6 measurement runs under host networking only; RIS Live is a polling adapter (WebSocket is post-MVP); IODA shows stored events, not a live per-country score. `NETWEATHER_SEED=none` starts with an empty board.
@@ -175,7 +175,13 @@ in `THIRD_PARTY_NOTICES.md`.
 `/corridors` uses the same projection above its table: configured operator
 labels become approximate city-centre anchors, and a straight line links each
 known pair, wrapping at the antimeridian. The line is a visual link only, not a
-measured route or a claim about any physical or undersea cable.
+measured route or a claim about any physical or undersea cable. The table's
+endpoints are RIPE Atlas anchors in the named cities; each row subtracts the
+near anchor's median from the far anchor's median, so the number is the path
+between the cities rather than the monitor's distance to each host. Where a Tor
+exit near the from city is available, the pair is timed through that exit and
+the shared circuit overhead cancels; the row says `Tor exit CC` instead of
+`Direct from monitor`.
 
 Every page is server-rendered HTML + SSE — no JS framework, no build step.
 
@@ -311,7 +317,7 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_TOR_MAX` | `25` | maximum Tor targets **per exit** |
 | `NETWEATHER_TOR_DAILY_MB` | `50` | Tor daily volume budget **per exit**; `0` disables it |
 | `NETWEATHER_TOR_EXIT_COUNTRY` | none | single-vantage code; takes precedence over `NETWEATHER_TOR_EXIT_COUNTRIES`; the exit is verified through the proxy and a mismatch refuses that vantage |
-| `NETWEATHER_TOR_EXIT_COUNTRIES` | `US,DE,NL,JP,SG,AU,BR` | comma-separated ISO 3166 alpha 2 codes for one-process rotation; `none` or `off` disables rotation; lowest precedence after the two settings above |
+| `NETWEATHER_TOR_EXIT_COUNTRIES` | `US,DE,NL,JP,SG,AU,ZA` | comma-separated ISO 3166 alpha 2 codes for one-process rotation; `none` or `off` disables rotation; lowest precedence after the two settings above |
 | `NETWEATHER_TOR_EXIT_SLOT` | `5m` | rotation turn length as a Go duration; minimum `30s`, maximum `1h` |
 
 ---

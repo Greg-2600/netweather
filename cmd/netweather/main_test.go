@@ -2552,6 +2552,45 @@ corridors:
 	}
 }
 
+func TestCorridorVantageResolutionAndSeries(t *testing.T) {
+	t.Parallel()
+
+	resolve := newCorridorVantageResolver([]torSpec{
+		{Country: "US", ID: "tor-us"},
+		{Country: "ZA", ID: "tor-za"},
+	}, nil).resolve
+
+	cases := []struct {
+		via  string
+		want string
+	}{
+		{"", "direct"},
+		{"direct", "direct"},
+		{"tor:US", "tor:US"},
+		{"tor:us", "tor:US"},
+		{"tor:ZA", "tor:ZA"},
+		{"tor:BR", "direct"},
+	}
+	for i, tc := range cases {
+		if got := resolve(config.Corridor{ID: fmt.Sprintf("c%d", i), Via: tc.via}); got != tc.want {
+			t.Fatalf("via %q resolved to %q, want %q", tc.via, got, tc.want)
+		}
+	}
+
+	f := &config.File{Corridors: []config.Corridor{{
+		ID: "nyc-lon", From: "NYC", To: "LON", Via: "tor:US",
+		Endpoints: []string{"us-nyc.example:443", "uk-lon.example:443"},
+	}}}
+	plans := corridorPlansFor(f, resolve)
+	plan, ok := plans["nyc-lon"]
+	if !ok || plan.Vantage != "tor:US" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if plan.Series != "tor:US|us-nyc.example:443,uk-lon.example:443" {
+		t.Fatalf("series = %q", plan.Series)
+	}
+}
+
 func TestLoadTargetsDefaultsToTheFullFleet(t *testing.T) {
 	t.Setenv("NETWEATHER_CONFIG", "")
 	t.Setenv("NETWEATHER_SEED", "")

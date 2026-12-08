@@ -280,7 +280,7 @@ Rotation is the default when `NETWEATHER_TOR=true` and neither
 `NETWEATHER_TOR_EXIT_COUNTRIES` is `none` or `off`. It uses the one unpinned
 `tor` sidecar already present. The app changes that sidecar's exit country over
 its control port one country at a time, then probes through the same SOCKS hop
-during the country's turn. The default country list is `US,DE,NL,JP,SG,AU,BR`;
+during the country's turn. The default country list is `US,DE,NL,JP,SG,AU,ZA`;
 `NETWEATHER_TOR_EXIT_COUNTRIES` sets the list and `NETWEATHER_TOR_EXIT_SLOT`
 sets the turn length. No extra Tor process is started, so memory use is
 unchanged.

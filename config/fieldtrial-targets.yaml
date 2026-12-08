@@ -9965,48 +9965,62 @@ targets:
     tier: 0
     interval_s: 600
 
-# Operator-supplied path pairs (DESIGN.md §9). The design deliberately ships
-# no default list: each endpoint below is a real public TCP:443 service that
-# was verified to connect from the field-trial host. City labels are approximate
-# because CDNs anycast — the endpoints, not the labels, are the measurement.
+# Operator-supplied path pairs (DESIGN.md §9). Every endpoint is a RIPE Atlas
+# anchor physically in the named city, verified on 2026-12-07 to answer TCP 443
+# from the field-trial host and to geolocate there. sfo uses ISC's Palo Alto
+# anchor, the nearest Bay Area anchor; the London anchor is Vultr AS20473, and
+# so on. endpoints[0] is the near anchor in the `from` city, endpoints[1] is the
+# far anchor in the `to` city. `via` picks the Tor exit country near the `from`
+# city; if this deployment does not run that country the corridor falls back to
+# direct sampling and says so rather than claiming a Tor vantage it is not using.
 corridors:
   - id: nyc-lon
     from: NYC
     to: LON
-    endpoints: ["www.nytimes.com:443", "www.bbc.co.uk:443"]
+    via: tor:US
+    endpoints: ["us-nyc-as397143.anchors.atlas.ripe.net:443", "uk-lon-as20473.anchors.atlas.ripe.net:443"]
   - id: lon-sin
     from: LON
     to: SIN
-    endpoints: ["www.bbc.co.uk:443", "www.straitstimes.com:443"]
+    via: tor:NL
+    endpoints: ["uk-lon-as20473.anchors.atlas.ripe.net:443", "sg-sin-as20473.anchors.atlas.ripe.net:443"]
   - id: sin-tyo
     from: SIN
     to: TYO
-    endpoints: ["www.straitstimes.com:443", "www.asahi.com:443"]
+    via: tor:SG
+    endpoints: ["sg-sin-as20473.anchors.atlas.ripe.net:443", "jp-tyo-as20473.anchors.atlas.ripe.net:443"]
   - id: lax-syd
     from: LAX
     to: SYD
-    endpoints: ["www.sfchronicle.com:443", "www.abc.net.au:443"]
+    via: tor:US
+    endpoints: ["us-lax-as20473.anchors.atlas.ripe.net:443", "au-syd-as20473.anchors.atlas.ripe.net:443"]
   - id: mrs-bom
     from: MRS
     to: BOM
-    endpoints: ["www.lemonde.fr:443", "www.thehindu.com:443"]
+    via: tor:DE
+    endpoints: ["fr-mrs-as62000.anchors.atlas.ripe.net:443", "in-bom-as47583.anchors.atlas.ripe.net:443"]
   - id: mia-sao
     from: MIA
     to: SAO
-    endpoints: ["www.chase.com:443", "www.globo.com:443"]
+    via: tor:US
+    endpoints: ["us-mia-as20473.anchors.atlas.ripe.net:443", "br-sao-as22548.anchors.atlas.ripe.net:443"]
   - id: fra-nyc
     from: FRA
     to: NYC
-    endpoints: ["www.spiegel.de:443", "www.nytimes.com:443"]
+    via: tor:DE
+    endpoints: ["de-fra-as20473.anchors.atlas.ripe.net:443", "us-nyc-as397143.anchors.atlas.ripe.net:443"]
   - id: syd-sin
     from: SYD
     to: SIN
-    endpoints: ["www.commbank.com.au:443", "www.dbs.com.sg:443"]
+    via: tor:AU
+    endpoints: ["au-syd-as20473.anchors.atlas.ripe.net:443", "sg-sin-as20473.anchors.atlas.ripe.net:443"]
   - id: jnb-lon
     from: JNB
     to: LON
-    endpoints: ["www.news24.com:443", "www.barclays.co.uk:443"]
+    via: tor:ZA
+    endpoints: ["za-jnb-as37474.anchors.atlas.ripe.net:443", "uk-lon-as20473.anchors.atlas.ripe.net:443"]
   - id: sfo-tyo
     from: SFO
     to: TYO
-    endpoints: ["www.sfchronicle.com:443", "www.asahi.com:443"]
+    via: tor:US
+    endpoints: ["us-pao-as1280.anchors.atlas.ripe.net:443", "jp-tyo-as20473.anchors.atlas.ripe.net:443"]

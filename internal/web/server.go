@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/netx"
@@ -3774,13 +3775,17 @@ type corridorRow struct {
 	// Name is the readable operator label pair; ID stays visible underneath.
 	Name string
 	// Path is the configured endpoint pair when config supplies it, otherwise
-	// the label pair. Hover text explains which one is the measurement.
+	// the label pair. Hover text names both anchors in full.
 	Path      string
 	IDTitle   string
 	PathTitle string
-	RTT       string
-	Baseline  string
-	Spark     string
+	// Vantage is the effective sampler ("Direct from monitor" or "Tor exit US")
+	// and VantageTitle carries the series key for hover text.
+	Vantage      string
+	VantageTitle string
+	RTT          string
+	Baseline     string
+	Spark        string
 	// Band marks each spark bucket against the six-hour baseline: · inside,
 	// ▲ above, ▼ below (DESIGN.md §10.4).
 	Band      string
@@ -3797,10 +3802,9 @@ type corridorRow struct {
 }
 
 // corridorDisplay turns a configured corridor into a readable name, the real
-// endpoint pair, and two hover explanations. Endpoints come from config; From
-// and To stay labelled as operator text, never as measured locations
-// (DESIGN.md §9). Without endpoints the page falls back to the labels instead
-// of guessing a host.
+// anchor pair, and two hover explanations. Endpoint order is near then far: the
+// first sits in the From city and the second in the To city. Without endpoints
+// the page falls back to the labels instead of guessing a host.
 func corridorDisplay(id, from, to string, endpoints []string) (name, path, idTitle, pathTitle string) {
 	from = strings.TrimSpace(from)
 	to = strings.TrimSpace(to)
@@ -3813,22 +3817,31 @@ func corridorDisplay(id, from, to string, endpoints []string) (name, path, idTit
 
 	if len(endpoints) == 0 {
 		idTitle = fmt.Sprintf("Configured corridor id %s. Path labels: %s. Endpoint hosts are not available on this instance.", id, labels)
-		pathTitle = fmt.Sprintf("Operator path labels: %s. Endpoint hosts are the measurement; labels are approximate because CDNs anycast.", labels)
+		pathTitle = fmt.Sprintf("Configured path labels: %s. Endpoint hosts are the measurement.", labels)
 		return name, path, idTitle, pathTitle
 	}
 
 	hosts := make([]string, 0, len(endpoints))
 	for _, endpoint := range endpoints {
-		hosts = append(hosts, corridorEndpointHost(endpoint))
+		hosts = append(hosts, corridorEndpointLabel(endpoint))
 	}
 	path = strings.Join(hosts, " → ")
 	idTitle = fmt.Sprintf("Configured corridor id %s. Path labels: %s. Endpoints: %s.", id, labels, strings.Join(endpoints, " and "))
-	labelNote := fmt.Sprintf("%s and %s are operator path labels, not measured locations; CDNs anycast.", from, to)
-	if from == "" || to == "" {
-		labelNote = "These are operator path labels, not measured locations; CDNs anycast."
+	order := "near"
+	if len(endpoints) > 1 {
+		order = fmt.Sprintf("near %s, far %s", endpoints[0], endpoints[1])
 	}
-	pathTitle = fmt.Sprintf("Configured endpoints: %s. %s", strings.Join(endpoints, " → "), labelNote)
+	pathTitle = fmt.Sprintf("Configured endpoints (%s). Endpoint order is meaningful: the first is the near anchor in the From city and the second is the far anchor in the To city.", order)
 	return name, path, idTitle, pathTitle
+}
+
+// corridorEndpointLabel drops the :443 suffix and the RIPE Atlas anchor
+// suffix so the path column reads as a host pair. The full host:port string
+// stays in hover text.
+func corridorEndpointLabel(endpoint string) string {
+	host := corridorEndpointHost(endpoint)
+	host = strings.TrimSuffix(host, ".anchors.atlas.ripe.net")
+	return host
 }
 
 // corridorEndpointHost drops the :443 suffix from a configured endpoint so the
@@ -3928,15 +3941,48 @@ func buildCorridorMap(view *corridorsView, endpoints map[string][]string) {
 func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) {
 	view := corridorsView{Version: s.deps.Version}
 
+	var plans map[string]corridor.Plan
+	if s.deps.CorridorPlans != nil {
+		plans = s.deps.CorridorPlans.CorridorPlans(ctx)
+	}
+
+	vantageFor := func(id string) (string, string) {
+		plan, ok := plans[id]
+		if !ok || plan.Vantage == "" {
+			return "Direct from monitor", "Vantage direct; series key unavailable."
+		}
+		if plan.Vantage == "direct" {
+			return "Direct from monitor", "Vantage direct. Series " + plan.Series + "."
+		}
+		cc := strings.TrimPrefix(plan.Vantage, "tor:")
+		return "Tor exit " + cc, "Vantage " + plan.Vantage + ". Series " + plan.Series + "."
+	}
+
 	var endpoints map[string][]string
 	if s.deps.CorridorEndpoints != nil {
 		endpoints = s.deps.CorridorEndpoints.CorridorEndpoints(ctx)
+	}
+	if plans != nil {
+		if endpoints == nil {
+			endpoints = make(map[string][]string, len(plans))
+		}
+		for id, plan := range plans {
+			if len(plan.Endpoints) > 0 {
+				endpoints[id] = append([]string(nil), plan.Endpoints...)
+			}
+		}
 	}
 
 	if s.deps.Corridors == nil {
 		view.Note = "Corridors are not configured on this instance."
 	} else {
-		statuses, err := s.deps.Corridors.CorridorStatus(ctx)
+		var statuses []store.CorridorStatus
+		var err error
+		if plans != nil {
+			statuses, err = s.deps.Corridors.CorridorStatus(ctx, corridorSeriesMap(plans))
+		} else {
+			statuses, err = s.deps.Corridors.CorridorStatus(ctx)
+		}
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("corridor page failed",
@@ -3945,13 +3991,22 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 		case len(statuses) == 0:
 			view.Note = "No corridors are configured. Add a `corridors:` section to the target file."
 		default:
-			series, seriesErr := s.deps.Corridors.CorridorSeries(
-				ctx, time.Now().UTC().Add(-24*time.Hour))
+			var series map[string][]store.CorridorSample
+			var seriesErr error
+			seriesAvailable := true
+			if plans != nil {
+				series, seriesErr = s.deps.Corridors.CorridorSeries(
+					ctx, time.Now().UTC().Add(-24*time.Hour), corridorSeriesMap(plans))
+			} else {
+				series, seriesErr = s.deps.Corridors.CorridorSeries(
+					ctx, time.Now().UTC().Add(-24*time.Hour))
+			}
 			if seriesErr != nil {
 				s.deps.Logger.Warn("corridor series failed",
 					"event", "corridor_series_failed", "component", "http", "error", seriesErr)
 				view.SeriesNote = "24-hour shapes are temporarily unavailable."
 				series = nil
+				seriesAvailable = false
 			}
 
 			for _, status := range statuses {
@@ -3960,11 +4015,16 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 				name, path, idTitle, pathTitle := corridorDisplay(
 					status.Corridor.ID, status.Corridor.From, status.Corridor.To,
 					endpoints[status.Corridor.ID])
+				vantage, vantageTitle := vantageFor(status.Corridor.ID)
+				if status.Latest != nil && status.Latest.Vantage != "" {
+					vantage, vantageTitle = corridorVantageLabel(status.Latest.Vantage, status.Latest.Series)
+				}
 				row := corridorRow{
 					ID:   status.Corridor.ID,
 					From: status.Corridor.From, To: status.Corridor.To,
 					Name: name, Path: path,
 					IDTitle: idTitle, PathTitle: pathTitle,
+					Vantage: vantage, VantageTitle: vantageTitle,
 					State: "waiting for a sample", StateCls: "state-unknown",
 					RTT: "-", Baseline: baselineOf(samples), Spark: spark, Band: band,
 					Loss: "-", LossBar: lossBarOf(0),
@@ -3980,6 +4040,10 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 					} else {
 						row.State = "no reply"
 						row.StateCls = "state-down"
+					}
+					if seriesAvailable && len(samples) < corridorBaselineMinSamples {
+						row.State = "collecting baseline"
+						row.StateCls = "state-unknown"
 					}
 				}
 				if status.Open != nil {
@@ -3998,6 +4062,24 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 	buildCorridorMap(&view, endpoints)
 
 	return view, nil
+}
+
+// corridorSeriesMap reduces resolved plans to the series key each corridor's
+// history must match.
+func corridorSeriesMap(plans map[string]corridor.Plan) map[string]string {
+	out := make(map[string]string, len(plans))
+	for id, plan := range plans {
+		out[id] = plan.Series
+	}
+	return out
+}
+
+// corridorVantageLabel turns a stored vantage into the UI's plain wording.
+func corridorVantageLabel(vantage, series string) (string, string) {
+	if vantage == "" || vantage == "direct" {
+		return "Direct from monitor", "Vantage direct. Series " + series + "."
+	}
+	return "Tor exit " + strings.TrimPrefix(vantage, "tor:"), "Vantage " + vantage + ". Series " + series + "."
 }
 
 // handleCorridors renders the corridor view shared with the atlas.
@@ -4861,6 +4943,10 @@ func rollupSpark(points []store.Rollup) string {
 // corridorBaselineWindow is the six-hour window the corridor detection rule
 // compares against (DESIGN.md §9).
 const corridorBaselineWindow = 6 * time.Hour
+
+// corridorBaselineMinSamples is the sample count below which the page says the
+// corridor is still collecting a baseline rather than calling it normal.
+const corridorBaselineMinSamples = 8
 
 // sparkColumns is how many buckets a corridor shape may draw.
 const sparkColumns = 24

@@ -432,19 +432,20 @@
              aria-labelledby="atlas-corridors-title">
       <h2 id="atlas-corridors-title">Corridors <span class="muted small">— <a href="#atlas-corridors">corridors</a></span></h2>
       <p class="muted small">
-        A corridor is evidence about a configured path label pair, never a target
-        state. Labels are operator conventions, not measured locations or a
-        physical route. A step change must persist for two samples against the
-        corridor's own six-hour baseline.
+        Each row times connections from near the first city to a server in the
+        second and subtracts the local part, so a sudden jump hints at a cable
+        cut or reroute on that route. A step change must persist for two samples
+        against the corridor's own six-hour baseline.
       </p>
       {{if .Corridors.Rows}}
       <table class="probes" data-testid="atlas-corridor-table">
-        <thead><tr><th scope="col">Corridor</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
+        <thead><tr><th scope="col">Corridor</th><th scope="col">Vantage</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
           <th scope="col">Loss</th><th scope="col">State</th><th scope="col">Since</th><th scope="col">Detail</th></tr></thead>
         <tbody>
           {{range .Corridors.Rows}}
           <tr data-testid="corridor-row" data-corridor="{{.ID}}" data-state="{{.State}}">
             <td class="mono" title="{{.IDTitle}}"><span class="corridor-name">{{.Name}}</span><br><span class="muted small">{{.ID}}</span></td>
+            <td class="corridor-vantage" title="{{.VantageTitle}}">{{.Vantage}}</td>
             <td class="corridor-path" title="{{.PathTitle}}">{{.Path}}</td>
             <td class="mono">{{.RTT}}</td>
             <td class="mono">{{.Baseline}}</td>
@@ -460,8 +461,9 @@
       <div class="corridor-history" data-testid="atlas-corridor-history">
         <p class="muted small">
           24-hour latency history, downsampled to 24 points from five-minute
-          observations. Bar height is RTT; the marker row compares each point
-          with that corridor's own six-hour baseline.
+          observations of the corridor's current anchor and vantage series.
+          Bar height is RTT; the marker row compares each point with that
+          corridor's own six-hour baseline.
         </p>
         {{range .Corridors.Rows}}
         {{if .Spark}}

@@ -876,20 +876,33 @@ Auth: bearer. The configured corridors (DESIGN.md §9) with each one's newest sa
       "id": "nyc-lon",
       "from": "NYC",
       "to": "LON",
-      "latest": {"ts": "2026-11-17T11:00:00Z", "rtt_ms": 83, "loss": 0, "ok": true},
+      "vantage": "tor:US",
+      "near": "us-nyc-as397143.anchors.atlas.ripe.net:443",
+      "far": "uk-lon-as20473.anchors.atlas.ripe.net:443",
+      "near_ms": 21,
+      "far_ms": 104,
+      "latest": {"ts": "2026-11-17T11:00:00Z", "rtt_ms": 83, "loss": 0, "ok": true,
+                 "series": "tor:US|us-nyc-as397143.anchors.atlas.ripe.net:443,uk-lon-as20473.anchors.atlas.ripe.net:443"},
       "open_event": {"kind": "rtt_step", "started_at": "2026-11-17T10:00:00Z",
                      "detail": "rtt 190ms for two samples against a 82ms baseline (±3ms)",
                      "trace": " 1  192.0.2.1      4ms\ndestination 198.51.100.9 reached=true\n"}
     },
-    {"id": "lon-sin", "from": "LON", "to": "SIN"}
+    {"id": "lon-sin", "from": "LON", "to": "SIN", "vantage": "tor:NL",
+     "near": "uk-lon-as20473.anchors.atlas.ripe.net:443",
+     "far": "sg-sin-as20473.anchors.atlas.ripe.net:443", "near_ms": 0, "far_ms": 0}
   ],
   "meta": {"request_id": "…", "count": 2}
 }
 ```
 
-- `latest` is absent until the first five-minute sample lands. `open_event` is absent while the corridor is normal.
-- `trace` is the one traceroute captured when the event opened: the `corridor step change` trigger from DESIGN.md §9.1, captured once rather than scheduled. It is absent when the walk could not start (no `CAP_NET_RAW`, an unresolvable endpoint) or when the instance has no tracer; the step change is still the fact and the event still opens.
-- `ok: false` means the last sample got no reply from either endpoint; it is not a verdict about a target.
+- `vantage` is the effective sampler: `direct` or `tor:CC`. It is resolved once at process start; a `tor:CC` this deployment does not run falls back to `direct`.
+- `near` and `far` are the two configured endpoints in order: `near` sits in the `from` city, `far` in the `to` city.
+- `near_ms` and `far_ms` are the medians of the successful connects at each endpoint. `rtt_ms` is the path estimate `|far_ms - near_ms|`: through a Tor exit near the from city the circuit overhead cancels; directly it is the extra time to reach the far city beyond the near city.
+- `loss` is the percentage of far attempts that failed, counted only when the near vantage produced at least one success. If every near attempt fails, no sample is recorded at all (the vantage is down), so a Tor circuit failure never appears as corridor loss.
+- `latest` is absent until the first sample in the corridor's current series lands. Old rows from a previous endpoint or vantage have a different `series` and are not reported here.
+- `open_event` is absent while the corridor is normal.
+- `trace` is the one traceroute captured when the event opened: the `corridor step change` trigger from DESIGN.md §9.1, captured once rather than scheduled. It is absent when the walk could not start (no `CAP_NET_RAW`, an unresolvable endpoint), when the instance has no tracer, or when the corridor is sampled through Tor (a walk cannot run through SOCKS); the step change is still the fact and the event still opens.
+- `ok: false` means at least one near attempt succeeded but no far attempt did; it is not a verdict about a target.
 - This is evidence about a path. It never changes a target's state and never opens a target incident.
 - `503` when no corridor reader is configured, rather than an empty list that reads as "all normal". A configured instance with no corridors returns `200` and an empty list.
 

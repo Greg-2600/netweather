@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/probe"
@@ -62,6 +63,10 @@ type Deps struct {
 	// the page can say what it measures instead of only showing a short code.
 	// Nil keeps the id/label-only display rather than inventing hosts.
 	CorridorEndpoints CorridorEndpoints
+	// CorridorPlans carries the resolved vantage and series for each corridor,
+	// so the page filters history to the current series instead of joining an
+	// old path to a new one. Nil falls back to endpoint-only labels.
+	CorridorPlans CorridorPlanReader
 	// Health computes the Internet Health Index for the board chip and the
 	// /ihi page. Nil omits both rather than showing a zero.
 	Health HealthIndex
@@ -243,8 +248,8 @@ type CountryLevels interface {
 // CorridorStatus supplies the corridor page: each corridor's latest sample,
 // open step change, and the samples behind its sparkline (DESIGN.md §9/§10.4).
 type CorridorStatus interface {
-	CorridorStatus(ctx context.Context) ([]store.CorridorStatus, error)
-	CorridorSeries(ctx context.Context, since time.Time) (map[string][]store.CorridorSample, error)
+	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
+	CorridorSeries(ctx context.Context, since time.Time, current ...map[string]string) (map[string][]store.CorridorSample, error)
 }
 
 // CorridorEndpoints maps a corridor id to its configured endpoint pair. The
@@ -252,6 +257,12 @@ type CorridorStatus interface {
 // From/To labels remain labelled as operator text, never as measured locations.
 type CorridorEndpoints interface {
 	CorridorEndpoints(ctx context.Context) map[string][]string
+}
+
+// CorridorPlanReader maps a corridor id to its resolved endpoint order, vantage,
+// and series key.
+type CorridorPlanReader interface {
+	CorridorPlans(ctx context.Context) map[string]corridor.Plan
 }
 
 // HealthIndex computes the Internet Health Index (DESIGN.md §11). Nil omits the

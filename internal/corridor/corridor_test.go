@@ -2,7 +2,6 @@ package corridor_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -119,31 +118,50 @@ func TestEvaluateKeepsASustainedBaselineStable(t *testing.T) {
 }
 
 type fakeProber struct {
-	latency time.Duration
-	fail    bool
-	calls   []string
-	err     error
+	latencies map[string][]time.Duration
+	fail      map[string]bool
+	calls     []string
+	idx       map[string]int
 }
 
 func (f *fakeProber) Probe(_ context.Context, address string) (time.Duration, bool) {
 	f.calls = append(f.calls, address)
-	if f.err != nil {
+	if f.fail[address] {
 		return 0, false
 	}
-	if f.fail {
+	if f.idx == nil {
+		f.idx = make(map[string]int)
+	}
+	values := f.latencies[address]
+	if len(values) == 0 {
 		return 0, false
 	}
-	return f.latency, true
+	i := f.idx[address]
+	if i >= len(values) {
+		i = len(values) - 1
+	}
+	f.idx[address] = i + 1
+	return values[i], true
 }
 
-func TestMeasureTakesTheMedianPerEndpoint(t *testing.T) {
+func TestMeasureAlternatesNearAndFarAndSubtractsTheNearMedian(t *testing.T) {
 	t.Parallel()
 
-	prober := &fakeProber{latency: 40 * time.Millisecond}
-	got := corridor.Measure(context.Background(), []string{"a.example:443", "b.example:443"}, prober)
+	near, far := "near.example:443", "far.example:443"
+	prober := &fakeProber{latencies: map[string][]time.Duration{
+		near: {20 * time.Millisecond, 22 * time.Millisecond, 24 * time.Millisecond, 26 * time.Millisecond, 100 * time.Millisecond},
+		far:  {180 * time.Millisecond, 182 * time.Millisecond, 184 * time.Millisecond, 186 * time.Millisecond, 188 * time.Millisecond},
+	}}
+	got := corridor.Measure(context.Background(), []string{near, far}, prober)
 
-	if !got.OK || got.RTTMS != 40 {
+	if !got.OK {
 		t.Fatalf("sample = %+v", got)
+	}
+	if got.NearMS != 24 || got.FarMS != 184 {
+		t.Fatalf("near/far = %v/%v, want 24/184", got.NearMS, got.FarMS)
+	}
+	if got.RTTMS != 160 {
+		t.Fatalf("rtt = %v, want |184-24| = 160", got.RTTMS)
 	}
 	if got.Loss != 0 {
 		t.Fatalf("loss = %v, want 0", got.Loss)
@@ -151,22 +169,62 @@ func TestMeasureTakesTheMedianPerEndpoint(t *testing.T) {
 	if len(prober.calls) != 2*corridor.Attempts {
 		t.Fatalf("calls = %d, want %d", len(prober.calls), 2*corridor.Attempts)
 	}
+	for i, call := range prober.calls {
+		want := near
+		if i%2 == 1 {
+			want = far
+		}
+		if call != want {
+			t.Fatalf("call %d = %q, want %q (near, far alternation)", i, call, want)
+		}
+	}
 }
 
-func TestMeasureCountsEveryFailedAttempt(t *testing.T) {
+func TestMeasureCountsOnlyFarFailuresAsLoss(t *testing.T) {
 	t.Parallel()
 
-	prober := &fakeProber{err: errors.New("refused")}
-	got := corridor.Measure(context.Background(), []string{"a.example:443", "b.example:443"}, prober)
+	near, far := "near.example:443", "far.example:443"
+	prober := &fakeProber{
+		latencies: map[string][]time.Duration{
+			near: {20 * time.Millisecond},
+			far:  {180 * time.Millisecond},
+		},
+		fail: map[string]bool{far: true},
+	}
+	got := corridor.Measure(context.Background(), []string{near, far}, prober)
 
+	if got.VantageDown {
+		t.Fatalf("a working near endpoint was called a dead vantage: %+v", got)
+	}
 	if got.OK {
-		t.Fatalf("a total failure produced an RTT: %+v", got)
+		t.Fatalf("a total far failure produced a path estimate: %+v", got)
 	}
 	if got.Loss != 100 {
 		t.Fatalf("loss = %v, want 100", got.Loss)
 	}
-	if got.RTTMS != 0 {
-		t.Fatalf("rtt = %v, want 0", got.RTTMS)
+	if got.NearMS != 20 || got.FarMS != 0 || got.RTTMS != 0 {
+		t.Fatalf("sample = %+v", got)
+	}
+}
+
+func TestMeasureTreatsADeadNearEndpointAsVantageDown(t *testing.T) {
+	t.Parallel()
+
+	near, far := "near.example:443", "far.example:443"
+	prober := &fakeProber{
+		latencies: map[string][]time.Duration{
+			near: {20 * time.Millisecond},
+			far:  {180 * time.Millisecond},
+		},
+		fail: map[string]bool{near: true},
+	}
+	got := corridor.Measure(context.Background(), []string{near, far}, prober)
+
+	if !got.VantageDown {
+		t.Fatalf("dead near endpoint was not flagged: %+v", got)
+	}
+	if got.OK || got.RTTMS != 0 || got.Loss != 0 {
+		t.Fatalf("vantage-down sample counted as a corridor sample: %+v", got)
 	}
 }
 
@@ -176,12 +234,22 @@ func TestMeasureHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	prober := &fakeProber{latency: time.Millisecond}
-	got := corridor.Measure(ctx, []string{"a.example:443"}, prober)
+	prober := &fakeProber{latencies: map[string][]time.Duration{"a.example:443": {time.Millisecond}}}
+	got := corridor.Measure(ctx, []string{"a.example:443", "b.example:443"}, prober)
 	if len(prober.calls) != 0 {
 		t.Fatalf("cancelled measurement still probed %d times", len(prober.calls))
 	}
-	if got.OK {
-		t.Fatalf("cancelled measurement produced a sample: %+v", got)
+	if got.OK || !got.VantageDown {
+		t.Fatalf("cancelled measurement = %+v, want vantage down and no sample", got)
+	}
+}
+
+func TestSeriesIncludesVantageAndBothEndpoints(t *testing.T) {
+	t.Parallel()
+
+	got := corridor.Series("tor:US", []string{"us-nyc.example:443", "uk-lon.example:443"})
+	want := "tor:US|us-nyc.example:443,uk-lon.example:443"
+	if got != want {
+		t.Fatalf("series = %q, want %q", got, want)
 	}
 }

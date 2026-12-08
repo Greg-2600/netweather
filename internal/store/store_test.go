@@ -68,8 +68,8 @@ func TestStatsProveThePragmas(t *testing.T) {
 	if !stats.ForeignKeys {
 		t.Error("foreign_keys is off")
 	}
-	if stats.SchemaVersion != 31 {
-		t.Errorf("schema version = %d, want 31", stats.SchemaVersion)
+	if stats.SchemaVersion != 32 {
+		t.Errorf("schema version = %d, want 32", stats.SchemaVersion)
 	}
 	if stats.Path != path {
 		t.Errorf("path = %q", stats.Path)
@@ -97,7 +97,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	defer func() { _ = second.Close() }()
 
 	version, err := second.SchemaVersion(ctx)
-	if err != nil || version != 31 {
+	if err != nil || version != 32 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -2385,6 +2385,66 @@ func TestCorridorsUpsertSamplesAndEvents(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "nyc-lon" {
 		t.Fatalf("after removal = %+v", got)
+	}
+}
+
+func TestCorridorSeriesFiltersCurrentSeriesAndRecordsVantage(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	ctx := context.Background()
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	if err := s.UpsertCorridors(ctx, []store.Corridor{{ID: "nyc-lon", From: "NYC", To: "LON"}}); err != nil {
+		t.Fatal(err)
+	}
+	oldSeries := "direct|www.nytimes.com:443,www.bbc.co.uk:443"
+	newSeries := "tor:US|us-nyc-as397143.anchors.atlas.ripe.net:443,uk-lon-as20473.anchors.atlas.ripe.net:443"
+	samples := []store.CorridorSample{
+		{CorridorID: "nyc-lon", TS: base, RTTMS: 80, Loss: 0, OK: true, Vantage: "direct", Series: oldSeries},
+		{CorridorID: "nyc-lon", TS: base.Add(5 * time.Minute), RTTMS: 82, Loss: 0, OK: true, Vantage: "direct", Series: oldSeries},
+		{CorridorID: "nyc-lon", TS: base.Add(10 * time.Minute), RTTMS: 160, Loss: 0, OK: true, Vantage: "tor:US", Series: newSeries, NearMS: 20, FarMS: 180},
+	}
+	for _, sample := range samples {
+		if err := s.RecordCorridorSample(ctx, sample); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	history, err := s.CorridorSamples(ctx, "nyc-lon", base.Add(-time.Hour), newSeries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 || history[0].Series != newSeries || history[0].NearMS != 20 || history[0].FarMS != 180 {
+		t.Fatalf("series history = %+v", history)
+	}
+
+	series, err := s.CorridorSeries(ctx, base.Add(-time.Hour), map[string]string{"nyc-lon": newSeries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series["nyc-lon"]) != 1 || series["nyc-lon"][0].RTTMS != 160 {
+		t.Fatalf("filtered series = %+v", series)
+	}
+
+	status, err := s.CorridorStatus(ctx, map[string]string{"nyc-lon": newSeries})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status) != 1 || status[0].Latest == nil || status[0].Latest.Vantage != "tor:US" {
+		t.Fatalf("filtered status = %+v", status)
+	}
+	if status[0].Latest.RTTMS != 160 || status[0].Latest.NearMS != 20 || status[0].Latest.FarMS != 180 {
+		t.Fatalf("latest = %+v", status[0].Latest)
+	}
+
+	// An empty current series means no samples yet, not the old line.
+	status, err = s.CorridorStatus(ctx, map[string]string{"nyc-lon": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(status) != 1 || status[0].Latest != nil {
+		t.Fatalf("empty series reported old evidence: %+v", status[0].Latest)
 	}
 }
 

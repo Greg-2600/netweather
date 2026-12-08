@@ -24,6 +24,7 @@ import (
 
 	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/selfcheck"
@@ -104,7 +105,13 @@ type CorroborationReader interface {
 // CorridorReader returns the corridor list with each corridor's latest sample
 // and open event (DESIGN.md §9).
 type CorridorReader interface {
-	CorridorStatus(ctx context.Context) ([]store.CorridorStatus, error)
+	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
+}
+
+// CorridorPlanReader supplies the resolved endpoint order and vantage behind a
+// corridor, so the API can report near/far and the current series.
+type CorridorPlanReader interface {
+	CorridorPlans(ctx context.Context) map[string]corridor.Plan
 }
 
 // IHIReader computes the Internet Health Index (DESIGN.md §11). Nil disables
@@ -250,6 +257,9 @@ type Deps struct {
 	// Corridors reads the corridor status for the API and the UI. Nil disables
 	// the route rather than showing an empty corridor list.
 	Corridors CorridorReader
+	// CorridorPlans names the near/far anchors and effective vantage. Nil keeps
+	// the row to id/from/to and the sample's own fields.
+	CorridorPlans CorridorPlanReader
 	// IHI computes the Internet Health Index. Nil disables the route.
 	IHI IHIReader
 	// Verdict computes the one global verdict for the board's meta. Nil omits

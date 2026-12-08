@@ -3210,11 +3210,11 @@ type fakeCorridorStatus struct {
 	seriesErr error
 }
 
-func (f *fakeCorridorStatus) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeCorridorStatus) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.statuses, f.err
 }
 
-func (f *fakeCorridorStatus) CorridorSeries(context.Context, time.Time) (map[string][]store.CorridorSample, error) {
+func (f *fakeCorridorStatus) CorridorSeries(context.Context, time.Time, ...map[string]string) (map[string][]store.CorridorSample, error) {
 	return f.series, f.seriesErr
 }
 
@@ -3297,7 +3297,8 @@ func TestCorridorPage(t *testing.T) {
 	for _, want := range []string{
 		"nyc-lon", "NYC → LON", "www.nytimes.com → www.bbc.co.uk", "83 ms", "0%",
 		`title="Configured corridor id nyc-lon. Path labels: NYC → LON. Endpoints: www.nytimes.com:443 and www.bbc.co.uk:443."`,
-		`title="Configured endpoints: www.nytimes.com:443 → www.bbc.co.uk:443. NYC and LON are operator path labels, not measured locations; CDNs anycast."`,
+		`title="Configured endpoints (near www.nytimes.com:443, far www.bbc.co.uk:443). Endpoint order is meaningful: the first is the near anchor in the From city and the second is the far anchor in the To city."`,
+		"Direct from monitor",
 		"step change", "rtt_step", "rtt 190ms against 82ms",
 		"waiting for a sample", "LON → SIN",
 		// The baseline is the median of the window, not the latest sample.
