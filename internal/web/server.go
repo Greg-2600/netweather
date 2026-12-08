@@ -839,29 +839,32 @@ func groupBy(targets []board.Target, mode string) []groupView {
 
 	order := make([]string, 0, 8)
 	labels := make(map[string]string, 8)
-	byName := make(map[string][]board.Target)
+	// Group indexes, not targets. A board.Target is large because it carries
+	// every drawer field, and a fleet of a thousand targets repeated a few
+	// hundred times through slice growth was the largest per-render allocation.
+	byName := make(map[string][]int)
 
-	for _, t := range targets {
+	for i, t := range targets {
 		name, label := groupKey(t, mode)
 		if _, ok := byName[name]; !ok {
 			order = append(order, name)
 			labels[name] = label
 		}
-		byName[name] = append(byName[name], t)
+		byName[name] = append(byName[name], i)
 	}
 
 	groups := make([]groupView, 0, len(order))
 	for _, name := range order {
 		// The only caller hands groupBy a fleet already ordered by
-		// board.Order, and appending preserves that order inside each group.
+		// board.Order, and indexes preserve that order inside each group.
 		// Copying every group through board.Order again only to sort it back
 		// into the same order is pure allocation.
 		members := byName[name]
-		worst := members[0].State // members are already severity-ordered
+		worst := targets[members[0]].State // members are already severity-ordered
 
 		healthy := true
-		for _, t := range members {
-			if t.State != board.StateUp && t.State != board.StateUpReachability {
+		for _, i := range members {
+			if t := targets[i]; t.State != board.StateUp && t.State != board.StateUpReachability {
 				healthy = false
 				break
 			}
@@ -876,13 +879,14 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			Glyph:       worst.Glyph(),
 			Healthy:     healthy,
 			Targets:     make([]tileView, 0, len(members)),
-			LongestDown: longestDown(members, time.Now().UTC()),
+			LongestDown: longestDown(targets, members, time.Now().UTC()),
 		}
 		if mode == "country" && name != "none" {
 			group.Country = strings.ToUpper(name)
 			group.Flag = flagCode(name)
 		}
-		for _, t := range members {
+		for _, i := range members {
+			t := targets[i]
 			if isUpState(t.State) {
 				group.UpCount++
 			}
@@ -3231,21 +3235,23 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		return worldView{}, err
 	}
 
-	byCountry := make(map[string][]board.Target)
+	// Keep indexes into the one shared snapshot. Copying every target into a
+	// country slice repeated a large drawer struct across the whole fleet.
+	byCountry := make(map[string][]int)
 	unplaced := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		code := strings.ToUpper(strings.TrimSpace(t.Country))
 		if code == "" {
 			unplaced++
 			continue
 		}
-		byCountry[code] = append(byCountry[code], t)
+		byCountry[code] = append(byCountry[code], i)
 	}
 
 	// The projection reuses the same name convention as /hubs. A malformed
 	// name is skipped rather than pinned to a guessed city centre.
-	byHub := make(map[string][]board.Target)
-	for _, t := range targets {
+	byHub := make(map[string][]int)
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3253,7 +3259,7 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		if !ok {
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	view := worldView{Version: s.deps.Version, Unplaced: unplaced}
@@ -3302,7 +3308,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		counts := make(map[board.State]int)
 		worst := board.StateUp
 		healthy := true
-		for _, t := range members {
+		for _, i := range members {
+			t := targets[i]
 			counts[t.State]++
 			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
@@ -3385,8 +3392,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			continue
 		}
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3577,9 +3584,9 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 		return hubsView{}, err
 	}
 
-	byHub := make(map[string][]board.Target)
+	byHub := make(map[string][]int)
 	other := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3588,18 +3595,18 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			other++
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	now := time.Now()
 	view := hubsView{Version: s.deps.Version, Other: other}
 
 	for _, members := range byHub {
-		city, state, _, _ := parseHubName(members[0].Name)
+		city, state, _, _ := parseHubName(targets[members[0]].Name)
 		cityState := city + ", " + state
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3615,15 +3622,18 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			Href: "/?group=sector",
 		}
 
-		sites := append([]board.Target(nil), members...)
+		// Sort indexes, not a second copy of the target structs.
+		sites := append([]int(nil), members...)
 		sort.SliceStable(sites, func(i, j int) bool {
-			ri, rj := board.SeverityRank(sites[i].State), board.SeverityRank(sites[j].State)
+			ti, tj := targets[sites[i]], targets[sites[j]]
+			ri, rj := board.SeverityRank(ti.State), board.SeverityRank(tj.State)
 			if ri != rj {
 				return ri < rj
 			}
-			return sites[i].Name < sites[j].Name
+			return ti.Name < tj.Name
 		})
-		for _, t := range sites {
+		for _, i := range sites {
+			t := targets[i]
 			_, _, site, ok := parseHubName(t.Name)
 			if !ok {
 				site = t.Name

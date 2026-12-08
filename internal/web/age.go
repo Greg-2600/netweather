@@ -69,11 +69,14 @@ func lastUpAge(t board.Target, now time.Time) ageView {
 	return newAge(t.LastUp, now)
 }
 
-// longestDown is the longest confirmed down duration among down members, from
-// the time each went down. It returns the zero value when none is down.
-func longestDown(members []board.Target, now time.Time) ageView {
+// longestDown is the longest confirmed down duration among the indexed down
+// members, from the time each went down. It returns the zero value when none is
+// down. The caller passes indexes into targets rather than copying every
+// target into a group slice.
+func longestDown(targets []board.Target, members []int, now time.Time) ageView {
 	var oldest time.Time
-	for _, t := range members {
+	for _, i := range members {
+		t := targets[i]
 		if t.State != board.StateDown || t.Since.IsZero() {
 			continue
 		}
