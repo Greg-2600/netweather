@@ -328,6 +328,14 @@ changed between two images without it.
 
 ### Changed
 
+- The board render now orders and partitions the fleet through index slices
+  instead of copying every `board.Target` twice. The one Atlas snapshot is
+  shared and never mutated, and only the small int slice moves during the
+  severity sort. On the 1,000-target hermetic Atlas benchmark one render falls
+  from 4.81 MB to 3.72 MB per op (about 23% less), and ordering the same fleet
+  falls from 549 KB and roughly 0.8–1.5 ms to an 8 KB index slice and about
+  0.25 ms. Allocation count is unchanged, so the saving is bytes and copy cost
+  rather than a new cache or dependency.
 - The write path now reads the five newest observations for a target through
   `probe_target_ts` and orders them by probe time instead of insertion id.
   SQLite previously chose the vantage-first index for the `vantage_id`
