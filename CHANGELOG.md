@@ -328,6 +328,15 @@ changed between two images without it.
 
 ### Changed
 
+- The write path now reads the five newest observations for a target through
+  `probe_target_ts` and orders them by probe time instead of insertion id.
+  SQLite previously chose the vantage-first index for the `vantage_id`
+  predicate and then scanned and sorted the target's whole 72-hour history on
+  every probe. On the hermetic record benchmark a single reference target with
+  72 hours of history falls from 4.97 ms to 0.25 ms per record, and a sixteen
+  target batch from 100 ms to 2.44 ms, with allocations unchanged. Ordering by
+  probe time also judges a late backfill against the day its timestamps belong
+  to.
 - The ten-minute retention pass now deletes old rows through indexes on the
   age-out columns instead of scanning every retained row. Migration `0031`
   adds indexes to the three rollup tiers, `probe_archive`, `scope_sample`,
