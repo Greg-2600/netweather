@@ -261,6 +261,9 @@ record without a separate status-page service or schema migration.
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`) |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
+| Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Planned (Greg, Dec 7, 2026):** show this as a compact list or table with ranks starting at 1, a status pill colored by severity, and a flag beside each name. Use plain language reasons with the raw code in a tooltip, a labeled duration, and a layout that is accessible and works on mobile. |
+| US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Planned (Greg, Dec 7, 2026):** bundle the public domain US state flags locally as optimized SVGs, with the source and license recorded in the notices. Show the state flag for every US hub target wherever country flags appear today, and use official city flags where they are public domain, falling back to the state flag. |
+| Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Planned (Greg, Dec 7, 2026):** add plain language explanations on every technical term, status, reason code, column header, metric and section across the Atlas, each saying what it means and why it matters without jargon. Tips must work on hover, keyboard focus, tap and screen readers, fit the strict CSP, and come from one glossary source so the wording stays consistent. |
 
 OIDC and subscriptions are not present merely because public incident detail
 pages exist. Public incident timeline records, bounded historical uptime, and
@@ -464,6 +467,13 @@ Tor and ok on local, the escaped reason, the quiet section naming, the request
 vantage alias, and the per exit footer count that stays quiet at zero. The Tor
 selection order is covered offline for known unmeasurable hosts, a partially
 filled cap, an empty calibration, and the per-vantage store read.
+
+### 7.15 Corridors on real in-city endpoints and Tor exit use (Greg, Dec 7, 2026)
+
+| Item | Status |
+|---|---|
+| Corridors on real in-city endpoints ([#159](https://github.com/Greg-2600/netweather/issues/159)) | **Planned:** replace the CDN-fronted websites with servers that really sit in the named cities, RIPE Atlas anchors first as DESIGN.md section 9 already recommends, and require TCP on 80 or 443. Keep corridor ids stable so history continues, handle the baseline change cleanly, add a plain one sentence explanation above the table, show the vantage used for each row, and update DESIGN.md section 9 and the README. |
+| Tor exit use in prod and corridors ([#160](https://github.com/Greg-2600/netweather/issues/160)) | **Planned:** verify in prod that all six pinned Tor exits are up, carrying probe traffic, and producing results, and fix any that sit idle or broken. For corridors, time the path through a pinned exit in or near the "from" region toward an anchor in the "to" region where one fits, otherwise use the direct path labeled honestly, keep the baseline on the same exit and path, and respect docs/ACCEPTABLE_USE.md and the daily byte budget without changing NETWEATHER_DAILY_MB. |
 
 ---
 
