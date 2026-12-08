@@ -1482,6 +1482,59 @@ func TestAtlasGlossaryTooltips(t *testing.T) {
 	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("HTTP timeout"); err != nil {
 		t.Fatalf("tap reason code title: %v", err)
 	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A tap also makes Chromium send compatibility mouse events. On v1.0.23 a
+	// mouseout on the tapped label scheduled a close 180ms later, so the tip
+	// vanished about 0.2s after it opened. Replay the sequence seen live and
+	// keep the tip open.
+	dispatchCompatMouse := func(label playwright.Locator) error {
+		_, err := label.Evaluate(`(el) => {
+			const body = document.body;
+			const opts = (related) => ({bubbles: true, cancelable: true, view: window, relatedTarget: related});
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+			el.dispatchEvent(new MouseEvent("mouseover", opts(body)));
+			el.dispatchEvent(new MouseEvent("mouseout", opts(body)));
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+		}`, nil)
+		return err
+	}
+	tapStaysOpen := func(label playwright.Locator, title string) {
+		t.Helper()
+		if err := label.ScrollIntoViewIfNeeded(); err != nil {
+			t.Fatalf("scroll %q into view: %v", title, err)
+		}
+		if err := label.Tap(); err != nil {
+			t.Fatalf("tap %q: %v", title, err)
+		}
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tap %q did not open the tip: %v", title, err)
+		}
+		if err := dispatchCompatMouse(label); err != nil {
+			t.Fatalf("dispatch compatibility mouse events for %q: %v", title, err)
+		}
+		h.page.WaitForTimeout(500)
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tip for %q closed after compatibility mouse events: %v", title, err)
+		}
+		if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText(title); err != nil {
+			t.Fatalf("tip title after tap on %q: %v", title, err)
+		}
+		if err := h.page.Keyboard().Press("Escape"); err != nil {
+			t.Fatal(err)
+		}
+		if err := expect.Locator(tip).ToBeHidden(); err != nil {
+			t.Fatalf("Escape did not close the tip for %q: %v", title, err)
+		}
+	}
+	tapStaysOpen(h.page.Locator(`th[data-gloss="rtt"]`), "RTT")
+	heading := h.page.Locator(`h2#atlas-corridors-title`)
+	if err := expect.Locator(heading).ToHaveAttribute("data-gloss-term", "corridor"); err != nil {
+		t.Fatalf("Corridors heading was not decorated: %v", err)
+	}
+	tapStaysOpen(heading, "Corridor")
 }
 
 func elementBox(t *testing.T, loc playwright.Locator) [4]float64 {

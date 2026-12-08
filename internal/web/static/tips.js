@@ -32,12 +32,25 @@
   let tipText = null;
   let activeTrigger = null;
   let closeTimer = 0;
+  let lastTouchAt = 0;
   let scanTimer = 0;
   let observer = null;
   const decorated = new Map();
 
   function normalise(value) {
     return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  // After a touch tap Chromium sends compatibility mouse events (mouseover and
+  // mouseout) for the tapped label. They are not real hover: the mouseout used
+  // to schedule a close, so the tip vanished about 0.2 s after a phone tap.
+  // Ignore those mouse events for a short window after any touch.
+  const TOUCH_MOUSE_GUARD_MS = 800;
+  function recentTouch() {
+    return lastTouchAt !== 0 && Date.now() - lastTouchAt < TOUCH_MOUSE_GUARD_MS;
+  }
+  function noteTouch() {
+    lastTouchAt = Date.now();
   }
 
   function directChild(el, className) {
@@ -297,10 +310,15 @@
     tip.append(tipTitle, tipText);
     document.body.appendChild(tip);
 
-    tip.addEventListener("mouseenter", () => window.clearTimeout(closeTimer));
-    tip.addEventListener("mouseleave", () => scheduleClose(activeTrigger));
+    tip.addEventListener("mouseenter", () => {
+      if (!recentTouch()) window.clearTimeout(closeTimer);
+    });
+    tip.addEventListener("mouseleave", () => {
+      if (!recentTouch()) scheduleClose(activeTrigger);
+    });
 
     document.addEventListener("mouseover", (ev) => {
+      if (recentTouch()) return;
       if (!(ev.target instanceof Element)) return;
       const trigger = ev.target.closest(".gloss-term");
       if (!trigger) return;
@@ -309,6 +327,7 @@
     });
 
     document.addEventListener("mouseout", (ev) => {
+      if (recentTouch()) return;
       if (!(ev.target instanceof Element)) return;
       const trigger = ev.target.closest(".gloss-term");
       if (!trigger) return;
@@ -341,23 +360,33 @@
     // that click follow the row link. Handle the tap on pointerup for touch,
     // then swallow the click that follows within a short window.
     let lastTouchTrigger = null;
-    let lastTouchAt = 0;
+    let lastTouchTapAt = 0;
+    document.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "touch") noteTouch();
+    }, true);
     document.addEventListener("pointerup", (ev) => {
-      if (ev.pointerType !== "touch" || !(ev.target instanceof Element)) return;
+      if (ev.pointerType !== "touch") return;
+      noteTouch();
+      if (!(ev.target instanceof Element)) return;
       const button = ev.target.closest(".gloss-btn");
       const trigger = button ? button.closest(".gloss-term") : ev.target.closest(".gloss-term");
       if (!trigger) return;
       lastTouchTrigger = trigger;
-      lastTouchAt = Date.now();
+      lastTouchTapAt = Date.now();
       openFor(trigger);
     }, true);
+
+    // Browsers without pointer events still need the same guard. They are
+    // passive: the tip never blocks scrolling or a tap.
+    document.addEventListener("touchstart", noteTouch, { passive: true });
+    document.addEventListener("touchend", noteTouch, { passive: true });
 
     // Capture phase, so a tap on a decorated label inside a link opens the tip
     // before the Atlas drawer script (a bubble listener on document) sees the
     // click and opens the target drawer. A tap elsewhere on the row still
     // follows the link.
     document.addEventListener("click", (ev) => {
-      if (lastTouchTrigger && Date.now() - lastTouchAt < 1000) {
+      if (lastTouchTrigger && Date.now() - lastTouchTapAt < 1000) {
         const recent = lastTouchTrigger;
         lastTouchTrigger = null;
         ev.preventDefault();
