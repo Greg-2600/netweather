@@ -463,6 +463,10 @@ changed between two images without it.
 
 ### Fixed
 
+- Tapping an info tip label on a phone no longer closes the tip about 0.2 s
+  after it opens. The compatibility mouse events that follow a touch are
+  ignored for a short window, while a real mouse hover still opens and closes
+  the tip as before.
 - Worst right now is now a readable compact list. Ranks start at 1, the row
   uses fixed named grid areas so the flag cannot shift the other fields, the
   name gets the flexible column and ellipsizes with a full-name tooltip, and
