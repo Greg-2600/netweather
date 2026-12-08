@@ -85,6 +85,14 @@
     if (!text) return null;
     const exact = byMatch.get(text);
     if (exact) return exact;
+    // Since #164 the Worst right now detail shows a short plain label such as
+    // "Request timed out" and keeps the raw code in its title. Fall back to
+    // that code so the reason still gets its glossary tip.
+    if (el.classList.contains("worst-detail")) {
+      const code = normalise(el.getAttribute("title") || "");
+      const byCode = byMatch.get(code);
+      if (byCode) return byCode;
+    }
     for (const term of prefixTerms) {
       for (const prefix of term.match) {
         if (text.startsWith(prefix)) return term;
@@ -327,11 +335,36 @@
       scheduleClose(activeTrigger);
     });
 
+    // Touch taps: on a touch screen the browser can send the compatibility
+    // click to <body> instead of the tapped label (seen on the Worst right now
+    // reason in #164's new grid), and Chromium's tap highlight can also make
+    // that click follow the row link. Handle the tap on pointerup for touch,
+    // then swallow the click that follows within a short window.
+    let lastTouchTrigger = null;
+    let lastTouchAt = 0;
+    document.addEventListener("pointerup", (ev) => {
+      if (ev.pointerType !== "touch" || !(ev.target instanceof Element)) return;
+      const button = ev.target.closest(".gloss-btn");
+      const trigger = button ? button.closest(".gloss-term") : ev.target.closest(".gloss-term");
+      if (!trigger) return;
+      lastTouchTrigger = trigger;
+      lastTouchAt = Date.now();
+      openFor(trigger);
+    }, true);
+
     // Capture phase, so a tap on a decorated label inside a link opens the tip
     // before the Atlas drawer script (a bubble listener on document) sees the
     // click and opens the target drawer. A tap elsewhere on the row still
     // follows the link.
     document.addEventListener("click", (ev) => {
+      if (lastTouchTrigger && Date.now() - lastTouchAt < 1000) {
+        const recent = lastTouchTrigger;
+        lastTouchTrigger = null;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        if (recent.isConnected) openFor(recent);
+        return;
+      }
       if (!(ev.target instanceof Element)) return;
       const button = ev.target.closest(".gloss-btn");
       const trigger = button ? button.closest(".gloss-term") : ev.target.closest(".gloss-term");

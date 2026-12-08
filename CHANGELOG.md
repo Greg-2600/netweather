@@ -14,6 +14,11 @@ changed between two images without it.
   technical labels, section headings and table columns. Every term comes from
   one same origin glossary, `internal/web/static/glossary.json`, so the wording
   stays consistent and a new term is one JSON entry (#161).
+- US hub targets now show their state flag from the bundled Wikimedia Commons
+  set (`us-ca` through `us-wy`, plus `us-dc`). The flag appears beside the name
+  in Worst right now, on board target tiles, on target pages, and in the Atlas
+  and Hubs city block headers. Hub tiles also show the state code such as `CA`
+  instead of `unknown` or nothing.
 - An `http` target that a bot wall classifies `BLOCKED` now retries the same
   origin once with `GET /robots.txt` (the reachability recipe in `DESIGN.md`
   §5.3). A `200` or `404` there records `UP_REACHABILITY` with the fallback
@@ -458,6 +463,13 @@ changed between two images without it.
 
 ### Fixed
 
+- Worst right now is now a readable compact list. Ranks start at 1, the row
+  uses fixed named grid areas so the flag cannot shift the other fields, the
+  name gets the flexible column and ellipsizes with a full-name tooltip, and
+  narrow screens use two tidy lines. Status is a coloured pill that still names
+  the state. Raw reason codes such as `http_timeout` are replaced with plain
+  wording such as "Request timed out", with the raw code in the tooltip, and
+  the duration is labelled such as "down for 10d 20h".
 - Atlas section links now resolve. Each section carries an `id` matching its
   name, so the in-page heading links, the diagnostics footer link, and the
   Internet Health Index chips scroll to a real target instead of doing nothing.
