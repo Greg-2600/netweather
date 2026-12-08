@@ -113,8 +113,15 @@ func (i *IODA) Fetch(ctx context.Context) ([]Event, error) {
 		return nil, fmt.Errorf("feeds: ioda body: %w", err)
 	}
 
+	return parseIODA(body, now)
+}
+
+// parseIODA reads the event envelope and maps every well-formed row. It is a
+// separate function so the benchmark can measure the parser without an HTTP
+// round trip.
+func parseIODA(body []byte, observed time.Time) ([]Event, error) {
 	var envelope struct {
-		Data []map[string]any `json:"data"`
+		Data []json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("feeds: ioda payload: %w", err)
@@ -122,7 +129,7 @@ func (i *IODA) Fetch(ctx context.Context) ([]Event, error) {
 
 	out := make([]Event, 0, len(envelope.Data))
 	for _, raw := range envelope.Data {
-		event, ok := parseIODAEvent(raw, now)
+		event, ok := parseIODAEvent(raw, observed)
 		if !ok {
 			continue
 		}
@@ -138,16 +145,49 @@ func (i *IODA) now() time.Time {
 	return i.Now()
 }
 
-// parseIODAEvent extracts the stable fields and keeps everything else as raw
-// JSON. An event with no id or no start is skipped: it cannot be deduplicated
-// or placed on a timeline, and guessing would be worse than dropping it.
-func parseIODAEvent(raw map[string]any, observed time.Time) (Event, bool) {
-	id := stringField(raw, "id", "event_id")
+// iodaEventFields is the event shape with each interesting value left raw for
+// the helpers below. Decoding straight into typed fields (instead of a
+// map[string]any) avoids materialising every event twice: once as an interface
+// tree and again as the re-encoded payload.
+type iodaEventFields struct {
+	ID          json.RawMessage `json:"id"`
+	EventID     json.RawMessage `json:"event_id"`
+	Start       json.RawMessage `json:"start"`
+	StartedAt   json.RawMessage `json:"started_at"`
+	Time        json.RawMessage `json:"time"`
+	Score       json.RawMessage `json:"score"`
+	Severity    json.RawMessage `json:"severity"`
+	End         json.RawMessage `json:"end"`
+	EndedAt     json.RawMessage `json:"ended_at"`
+	Entity      json.RawMessage `json:"entity"`
+	Country     json.RawMessage `json:"country"`
+	CountryCode json.RawMessage `json:"country_code"`
+	ASN         json.RawMessage `json:"asn"`
+}
+
+// iodaEntity is the nested affected entity: {type: "country", code: "IR"}.
+type iodaEntity struct {
+	Type json.RawMessage `json:"type"`
+	Code json.RawMessage `json:"code"`
+	Name json.RawMessage `json:"name"`
+}
+
+// parseIODAEvent extracts the stable fields and keeps the event's original JSON
+// as its payload. An event with no id or no start is skipped: it cannot be
+// deduplicated or placed on a timeline, and guessing would be worse than
+// dropping it.
+func parseIODAEvent(raw []byte, observed time.Time) (Event, bool) {
+	var fields iodaEventFields
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Event{}, false
+	}
+
+	id := iodaString(fields.ID, fields.EventID)
 	if id == "" {
 		return Event{}, false
 	}
 
-	start, ok := timeField(raw, "start", "started_at", "time")
+	start, ok := iodaTime(fields.Start, fields.StartedAt, fields.Time)
 	if !ok {
 		return Event{}, false
 	}
@@ -155,41 +195,99 @@ func parseIODAEvent(raw map[string]any, observed time.Time) (Event, bool) {
 	event := Event{
 		ExternalID: id,
 		Kind:       "outage",
-		Severity:   floatField(raw, "score", "severity"),
+		Severity:   iodaFloat(fields.Score, fields.Severity),
 		StartedAt:  start,
 		ObservedAt: observed.UTC(),
 	}
-	if end, ok := timeField(raw, "end", "ended_at"); ok {
+	if end, ok := iodaTime(fields.End, fields.EndedAt); ok {
 		event.EndedAt = end
 	}
 
-	// IODA nests the affected entity: {type: "country", code: "IR"}.
-	if entity, ok := raw["entity"].(map[string]any); ok {
-		code := stringField(entity, "code", "name")
-		switch strings.ToLower(stringField(entity, "type")) {
-		case "country":
-			event.Country = strings.ToUpper(code)
-		case "asn":
-			if n, err := strconv.Atoi(code); err == nil {
-				event.ASN = n
-			}
+	var entity iodaEntity
+	if len(fields.Entity) > 0 {
+		_ = json.Unmarshal(fields.Entity, &entity)
+	}
+	code := iodaString(entity.Code, entity.Name)
+	switch strings.ToLower(iodaString(entity.Type)) {
+	case "country":
+		event.Country = strings.ToUpper(code)
+	case "asn":
+		if n, err := strconv.Atoi(code); err == nil {
+			event.ASN = n
 		}
 	}
 	// Some payloads flatten it instead.
 	if event.Country == "" {
-		event.Country = strings.ToUpper(stringField(raw, "country", "country_code"))
+		event.Country = strings.ToUpper(iodaString(fields.Country, fields.CountryCode))
 	}
 	if event.ASN == 0 {
-		if n, err := strconv.Atoi(stringField(raw, "asn")); err == nil {
+		if n, err := strconv.Atoi(iodaString(fields.ASN)); err == nil {
 			event.ASN = n
 		}
 	}
 
-	if payload, err := json.Marshal(raw); err == nil {
-		event.Payload = capPayload(string(payload), 8<<10)
-	}
-
+	event.Payload = capPayload(string(raw), 8<<10)
 	return event, true
+}
+
+// iodaString mirrors stringField for raw values: a non-empty string, or a
+// number rendered exactly as IODA's older numeric ids and codes print.
+func iodaString(values ...json.RawMessage) string {
+	for _, raw := range values {
+		if len(raw) == 0 {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			if s != "" {
+				return s
+			}
+			continue
+		}
+		var v float64
+		if err := json.Unmarshal(raw, &v); err == nil {
+			return strconv.FormatInt(int64(v), 10)
+		}
+	}
+	return ""
+}
+
+// iodaFloat mirrors the old map-based float helper: only JSON numbers count,
+// and an absent or non-numeric value means zero.
+func iodaFloat(values ...json.RawMessage) float64 {
+	for _, raw := range values {
+		var v float64
+		if err := json.Unmarshal(raw, &v); err == nil {
+			return v
+		}
+	}
+	return 0
+}
+
+// iodaTime mirrors timeField: RFC 3339 strings, or unix seconds and
+// milliseconds. A key that is present but unparseable moves on to the next
+// alias, just as the map-based helper did.
+func iodaTime(values ...json.RawMessage) (time.Time, bool) {
+	for _, raw := range values {
+		if len(raw) == 0 {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil && s != "" {
+			if parsed, err := time.Parse(time.RFC3339Nano, s); err == nil {
+				return parsed.UTC(), true
+			}
+		}
+		var v float64
+		if err := json.Unmarshal(raw, &v); err == nil && v > 0 {
+			n := int64(v)
+			if n > 1e12 {
+				return time.UnixMilli(n).UTC(), true
+			}
+			return time.Unix(n, 0).UTC(), true
+		}
+	}
+	return time.Time{}, false
 }
 
 func stringField(m map[string]any, keys ...string) string {
@@ -204,15 +302,6 @@ func stringField(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
-}
-
-func floatField(m map[string]any, keys ...string) float64 {
-	for _, k := range keys {
-		if v, ok := m[k].(float64); ok {
-			return v
-		}
-	}
-	return 0
 }
 
 // timeField accepts unix seconds or milliseconds; IODA has used both across
