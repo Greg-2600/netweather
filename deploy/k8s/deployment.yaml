@@ -89,6 +89,10 @@ spec:
               value: ""
             - name: NETWEATHER_RIS_WS_URL
               value: ""
+            # Metrics are aggregates only and bearer-protected; Prometheus
+            # scrapes them through deploy/k8s/monitoring.
+            - name: NETWEATHER_METRICS
+              value: "true"
             - name: NETWEATHER_TOR
               value: "true"
             - name: NETWEATHER_TOR_SOCKS

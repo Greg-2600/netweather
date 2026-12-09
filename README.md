@@ -413,6 +413,7 @@ At the full 1002-target field-trial fleet this is ~586k probes/day and ~1.1 GB/d
 | [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) | Wire-level behavior, hard limits, volume math, target selection, prohibited uses, Tor policy |
 | [`docs/RIPE_ATLAS.md`](docs/RIPE_ATLAS.md) | The optional RIPE Atlas profile: what the daemon is, what RIPE sees, why netweather never reads from it |
 | [`docs/SECRETS.md`](docs/SECRETS.md) | GitHub Actions OIDC to Azure, zero deploy secrets, UI token rotation, local Terraform state |
+| [`docs/MONITORING.md`](docs/MONITORING.md) | Prometheus metrics, ServiceMonitor and PrometheusRule, token-by-reference scrape auth, alerts, public uptime check, PromQL query set |
 | [`ROADMAP.md`](ROADMAP.md) | Where the project is, what's next, what is deliberately not planned, and how work is accepted |
 
 ---

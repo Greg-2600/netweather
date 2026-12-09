@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- The raw Kubernetes manifest now sets `NETWEATHER_METRICS=true`, and
+  `deploy/k8s/monitoring` adds a ServiceMonitor that scrapes `/metrics` with the
+  existing `netweather-auth` token by Secret reference, plus a PrometheusRule
+  with three alerts (target down, `/healthz` not ready, rising open incidents)
+  and promtool tests. A scheduled `uptime` workflow checks the public `/healthz`
+  every 15 minutes with no credentials, and `docs/MONITORING.md` documents
+  enabling metrics, token rotation, and a PromQL query set. Applying the
+  monitoring objects in the live cluster is a maintainer step.
 - The Atlas, target pages and incident pages now show plain language info tips on
   technical labels, section headings and table columns. Every term comes from
   one same origin glossary, `internal/web/static/glossary.json`, so the wording

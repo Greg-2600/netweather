@@ -1,0 +1,31 @@
+name: uptime
+
+# GitHub emails the repository owners when a scheduled run fails. Scheduled
+# workflows are paused after 60 days without repository activity.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  healthz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HEALTHZ_URL: https://netweather.westcountytech.com/healthz
+    steps:
+      - name: check public healthz
+        run: |
+          set -euo pipefail
+          code="$(curl -sS --retry 2 --retry-delay 5 --max-time 15 -o /dev/null -w '%{http_code}' "$HEALTHZ_URL")"
+          if [[ "$code" != "200" ]]; then
+            echo "::error::uptime: ${HEALTHZ_URL} returned HTTP ${code}"
+            exit 1
+          fi
+          echo "uptime: ${HEALTHZ_URL} returned 200"
