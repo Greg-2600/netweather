@@ -622,6 +622,7 @@ func serve(lg *logging.Logger) error {
 		Incidents:       st,
 		IncidentProbes:  st,
 		Maintenance:     st,
+		Subscriptions:   st,
 		Corroboration:   st,
 		Corridors:       st,
 		IHI:             health,
@@ -690,12 +691,15 @@ func serve(lg *logging.Logger) error {
 		}
 	}
 	webhookNotifier := webhook.New(os.Getenv("NETWEATHER_WEBHOOK_URL"), os.Getenv("NETWEATHER_WEBHOOK_SECRET"), lg.Logger)
+	subscriptionDispatcher := webhook.NewDispatcher(st, lg.Logger)
 	incSink := incidents.Sink(st)
 	incRecon := incidents.Reconciler(st)
 	if webhookNotifier != nil {
 		incSink = webhook.WrapSink(st, webhookNotifier)
 		incRecon = webhook.WrapReconciler(st, webhookNotifier)
 	}
+	incSink = webhook.WrapSinkSubscriptions(incSink, subscriptionDispatcher)
+	incRecon = webhook.WrapReconcilerSubscriptions(incRecon, subscriptionDispatcher)
 	go incidents.Loop(ctx, st, incSink, incRecon, "local", incidentInterval, lg.Logger, incidentChanges.Notify,
 		func() bool { return healthGate.Blocked("clock-sync") })
 	go anomaly.Loop(ctx, st, st, "local", incidentInterval, lg.Logger, func(day string) {

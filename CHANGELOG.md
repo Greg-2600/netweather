@@ -10,6 +10,17 @@ changed between two images without it.
 
 ### Added
 
+- Operators can opt a webhook into incident open/close delivery through
+  `POST /api/v1/subscriptions`, list subscribers, and revoke one with its
+  token. Each payload carries the `unsubscribe_token`, and a repeated event is
+  suppressed so a retry does not deliver the same update twice. Migration
+  `0032` adds one small table; no dependency, secret, or outbound call is added
+  beyond the operator-supplied webhook URL.
+- An offline accessibility rules pass covers the board, login, and incident
+  detail pages on every change: one heading, a skip link to the main landmark,
+  scoped table headers, labelled controls, and machine-readable timeline times.
+  The pages gained the markup needed to satisfy those rules; no dependency or
+  browser requirement was added.
 - The raw Kubernetes manifest now sets `NETWEATHER_METRICS=true`, and
   `deploy/k8s/monitoring` adds a ServiceMonitor that scrapes `/metrics` with the
   existing `netweather-auth` token by Secret reference, plus a PrometheusRule

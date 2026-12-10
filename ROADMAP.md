@@ -258,17 +258,18 @@ record without a separate status-page service or schema migration.
 
 | Item | Status |
 |---|---|
-| Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
+| Incident subscriptions | **Implemented:** webhook opt-in through `POST /api/v1/subscriptions`, token-based unsubscribe, and delivery suppression for a repeated event (migration `0032`) |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`) |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Planned (Greg, Dec 7, 2026):** show this as a compact list or table with ranks starting at 1, a status pill colored by severity, and a flag beside each name. Use plain language reasons with the raw code in a tooltip, a labeled duration, and a layout that is accessible and works on mobile. |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Planned (Greg, Dec 7, 2026):** bundle the public domain US state flags locally as optimized SVGs, with the source and license recorded in the notices. Show the state flag for every US hub target wherever country flags appear today, and use official city flags where they are public domain, falling back to the state flag. |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Planned (Greg, Dec 7, 2026):** add plain language explanations on every technical term, status, reason code, column header, metric and section across the Atlas, each saying what it means and why it matters without jargon. Tips must work on hover, keyboard focus, tap and screen readers, fit the strict CSP, and come from one glossary source so the wording stays consistent. |
 
-OIDC and subscriptions are not present merely because public incident detail
-pages exist. Public incident timeline records, bounded historical uptime, and
-operator-declared maintenance windows are implemented; the remaining
-status-page capabilities need separate data and delivery boundaries.
+OIDC is not present merely because public incident detail pages exist. Public
+incident timeline records, bounded historical uptime, operator-declared
+maintenance windows, and opt-in incident webhook subscriptions are implemented;
+the remaining status-page capability is multi-user auth, which needs its own
+external identity boundary.
 
 ---
 
@@ -280,7 +281,7 @@ status-page capabilities need separate data and delivery boundaries.
 | DoT (853) | **Implemented:** `internal/probe/dot.go` (DNS over TLS), port 853 allowlisted |
 | `macvlan` profile | **Implemented:** `compose.macvlan.yaml` override profile |
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
-| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close |
+| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close. Per-subscriber webhooks with token unsubscribe and duplicate suppression are in §4 |
 | mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); the agent loads a client certificate pair and the ingest path requires a presented client certificate when `NETWEATHER_VANTAGE_CLIENT_CA` is set and the request arrives over TLS. Offline tests cover both sides (`internal/api/vantage_report_test.go`, `cmd/netweather/agent_test.go`) |
 | Accessibility rules pass | **Implemented:** an offline DOM rules test covers the Atlas, board, login, incidents list, incident detail, target detail, map, hubs, world, corridors, coverage, feeds, IHI, and diagnostics pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 

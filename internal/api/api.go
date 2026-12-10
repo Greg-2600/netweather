@@ -149,6 +149,15 @@ type MaintenanceWindows interface {
 	MaintenanceWindows(ctx context.Context, limit int) ([]store.MaintenanceWindow, error)
 }
 
+// Subscriptions is the read/write side of opt-in incident webhook delivery. Nil
+// disables the routes rather than accepting a subscriber that could never be
+// notified (ROADMAP.md §4).
+type Subscriptions interface {
+	CreateSubscription(ctx context.Context, token, url string, at time.Time) (int64, error)
+	Subscriptions(ctx context.Context, activeOnly bool, limit int) ([]store.Subscription, error)
+	DisableSubscription(ctx context.Context, token string, at time.Time) error
+}
+
 // ScopeReader is the read side for scope health and coverage.
 type ScopeReader interface {
 	ScopeStates(ctx context.Context, vantageID, scope, value string) (map[state.State]int, int, error)
@@ -259,6 +268,9 @@ type Deps struct {
 	Annotator IncidentAnnotator
 	// Maintenance reads and records planned work. Nil disables the routes.
 	Maintenance MaintenanceWindows
+	// Subscriptions creates, lists, and revokes incident webhook subscribers.
+	// Nil disables the routes.
+	Subscriptions Subscriptions
 	// Scopes reads scope health/coverage. Nil disables the route.
 	Scopes ScopeReader
 	// Anomalies reads detector output. Nil disables the route.
@@ -403,6 +415,8 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	apiMux.HandleFunc("/api/v1/incidents/", s.handleIncidentSubtree)
 	apiMux.HandleFunc("/api/v1/maintenance", s.handleMaintenanceCollection)
 	apiMux.HandleFunc("/api/v1/maintenance/", s.handleMaintenanceSubtree)
+	apiMux.HandleFunc("/api/v1/subscriptions", s.handleSubscriptionCollection)
+	apiMux.HandleFunc("/api/v1/subscriptions/", s.handleSubscriptionSubtree)
 	apiMux.HandleFunc("/", s.handleNotFound)
 
 	// 60 requests/minute sustained, 20 burst (docs/API.md §8).
@@ -533,6 +547,7 @@ func (s *server) capabilitiesFor() []string {
 	add(d.Incidents != nil, "incidents")
 	add(d.Annotator != nil, "annotations")
 	add(d.Maintenance != nil, "maintenance_windows")
+	add(d.Subscriptions != nil, "subscriptions")
 	add(d.Scopes != nil, "scopes")
 	add(d.Anomalies != nil, "anomalies")
 	add(d.Coverage != nil, "coverage")

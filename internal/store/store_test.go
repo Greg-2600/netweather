@@ -68,8 +68,8 @@ func TestStatsProveThePragmas(t *testing.T) {
 	if !stats.ForeignKeys {
 		t.Error("foreign_keys is off")
 	}
-	if stats.SchemaVersion != 31 {
-		t.Errorf("schema version = %d, want 31", stats.SchemaVersion)
+	if stats.SchemaVersion != 32 {
+		t.Errorf("schema version = %d, want 32", stats.SchemaVersion)
 	}
 	if stats.Path != path {
 		t.Errorf("path = %q", stats.Path)
@@ -97,7 +97,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	defer func() { _ = second.Close() }()
 
 	version, err := second.SchemaVersion(ctx)
-	if err != nil || version != 31 {
+	if err != nil || version != 32 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
