@@ -197,6 +197,65 @@ type TargetRow struct {
 	HasLogo bool
 }
 
+// StateRow is the small target projection a live state delta needs: identity,
+// current confirmed state, and whether a probe has ever landed. It deliberately
+// omits the certificate, logo, DNS and latest-detail joins from
+// TargetsWithState so an SSE fan-out does not pay for the whole board query
+// once per connected client.
+type StateRow struct {
+	ID     string
+	Host   string
+	Name   string
+	State  state.State
+	Since  time.Time
+	LastUp time.Time
+	Probed bool
+}
+
+// TargetStates returns every enabled target with its current state at one
+// vantage. It is the cheap read behind live state deltas; the board and API
+// still use TargetsWithState because their tiles need the richer row.
+func (s *Store) TargetStates(ctx context.Context, vantageID string) ([]StateRow, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT t.id, t.host, t.name,
+		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
+		       COALESCE(ts.last_up_at, 0),
+		       CASE WHEN ts.last_probe_at IS NULL THEN 0 ELSE 1 END
+		FROM target t
+		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
+		WHERE t.enabled = 1`, vantageID)
+	if err != nil {
+		return nil, fmt.Errorf("store: target states: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []StateRow
+	for rows.Next() {
+		var (
+			row    StateRow
+			since  int64
+			lastUp int64
+			probed int
+		)
+		if err := rows.Scan(&row.ID, &row.Host, &row.Name, &row.State,
+			&since, &lastUp, &probed); err != nil {
+			return nil, fmt.Errorf("store: scan target state: %w", err)
+		}
+		if since > 0 {
+			row.Since = time.UnixMilli(since).UTC()
+		}
+		if lastUp > 0 {
+			row.LastUp = time.UnixMilli(lastUp).UTC()
+		}
+		row.Probed = probed == 1
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: target states: %w", err)
+	}
+	return out, nil
+}
+
 // TargetsWithState is the board query: every enabled target plus its current
 // state, defaulting to UNKNOWN when it has never been probed.
 //

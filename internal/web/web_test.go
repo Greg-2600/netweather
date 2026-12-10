@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,6 +58,35 @@ func newServer(t *testing.T, token string, m *board.Memory) *httptest.Server {
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return ts
+}
+
+// countingStateSource distinguishes the narrow StateSource read from the full
+// board snapshot, so the event stream test can pin which one it used.
+type countingStateSource struct {
+	inner      *board.Memory
+	snapshots  atomic.Int64
+	stateCalls atomic.Int64
+}
+
+func (s *countingStateSource) Snapshot(ctx context.Context) ([]board.Target, error) {
+	s.snapshots.Add(1)
+	return s.inner.Snapshot(ctx)
+}
+
+func (s *countingStateSource) StateSnapshot(ctx context.Context) ([]board.StateTarget, error) {
+	s.stateCalls.Add(1)
+	targets, err := s.inner.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]board.StateTarget, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, board.StateTarget{
+			ID: t.ID, Host: t.Host, Name: t.Name, State: t.State,
+			Since: t.Since, LastUp: t.LastUp, Probed: t.Stage != "",
+		})
+	}
+	return out, nil
 }
 
 type fakeHistory struct {
@@ -1863,6 +1893,66 @@ func TestSSEDeliversStateDelta(t *testing.T) {
 	m.Set("2", board.StateUp)
 
 	waitForLine(t, lines, `"state":"up"`, 5*time.Second)
+}
+
+// TestSSEUsesStateSource pins the live-delta read. An agent batch wakes every
+// connected stream, and before this path each one ran the full board query for
+// the whole fleet. A narrow StateSource keeps that fan-out cheap.
+func TestSSEUsesStateSource(t *testing.T) {
+	t.Parallel()
+
+	m := fixture()
+	src := &countingStateSource{inner: m}
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    src,
+		Watcher:   m,
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+	// Login renders the Atlas and reads the full board once; measure only the
+	// stream from here.
+	src.snapshots.Store(0)
+	src.stateCalls.Store(0)
+
+	streamClient := &http.Client{Jar: client.Jar} // no timeout: the stream stays open
+	resp, err := streamClient.Get(ts.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+
+	waitForLine(t, lines, "retry:", 5*time.Second)
+	m.Set("2", board.StateUp)
+	// The fixture snapshot already contains an UP target, so match the delta on
+	// the target that changed rather than the state alone.
+	waitForLine(t, lines, `"target":"united.com","name":"United","state":"up"`, 5*time.Second)
+
+	if got := src.snapshots.Load(); got != 0 {
+		t.Errorf("event stream ran the full board snapshot %d times, want only the state read", got)
+	}
+	// One baseline at connect and one after the change.
+	if got := src.stateCalls.Load(); got < 2 {
+		t.Errorf("state reads = %d, want at least 2 (connect plus delta)", got)
+	}
 }
 
 func newServerWithIncidentWatcher(t *testing.T, token string, m *board.Memory, incidents board.Watcher) *httptest.Server {

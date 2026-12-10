@@ -90,6 +90,35 @@ type Source interface {
 	Snapshot(ctx context.Context) ([]Target, error)
 }
 
+// StateTarget is the small projection a live state delta carries. It is
+// deliberately narrower than Target: a subscriber needs the identity and the
+// confirmed state, not the certificate, logo, DNS and detail fields the board
+// tile renders.
+type StateTarget struct {
+	ID     string
+	Host   string
+	Name   string
+	State  State
+	Since  time.Time
+	LastUp time.Time
+	// Probed reports whether any observation has been stored for this target at
+	// the current vantage.
+	Probed bool
+}
+
+// Quarantined is true for a DOWN target that has never been observed up. It is
+// the same rule the board's never-up badge uses (DESIGN.md §3.2).
+func (t StateTarget) Quarantined() bool {
+	return t.State == StateDown && t.LastUp.IsZero() && t.Probed
+}
+
+// StateSource is an optional Source capability for callers that only need
+// state deltas. The live event stream uses it so one connection does not run
+// the full board query for every change.
+type StateSource interface {
+	StateSnapshot(ctx context.Context) ([]StateTarget, error)
+}
+
 // Lookup is an optional Source capability for callers that need one target, not
 // the fleet. The icon and logo routes use it so a page of N tiles costs N point
 // reads instead of N full-fleet snapshots. Sources without it keep working

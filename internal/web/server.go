@@ -5182,18 +5182,23 @@ type stateEvent struct {
 	Quarantined bool   `json:"quarantined,omitempty"`
 }
 
-// stateEventFor is the one wire shape for a tile's state, used by both the
+// stateEventFrom is the one wire shape for a tile's state, used by both the
 // connect snapshot and every delta so the client has a single parser.
-func stateEventFor(t board.Target) stateEvent {
+func stateEventFrom(host, name string, st board.State, sinceAt time.Time, quarantined bool) stateEvent {
 	since := ""
-	if !t.Since.IsZero() {
-		since = t.Since.UTC().Format("15:04 MST")
+	if !sinceAt.IsZero() {
+		since = sinceAt.UTC().Format("15:04 MST")
 	}
 	return stateEvent{
-		Target: t.Host, Name: t.Name, State: string(t.State),
-		Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, Quarantined: neverUp(t),
+		Target: host, Name: name, State: string(st),
+		Text: st.Text(), Glyph: st.Glyph(),
+		Class: st.CSSClass(), Since: since, Quarantined: quarantined,
 	}
+}
+
+// stateEventForState adapts the light StateSource read to that wire shape.
+func stateEventForState(t board.StateTarget) stateEvent {
+	return stateEventFrom(t.Host, t.Name, t.State, t.Since, t.Quarantined())
 }
 
 // snapshotEvent is the one full state a connection receives, immediately after
@@ -5273,9 +5278,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// visible. Taking it after the flush lets a change that lands between the
 	// client reading "retry:" and this snapshot be folded into the baseline and
 	// never sent: a lost wake-up, not a slow one.
-	var last map[string]board.Target
+	var last map[string]board.StateTarget
 	if watcher != nil {
-		last = s.stateMap(r.Context())
+		last = s.stateSnapshot(r.Context())
 	}
 
 	h := w.Header()
@@ -5307,7 +5312,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(ids)
 	events := make([]stateEvent, 0, len(ids))
 	for _, id := range ids {
-		events = append(events, stateEventFor(last[id]))
+		events = append(events, stateEventForState(last[id]))
 	}
 	if data, err := json.Marshal(snapshotEvent{Targets: events}); err == nil {
 		if _, err := fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", data); err != nil {
@@ -5364,7 +5369,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			flusher.Flush()
 		case <-ch:
-			current := s.stateMap(r.Context())
+			current := s.stateSnapshot(r.Context())
 			ids := make([]string, 0, len(current))
 			for id := range current {
 				ids = append(ids, id)
@@ -5376,7 +5381,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if prev, seen := last[id]; seen && prev.State == t.State {
 					continue
 				}
-				data, err := json.Marshal(stateEventFor(t))
+				data, err := json.Marshal(stateEventForState(t))
 				if err != nil {
 					continue
 				}
@@ -5436,14 +5441,32 @@ func (s *server) insecure(r *http.Request) bool {
 	return true
 }
 
-func (s *server) stateMap(ctx context.Context) map[string]board.Target {
+// stateSnapshot is the live-delta read. A Source that implements
+// board.StateSource answers with the narrow state projection; any other source
+// falls back to the full board so a custom implementation keeps working.
+func (s *server) stateSnapshot(ctx context.Context) map[string]board.StateTarget {
+	if src, ok := s.deps.Source.(board.StateSource); ok {
+		rows, err := src.StateSnapshot(ctx)
+		if err != nil {
+			return map[string]board.StateTarget{}
+		}
+		out := make(map[string]board.StateTarget, len(rows))
+		for _, t := range rows {
+			out[t.ID] = t
+		}
+		return out
+	}
+
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
-		return map[string]board.Target{}
+		return map[string]board.StateTarget{}
 	}
-	out := make(map[string]board.Target, len(targets))
+	out := make(map[string]board.StateTarget, len(targets))
 	for _, t := range targets {
-		out[t.ID] = t
+		out[t.ID] = board.StateTarget{
+			ID: t.ID, Host: t.Host, Name: t.Name, State: t.State,
+			Since: t.Since, LastUp: t.LastUp, Probed: t.Stage != "",
+		}
 	}
 	return out
 }
