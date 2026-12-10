@@ -173,6 +173,7 @@ func newHarnessWithDeps(t *testing.T, m *board.Memory, configure func(*web.Deps)
 
 	ctx, err := browser.NewContext(playwright.BrowserNewContextOptions{
 		Viewport: &playwright.Size{Width: 1280, Height: 800},
+		HasTouch: playwright.Bool(true),
 	})
 	if err != nil {
 		t.Fatalf("new context: %v", err)
@@ -1356,4 +1357,209 @@ func TestAtlasHeaderChipsFitAtPhoneAndDesktop(t *testing.T) {
 			t.Fatalf("atlas chips at %dpx:\n%s", width, msg)
 		}
 	}
+}
+
+func TestAtlasGlossaryTooltips(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	corridors := &fakeCorridors{
+		statuses: []store.CorridorStatus{{
+			Corridor: store.Corridor{ID: "nyc-lon", From: "NYC", To: "LON"},
+			Latest:   &store.CorridorSample{CorridorID: "nyc-lon", TS: start, RTTMS: 83, OK: true},
+		}},
+		endpoints: map[string][]string{"nyc-lon": {"www.nytimes.com:443", "www.bbc.co.uk:443"}},
+	}
+	m := board.NewMemory(
+		board.Target{
+			ID: "down", Name: "Down service", Host: "down.example", Country: "US",
+			Sector: "cloud", State: board.StateDown, ErrorClass: "http_timeout",
+			Stage: "http", Since: start.Add(-2 * time.Hour),
+		},
+		board.Target{ID: "up", Name: "Up service", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+	)
+	h := newHarnessWithDeps(t, m, func(deps *web.Deps) {
+		deps.Corridors = corridors
+		deps.CorridorEndpoints = corridors
+	})
+	h.login(t)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto atlas: %v", err)
+	}
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	tip := h.page.Locator("#gloss-tip")
+	rtt := h.page.Locator(`th[data-gloss="rtt"]`)
+	if err := expect.Locator(rtt).ToHaveAttribute("data-gloss-term", "rtt"); err != nil {
+		t.Fatalf("RTT header was not decorated: %v", err)
+	}
+
+	// Hover scrolls the header into view, so settle the scroll position first.
+	// Otherwise a viewport-relative box would move even though the layout did not.
+	if err := rtt.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll to RTT header: %v", err)
+	}
+	before := elementBox(t, rtt)
+	if err := rtt.Hover(); err != nil {
+		t.Fatalf("hover RTT header: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("hover did not open the tip: %v", err)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("RTT"); err != nil {
+		t.Fatalf("hover tip title: %v", err)
+	}
+	after := elementBox(t, rtt)
+	for i := range before {
+		if math.Abs(after[i]-before[i]) > 0.5 {
+			t.Fatalf("opening the tip shifted the decorated header: before=%v after=%v", before, after)
+		}
+	}
+
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+	if err := expect.Locator(tip).ToBeHidden(); err != nil {
+		t.Fatalf("Escape did not close the tip: %v", err)
+	}
+
+	if err := rtt.Locator(".gloss-btn").Focus(); err != nil {
+		t.Fatalf("focus the glossary button: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("keyboard focus did not open the tip: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	detail := h.page.Locator(`[data-testid="atlas-worst-row"] .worst-detail`).First()
+	if err := expect.Locator(detail).ToHaveAttribute("data-gloss-term", "http_timeout"); err != nil {
+		t.Fatalf("Worst right now reason code was not decorated: %v", err)
+	}
+	if err := detail.Hover(); err != nil {
+		t.Fatalf("hover reason code: %v", err)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("HTTP timeout"); err != nil {
+		t.Fatalf("reason code tip title: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A phone viewport with touch input: a tap opens the header tip, and a tap
+	// on a decorated label inside a link opens the tip without navigating.
+	if err := h.page.SetViewportSize(390, 844); err != nil {
+		t.Fatal(err)
+	}
+	rtt = h.page.Locator(`th[data-gloss="rtt"]`)
+	if err := expect.Locator(rtt).ToHaveAttribute("data-gloss-term", "rtt"); err != nil {
+		t.Fatalf("RTT header lost its decoration: %v", err)
+	}
+	if err := rtt.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll RTT header into view: %v", err)
+	}
+	if err := rtt.Tap(); err != nil {
+		t.Fatalf("tap RTT header: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("tap did not open the tip: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	detail = h.page.Locator(`[data-testid="atlas-worst-row"] .worst-detail`).First()
+	beforeURL := h.page.URL()
+	if err := detail.Tap(); err != nil {
+		t.Fatalf("tap reason code: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("tap on a decorated label did not open the tip: %v", err)
+	}
+	if got := h.page.URL(); got != beforeURL {
+		t.Fatalf("tap on a decorated label navigated to %q, want to stay on %q", got, beforeURL)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("HTTP timeout"); err != nil {
+		t.Fatalf("tap reason code title: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A tap also makes Chromium send compatibility mouse events. On v1.0.23 a
+	// mouseout on the tapped label scheduled a close 180ms later, so the tip
+	// vanished about 0.2s after it opened. Replay the sequence seen live and
+	// keep the tip open.
+	dispatchCompatMouse := func(label playwright.Locator) error {
+		_, err := label.Evaluate(`(el) => {
+			const body = document.body;
+			const opts = (related) => ({bubbles: true, cancelable: true, view: window, relatedTarget: related});
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+			el.dispatchEvent(new MouseEvent("mouseover", opts(body)));
+			el.dispatchEvent(new MouseEvent("mouseout", opts(body)));
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+		}`, nil)
+		return err
+	}
+	tapStaysOpen := func(label playwright.Locator, title string) {
+		t.Helper()
+		if err := label.ScrollIntoViewIfNeeded(); err != nil {
+			t.Fatalf("scroll %q into view: %v", title, err)
+		}
+		if err := label.Tap(); err != nil {
+			t.Fatalf("tap %q: %v", title, err)
+		}
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tap %q did not open the tip: %v", title, err)
+		}
+		if err := dispatchCompatMouse(label); err != nil {
+			t.Fatalf("dispatch compatibility mouse events for %q: %v", title, err)
+		}
+		h.page.WaitForTimeout(500)
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tip for %q closed after compatibility mouse events: %v", title, err)
+		}
+		if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText(title); err != nil {
+			t.Fatalf("tip title after tap on %q: %v", title, err)
+		}
+		if err := h.page.Keyboard().Press("Escape"); err != nil {
+			t.Fatal(err)
+		}
+		if err := expect.Locator(tip).ToBeHidden(); err != nil {
+			t.Fatalf("Escape did not close the tip for %q: %v", title, err)
+		}
+	}
+	tapStaysOpen(h.page.Locator(`th[data-gloss="rtt"]`), "RTT")
+	heading := h.page.Locator(`h2#atlas-corridors-title`)
+	if err := expect.Locator(heading).ToHaveAttribute("data-gloss-term", "corridor"); err != nil {
+		t.Fatalf("Corridors heading was not decorated: %v", err)
+	}
+	tapStaysOpen(heading, "Corridor")
+}
+
+func elementBox(t *testing.T, loc playwright.Locator) [4]float64 {
+	t.Helper()
+	// Document coordinates, so a scroll that brings the element into view for
+	// the hover does not look like a layout shift.
+	raw, err := loc.Evaluate(`el => {
+		const r = el.getBoundingClientRect();
+		return [r.left + window.scrollX, r.top + window.scrollY, r.width, r.height];
+	}`, nil)
+	if err != nil {
+		t.Fatalf("measure element: %v", err)
+	}
+	values, ok := raw.([]any)
+	if !ok || len(values) != 4 {
+		t.Fatalf("measure element returned %T", raw)
+	}
+	var box [4]float64
+	for i, value := range values {
+		n, ok := toFloat(value)
+		if !ok {
+			t.Fatalf("measure element value %d = %T", i, value)
+		}
+		box[i] = n
+	}
+	return box
 }

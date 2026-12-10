@@ -32,7 +32,23 @@ changed between two images without it.
   the rotor samples a country's corridors after verification and before the
   agent steps, bounded by 90 seconds, so one sample lands about every 35 minutes
   and two consecutive samples about every 70 minutes.
-
+- The raw Kubernetes manifest now sets `NETWEATHER_METRICS=true`, and
+  `deploy/k8s/monitoring` adds a ServiceMonitor that scrapes `/metrics` with the
+  existing `netweather-auth` token by Secret reference, plus a PrometheusRule
+  with three alerts (target down, `/healthz` not ready, rising open incidents)
+  and promtool tests. A scheduled `uptime` workflow checks the public `/healthz`
+  every 15 minutes with no credentials, and `docs/MONITORING.md` documents
+  enabling metrics, token rotation, and a PromQL query set. Applying the
+  monitoring objects in the live cluster is a maintainer step.
+- The Atlas, target pages and incident pages now show plain language info tips on
+  technical labels, section headings and table columns. Every term comes from
+  one same origin glossary, `internal/web/static/glossary.json`, so the wording
+  stays consistent and a new term is one JSON entry (#161).
+- US hub targets now show their state flag from the bundled Wikimedia Commons
+  set (`us-ca` through `us-wy`, plus `us-dc`). The flag appears beside the name
+  in Worst right now, on board target tiles, on target pages, and in the Atlas
+  and Hubs city block headers. Hub tiles also show the state code such as `CA`
+  instead of `unknown` or nothing.
 - An `http` target that a bot wall classifies `BLOCKED` now retries the same
   origin once with `GET /robots.txt` (the reachability recipe in `DESIGN.md`
   §5.3). A `200` or `404` there records `UP_REACHABILITY` with the fallback
@@ -342,6 +358,23 @@ changed between two images without it.
 
 ### Changed
 
+- The board render now orders and partitions the fleet through index slices
+  instead of copying every `board.Target` twice. The one Atlas snapshot is
+  shared and never mutated, and only the small int slice moves during the
+  severity sort. On the 1,000-target hermetic Atlas benchmark one render falls
+  from 4.81 MB to 3.72 MB per op (about 23% less), and ordering the same fleet
+  falls from 549 KB and roughly 0.8–1.5 ms to an 8 KB index slice and about
+  0.25 ms. Allocation count is unchanged, so the saving is bytes and copy cost
+  rather than a new cache or dependency.
+- The write path now reads the five newest observations for a target through
+  `probe_target_ts` and orders them by probe time instead of insertion id.
+  SQLite previously chose the vantage-first index for the `vantage_id`
+  predicate and then scanned and sorted the target's whole 72-hour history on
+  every probe. On the hermetic record benchmark a single reference target with
+  72 hours of history falls from 4.97 ms to 0.25 ms per record, and a sixteen
+  target batch from 100 ms to 2.44 ms, with allocations unchanged. Ordering by
+  probe time also judges a late backfill against the day its timestamps belong
+  to.
 - The ten-minute retention pass now deletes old rows through indexes on the
   age-out columns instead of scanning every retained row. Migration `0031`
   adds indexes to the three rollup tiers, `probe_archive`, `scope_sample`,
@@ -477,6 +510,17 @@ changed between two images without it.
 
 ### Fixed
 
+- Tapping an info tip label on a phone no longer closes the tip about 0.2 s
+  after it opens. The compatibility mouse events that follow a touch are
+  ignored for a short window, while a real mouse hover still opens and closes
+  the tip as before.
+- Worst right now is now a readable compact list. Ranks start at 1, the row
+  uses fixed named grid areas so the flag cannot shift the other fields, the
+  name gets the flexible column and ellipsizes with a full-name tooltip, and
+  narrow screens use two tidy lines. Status is a coloured pill that still names
+  the state. Raw reason codes such as `http_timeout` are replaced with plain
+  wording such as "Request timed out", with the raw code in the tooltip, and
+  the duration is labelled such as "down for 10d 20h".
 - Atlas section links now resolve. Each section carries an `id` matching its
   name, so the in-page heading links, the diagnostics footer link, and the
   Internet Health Index chips scroll to a real target instead of doing nothing.

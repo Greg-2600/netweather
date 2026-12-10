@@ -1,0 +1,43 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: netweather-alerts
+  namespace: netweather
+  labels:
+    app.kubernetes.io/name: netweather
+spec:
+  groups:
+    - name: netweather
+      rules:
+        - alert: NetweatherDown
+          expr: (up{job="netweather",namespace="netweather"} == 0) or absent(up{job="netweather",namespace="netweather"})
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: netweather metrics are missing or the target is down
+            description: The netweather scrape target has been down or absent
+              for 5m. This also fires on a 401/auth failure, when metrics are
+              disabled, or when no ServiceMonitor is selected.
+        - alert: NetweatherHealthzFailing
+          expr: kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: netweather has no available replicas
+            description: The deployment has had zero available replicas for 5m.
+              A pod only counts as available while its readiness probe on
+              /healthz passes. This needs kube-state-metrics; the independent
+              external check is the uptime workflow.
+        - alert: NetweatherIncidentsOpenRising
+          expr: delta(netweather_incidents_open{job="netweather",namespace="netweather"}[1h]) >= 10
+          for: 15m
+          labels:
+            severity: info
+          annotations:
+            summary: netweather open incidents are rising
+            description: Open incidents rose by at least 10 over the last hour
+              and stayed elevated for 15m. The threshold of 10 is a starting
+              point for the maintainer to tune; drop this alert if it is not
+              wanted.

@@ -835,34 +835,51 @@ func isUpTile(t tileView) bool {
 
 // groupBy groups severity-ordered targets by mode, preserving the incoming
 // order inside each group and putting the group with the worst state first.
+// It takes indexes 0..len(targets) so callers that already hold an ordered
+// index list can use groupByIndexes without rebuilding one.
 func groupBy(targets []board.Target, mode string) []groupView {
+	indexes := make([]int, len(targets))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	return groupByIndexes(targets, indexes, mode)
+}
+
+// groupByIndexes groups the selected targets, in the order the indexes arrive.
+// Keeping indexes instead of copying each board.Target lets the board reuse the
+// fleet snapshot it already holds.
+func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupView {
 	mode = normaliseGroupMode(mode)
 
 	order := make([]string, 0, 8)
 	labels := make(map[string]string, 8)
-	byName := make(map[string][]board.Target)
+	// Group indexes, not targets. A board.Target is large because it carries
+	// every drawer field, and a fleet of a thousand targets repeated a few
+	// hundred times through slice growth was the largest per-render allocation.
+	byName := make(map[string][]int)
 
-	for _, t := range targets {
+	for _, i := range indexes {
+		t := targets[i]
 		name, label := groupKey(t, mode)
 		if _, ok := byName[name]; !ok {
 			order = append(order, name)
 			labels[name] = label
 		}
-		byName[name] = append(byName[name], t)
+		byName[name] = append(byName[name], i)
 	}
 
 	groups := make([]groupView, 0, len(order))
 	for _, name := range order {
-		// The only caller hands groupBy a fleet already ordered by
-		// board.Order, and appending preserves that order inside each group.
-		// Copying every group through board.Order again only to sort it back
-		// into the same order is pure allocation.
+		// The board orders the index list before grouping, and indexes
+		// preserve that order inside each group. Copying every group through
+		// board.Order again only to sort it back into the same order is pure
+		// allocation.
 		members := byName[name]
-		worst := members[0].State // members are already severity-ordered
+		worst := targets[members[0]].State // members are already severity-ordered
 
 		healthy := true
-		for _, t := range members {
-			if t.State != board.StateUp && t.State != board.StateUpReachability {
+		for _, i := range members {
+			if t := targets[i]; t.State != board.StateUp && t.State != board.StateUpReachability {
 				healthy = false
 				break
 			}
@@ -877,13 +894,14 @@ func groupBy(targets []board.Target, mode string) []groupView {
 			Glyph:       worst.Glyph(),
 			Healthy:     healthy,
 			Targets:     make([]tileView, 0, len(members)),
-			LongestDown: longestDown(members, time.Now().UTC()),
+			LongestDown: longestDown(targets, members, time.Now().UTC()),
 		}
 		if mode == "country" && name != "none" {
 			group.Country = strings.ToUpper(name)
 			group.Flag = flagCode(name)
 		}
-		for _, t := range members {
+		for _, i := range members {
+			t := targets[i]
 			if isUpState(t.State) {
 				group.UpCount++
 			}
@@ -913,8 +931,9 @@ func groupBy(targets []board.Target, mode string) []groupView {
 // unmeasurableGroup is the quiet bucket at the bottom of the board. It is
 // marked healthy so the template leaves it collapsed: a target the monitor
 // cannot see is not an outage to expand.
-func unmeasurableGroup(targets []board.Target, vantage string) groupView {
-	members := board.Order(targets)
+func unmeasurableGroup(targets []board.Target, indexes []int, vantage string) groupView {
+	members := append([]int(nil), indexes...)
+	board.OrderIndexes(targets, members)
 	state := board.StateUnmeasurable
 	group := groupView{
 		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
@@ -922,8 +941,8 @@ func unmeasurableGroup(targets []board.Target, vantage string) groupView {
 		Healthy: true, Muted: true,
 		Targets: make([]tileView, 0, len(members)),
 	}
-	for _, t := range members {
-		group.Targets = append(group.Targets, toTile(t))
+	for _, i := range members {
+		group.Targets = append(group.Targets, toTile(targets[i]))
 	}
 	return group
 }
@@ -1009,7 +1028,8 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		return boardView{}, err
 	}
 	// Failures first: the grid answers "what is down?", not "what is alphabetical".
-	targets = board.Order(targets)
+	// Order indexes below, after filtering, so the shared fleet snapshot is
+	// never copied just to sort or partition it.
 
 	// Counts describe the whole fleet even in focus mode: the summary must not
 	// claim there are no healthy targets just because they are hidden. A target
@@ -1077,23 +1097,25 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 
 	// Unmeasurable targets are a visibility fact, not a failure: give them their
 	// own quiet section at the bottom instead of letting them sit among a
-	// sector's problems (DESIGN.md §10.2).
-	measurable := make([]board.Target, 0, len(targets))
-	var unmeasurable []board.Target
-	for _, t := range targets {
+	// sector's problems (DESIGN.md §10.2). Keep indexes so neither partition
+	// copies the large target structs.
+	measurable := make([]int, 0, len(targets))
+	var unmeasurable []int
+	for i, t := range targets {
 		// The confirmed state says what the last probe saw; measurability says
 		// whether the target can be measured at all. A permanently bot-walled
 		// target is collapsed even while its last state is BLOCKED
 		// (DESIGN.md §3.2).
 		if t.State == board.StateUnmeasurable || t.Measurability == "unmeasurable" {
-			unmeasurable = append(unmeasurable, t)
+			unmeasurable = append(unmeasurable, i)
 			continue
 		}
-		measurable = append(measurable, t)
+		measurable = append(measurable, i)
 	}
-	groups := groupBy(measurable, params.Group)
+	board.OrderIndexes(targets, measurable)
+	groups := groupByIndexes(targets, measurable, params.Group)
 	if len(unmeasurable) > 0 {
-		groups = append(groups, unmeasurableGroup(unmeasurable, vantage))
+		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
 
 	// Comfortable tiles are large, so each group shows one page at a time
@@ -1516,8 +1538,13 @@ func toTile(t board.Target) tileView {
 		}
 	}
 
-	if t.Country != "" {
-		aria += ", country " + strings.ToUpper(t.Country)
+	country := displayCode(t)
+	if country != "" {
+		label := "country "
+		if t.Sector == "us/hub" {
+			label = "state "
+		}
+		aria += ", " + label + country
 	}
 
 	badge, badgeTitle := badgeFor(t)
@@ -1525,12 +1552,11 @@ func toTile(t board.Target) tileView {
 		aria += ", " + badgeTitle
 	}
 
-	country := strings.ToUpper(strings.TrimSpace(t.Country))
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
 		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
-		Flag: flagCode(t.Country), Country: country,
+		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
@@ -3228,21 +3254,23 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		return worldView{}, err
 	}
 
-	byCountry := make(map[string][]board.Target)
+	// Keep indexes into the one shared snapshot. Copying every target into a
+	// country slice repeated a large drawer struct across the whole fleet.
+	byCountry := make(map[string][]int)
 	unplaced := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		code := strings.ToUpper(strings.TrimSpace(t.Country))
 		if code == "" {
 			unplaced++
 			continue
 		}
-		byCountry[code] = append(byCountry[code], t)
+		byCountry[code] = append(byCountry[code], i)
 	}
 
 	// The projection reuses the same name convention as /hubs. A malformed
 	// name is skipped rather than pinned to a guessed city centre.
-	byHub := make(map[string][]board.Target)
-	for _, t := range targets {
+	byHub := make(map[string][]int)
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3250,7 +3278,7 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		if !ok {
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	view := worldView{Version: s.deps.Version, Unplaced: unplaced}
@@ -3299,7 +3327,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		counts := make(map[board.State]int)
 		worst := board.StateUp
 		healthy := true
-		for _, t := range members {
+		for _, i := range members {
+			t := targets[i]
 			counts[t.State]++
 			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
@@ -3382,8 +3411,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			continue
 		}
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3543,6 +3572,8 @@ func hubMapTile(t board.Target, cityState, site, title string, now time.Time) *m
 		Label: site, Ticker: compactLabel(site), Target: t.ID, Icon: tileIcon(t),
 		State: string(t.State), Group: cityState, Color: tileStateColor(t.State),
 		Detail: detail, Duration: humanDuration(d), DurationS: d.Seconds(),
+		DurationLead: durationLead(t.State),
+		Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 		Kind: tileEntity(t), Endpoint: targetEndpoint(t), Why: why,
 		StateLabel: stateLabel, Tip: title,
 		Weight: tileWeight(t.State, d),
@@ -3572,9 +3603,9 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 		return hubsView{}, err
 	}
 
-	byHub := make(map[string][]board.Target)
+	byHub := make(map[string][]int)
 	other := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3583,18 +3614,18 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			other++
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	now := time.Now()
 	view := hubsView{Version: s.deps.Version, Other: other}
 
 	for _, members := range byHub {
-		city, state, _, _ := parseHubName(members[0].Name)
+		city, state, _, _ := parseHubName(targets[members[0]].Name)
 		cityState := city + ", " + state
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3604,20 +3635,24 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			Count:  len(members), Color: tileStateColor(worst),
 			Order: board.SeverityRank(worst),
 			Worst: worst.Text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			StateFlag: stateFlag(state),
 			// The board's sector grouping is the closest existing drill-down:
 			// there is no city column in schema 25, so no fake filter is added.
 			Href: "/?group=sector",
 		}
 
-		sites := append([]board.Target(nil), members...)
+		// Sort indexes, not a second copy of the target structs.
+		sites := append([]int(nil), members...)
 		sort.SliceStable(sites, func(i, j int) bool {
-			ri, rj := board.SeverityRank(sites[i].State), board.SeverityRank(sites[j].State)
+			ti, tj := targets[sites[i]], targets[sites[j]]
+			ri, rj := board.SeverityRank(ti.State), board.SeverityRank(tj.State)
 			if ri != rj {
 				return ri < rj
 			}
-			return sites[i].Name < sites[j].Name
+			return ti.Name < tj.Name
 		})
-		for _, t := range sites {
+		for _, i := range sites {
+			t := targets[i]
 			_, _, site, ok := parseHubName(t.Name)
 			if !ok {
 				site = t.Name
@@ -4405,6 +4440,8 @@ func (s *server) buildMapData(ctx context.Context, by string) (mapView, error) {
 			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID, Icon: tileIcon(t),
 			State: string(t.State), Group: sec.Label, Color: tileStateColor(t.State),
 			Detail: detail, Duration: dur, DurationS: d.Seconds(),
+			DurationLead: durationLead(t.State),
+			Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 			Kind: kind, Endpoint: endpoint, Why: why, StateLabel: stateLabel,
 			Tip:    mapTip(t.Name, kind, stateLabel, detail, dur, why),
 			Weight: weight,

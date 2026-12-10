@@ -327,9 +327,8 @@ func TestParseFallbacks(t *testing.T) {
 		t.Errorf("synthetic id = %q, want kind, timestamp, and title", event.ExternalID)
 	}
 
-	iodaEvent, ok := parseIODAEvent(map[string]any{
-		"id": "flat-asn", "start": float64(1763000000), "asn": "64500",
-	}, coverageNow())
+	iodaEvent, ok := parseIODAEvent([]byte(
+		`{"id":"flat-asn","start":1763000000,"asn":"64500"}`), coverageNow())
 	if !ok {
 		t.Fatal("a flattened IODA event was rejected")
 	}

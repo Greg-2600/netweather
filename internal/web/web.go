@@ -397,6 +397,7 @@ type Control interface {
 func loadTemplates() (*template.Template, error) {
 	return template.New("").Funcs(template.FuncMap{
 		"flagURL": flagURL,
+		"inc":     func(i int) int { return i + 1 },
 	}).ParseFS(templateFS, "templates/*.html")
 }
 

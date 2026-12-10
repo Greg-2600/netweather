@@ -1,0 +1,30 @@
+# Needs the Prometheus Operator CRDs. Applying this to the live cluster is a
+# maintainer step. If the Prometheus uses serviceMonitorSelector labels (for
+# example release: <name> in kube-prometheus-stack), add that label when
+# applying. See docs/MONITORING.md.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: netweather
+  namespace: netweather
+  labels:
+    app.kubernetes.io/name: netweather
+spec:
+  jobLabel: app.kubernetes.io/name
+  namespaceSelector:
+    matchNames:
+      - netweather
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: netweather
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      scheme: http
+      authorization:
+        type: Bearer
+        credentials:
+          name: netweather-auth
+          key: token

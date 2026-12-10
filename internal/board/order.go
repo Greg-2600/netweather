@@ -1,6 +1,9 @@
 package board
 
-import "sort"
+import (
+	"cmp"
+	"slices"
+)
 
 // SeverityRank orders states by how much attention they need. Lower is worse:
 // the grid exists to answer "what is down?", so failures come first.
@@ -31,16 +34,27 @@ func SeverityRank(s State) int {
 // never mutated: the API keeps source order, while the UI clusters by
 // availability.
 func Order(targets []Target) []Target {
-	out := append([]Target(nil), targets...)
-	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := SeverityRank(out[i].State), SeverityRank(out[j].State)
-		if ri != rj {
-			return ri < rj
-		}
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		return out[i].Host < out[j].Host
-	})
+	out := slices.Clone(targets)
+	slices.SortStableFunc(out, compareTargets)
 	return out
+}
+
+// OrderIndexes sorts indexes into targets by the same severity, name and host
+// rule as Order. Only the small int slice moves, so a caller that already owns
+// a shared fleet can order a view without copying every target. The targets
+// slice is never mutated.
+func OrderIndexes(targets []Target, indexes []int) {
+	slices.SortStableFunc(indexes, func(i, j int) int {
+		return compareTargets(targets[i], targets[j])
+	})
+}
+
+func compareTargets(a, b Target) int {
+	if c := cmp.Compare(SeverityRank(a.State), SeverityRank(b.State)); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Name, b.Name); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Host, b.Host)
 }

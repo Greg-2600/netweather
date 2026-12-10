@@ -97,8 +97,12 @@ sudo k3s kubectl -n netweather rollout restart deployment/netweather
 sudo k3s kubectl -n netweather rollout status deployment/netweather --timeout=180s
 ```
 
-This updates the same secret and restarts the pods. Do not print the token in
-GitHub Actions logs, and do not store it in GitHub secrets or in the repository.
+This updates the same secret and restarts the pods. Prometheus scrapes
+`/metrics` with the same Secret by reference: the ServiceMonitor `authorization`
+block names `netweather-auth`/`token`, so rotating the Secret needs no manifest
+edit. See [`MONITORING.md`](MONITORING.md) for the scrape objects and rotation
+details. Do not print the token in GitHub Actions logs, and do not store it in
+GitHub secrets or in the repository.
 
 ## Terraform state and SSH key
 

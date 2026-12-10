@@ -127,6 +127,8 @@ All shots are from the local field-trial deploy — 1002 real targets, no mocked
 
 `/` (and `/atlas`) is the map-first single page: one combined projection plus the same board, treemap, world, hubs, corridors, coverage, incidents, feeds, IHI, and diagnostics data. It adds incremental live updates, a 24-hour corridor latency history graph, and in-page target and incident detail panels; old tab URLs redirect browsers here.
 
+Technical labels on the Atlas, target pages and incident pages carry plain language info tips. All of the wording lives in [`internal/web/static/glossary.json`](internal/web/static/glossary.json); the tip script fetches it once and attaches it to section headings, table columns, state labels and reason codes. To add a term, add an object to the `terms` array with a unique `id`, a short `title`, one or more lower case `match` strings, and a `text` explanation of one or two sentences. Add `"prefix": true` only when the visible label is longer than the match, as on the Tor budget line. Then add `data-gloss="<id>"` to any element that should always carry the tip. The Go tests check that the file parses, that ids are unique, that matches are lower case, that every reason code has an entry, and that every marker names a real term.
+
 | Atlas hero | Click-to-pin detail |
 |---|---|
 | ![Atlas hero projection with combined country, hub, and corridor markers](docs/screenshots/atlas-hero.jpg) | ![Atlas marker pinned with detail panel](docs/screenshots/atlas-pin.jpg) |
@@ -417,6 +419,7 @@ At the full 1002-target field-trial fleet this is ~586k probes/day and ~1.1 GB/d
 | [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) | Wire-level behavior, hard limits, volume math, target selection, prohibited uses, Tor policy |
 | [`docs/RIPE_ATLAS.md`](docs/RIPE_ATLAS.md) | The optional RIPE Atlas profile: what the daemon is, what RIPE sees, why netweather never reads from it |
 | [`docs/SECRETS.md`](docs/SECRETS.md) | GitHub Actions OIDC to Azure, zero deploy secrets, UI token rotation, local Terraform state |
+| [`docs/MONITORING.md`](docs/MONITORING.md) | Prometheus metrics, ServiceMonitor and PrometheusRule, token-by-reference scrape auth, alerts, public uptime check, PromQL query set |
 | [`ROADMAP.md`](ROADMAP.md) | Where the project is, what's next, what is deliberately not planned, and how work is accepted |
 
 ---

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Greg-2600/netweather/internal/board"
 	flagassets "github.com/Greg-2600/netweather/internal/web/flags"
 )
 
@@ -49,6 +50,49 @@ func handleFlag(w http.ResponseWriter, r *http.Request) {
 // the bundled assets, or "" when the build has no flag for it.
 func flagCode(raw string) string {
 	return flagassets.Code(raw)
+}
+
+// stateFlag returns the embedded code for a two-letter US state or DC code, or
+// "" when the build has no artwork for it. The files use the us-xx stem so a
+// malformed or non-US code cannot accidentally select a country flag.
+func stateFlag(state string) string {
+	state = strings.ToUpper(strings.TrimSpace(state))
+	if len(state) != 2 {
+		return ""
+	}
+	for _, r := range state {
+		if r < 'A' || r > 'Z' {
+			return ""
+		}
+	}
+	return flagCode("us-" + strings.ToLower(state))
+}
+
+// displayFlag returns the flag code for a target's own identity. US hub
+// targets carry their state in the "City, ST hub — site" name and often have
+// no learned country, so they show the state flag. Everything else keeps the
+// existing country flag lookup. An empty result means no artwork is embedded.
+func displayFlag(t board.Target) string {
+	if t.Sector == "us/hub" {
+		if _, state, _, ok := parseHubName(t.Name); ok {
+			if code := stateFlag(state); code != "" {
+				return code
+			}
+		}
+	}
+	return flagCode(t.Country)
+}
+
+// displayCode is the text that accompanies displayFlag. A US hub target shows
+// its state code (CA) rather than "unknown"; other targets keep their country
+// code as text so a missing flag still loses nothing.
+func displayCode(t board.Target) string {
+	if t.Sector == "us/hub" {
+		if _, state, _, ok := parseHubName(t.Name); ok && stateFlag(state) != "" {
+			return state
+		}
+	}
+	return strings.ToUpper(strings.TrimSpace(t.Country))
 }
 
 // flagURL is the template-facing path for a code already validated by
