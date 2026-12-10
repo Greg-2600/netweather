@@ -834,7 +834,20 @@ func isUpTile(t tileView) bool {
 
 // groupBy groups severity-ordered targets by mode, preserving the incoming
 // order inside each group and putting the group with the worst state first.
+// It takes indexes 0..len(targets) so callers that already hold an ordered
+// index list can use groupByIndexes without rebuilding one.
 func groupBy(targets []board.Target, mode string) []groupView {
+	indexes := make([]int, len(targets))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	return groupByIndexes(targets, indexes, mode)
+}
+
+// groupByIndexes groups the selected targets, in the order the indexes arrive.
+// Keeping indexes instead of copying each board.Target lets the board reuse the
+// fleet snapshot it already holds.
+func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupView {
 	mode = normaliseGroupMode(mode)
 
 	order := make([]string, 0, 8)
@@ -844,7 +857,8 @@ func groupBy(targets []board.Target, mode string) []groupView {
 	// hundred times through slice growth was the largest per-render allocation.
 	byName := make(map[string][]int)
 
-	for i, t := range targets {
+	for _, i := range indexes {
+		t := targets[i]
 		name, label := groupKey(t, mode)
 		if _, ok := byName[name]; !ok {
 			order = append(order, name)
@@ -855,10 +869,10 @@ func groupBy(targets []board.Target, mode string) []groupView {
 
 	groups := make([]groupView, 0, len(order))
 	for _, name := range order {
-		// The only caller hands groupBy a fleet already ordered by
-		// board.Order, and indexes preserve that order inside each group.
-		// Copying every group through board.Order again only to sort it back
-		// into the same order is pure allocation.
+		// The board orders the index list before grouping, and indexes
+		// preserve that order inside each group. Copying every group through
+		// board.Order again only to sort it back into the same order is pure
+		// allocation.
 		members := byName[name]
 		worst := targets[members[0]].State // members are already severity-ordered
 
@@ -916,8 +930,9 @@ func groupBy(targets []board.Target, mode string) []groupView {
 // unmeasurableGroup is the quiet bucket at the bottom of the board. It is
 // marked healthy so the template leaves it collapsed: a target the monitor
 // cannot see is not an outage to expand.
-func unmeasurableGroup(targets []board.Target, vantage string) groupView {
-	members := board.Order(targets)
+func unmeasurableGroup(targets []board.Target, indexes []int, vantage string) groupView {
+	members := append([]int(nil), indexes...)
+	board.OrderIndexes(targets, members)
 	state := board.StateUnmeasurable
 	group := groupView{
 		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
@@ -925,8 +940,8 @@ func unmeasurableGroup(targets []board.Target, vantage string) groupView {
 		Healthy: true, Muted: true,
 		Targets: make([]tileView, 0, len(members)),
 	}
-	for _, t := range members {
-		group.Targets = append(group.Targets, toTile(t))
+	for _, i := range members {
+		group.Targets = append(group.Targets, toTile(targets[i]))
 	}
 	return group
 }
@@ -1012,7 +1027,8 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		return boardView{}, err
 	}
 	// Failures first: the grid answers "what is down?", not "what is alphabetical".
-	targets = board.Order(targets)
+	// Order indexes below, after filtering, so the shared fleet snapshot is
+	// never copied just to sort or partition it.
 
 	// Counts describe the whole fleet even in focus mode: the summary must not
 	// claim there are no healthy targets just because they are hidden. A target
@@ -1080,23 +1096,25 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 
 	// Unmeasurable targets are a visibility fact, not a failure: give them their
 	// own quiet section at the bottom instead of letting them sit among a
-	// sector's problems (DESIGN.md §10.2).
-	measurable := make([]board.Target, 0, len(targets))
-	var unmeasurable []board.Target
-	for _, t := range targets {
+	// sector's problems (DESIGN.md §10.2). Keep indexes so neither partition
+	// copies the large target structs.
+	measurable := make([]int, 0, len(targets))
+	var unmeasurable []int
+	for i, t := range targets {
 		// The confirmed state says what the last probe saw; measurability says
 		// whether the target can be measured at all. A permanently bot-walled
 		// target is collapsed even while its last state is BLOCKED
 		// (DESIGN.md §3.2).
 		if t.State == board.StateUnmeasurable || t.Measurability == "unmeasurable" {
-			unmeasurable = append(unmeasurable, t)
+			unmeasurable = append(unmeasurable, i)
 			continue
 		}
-		measurable = append(measurable, t)
+		measurable = append(measurable, i)
 	}
-	groups := groupBy(measurable, params.Group)
+	board.OrderIndexes(targets, measurable)
+	groups := groupByIndexes(targets, measurable, params.Group)
 	if len(unmeasurable) > 0 {
-		groups = append(groups, unmeasurableGroup(unmeasurable, vantage))
+		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
 
 	// Comfortable tiles are large, so each group shows one page at a time

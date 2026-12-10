@@ -75,3 +75,31 @@ func TestOrderEmpty(t *testing.T) {
 		t.Fatalf("Order(nil) = %v", got)
 	}
 }
+
+func TestOrderIndexesMatchesOrder(t *testing.T) {
+	t.Parallel()
+
+	in := []board.Target{
+		{ID: "up-b", Name: "Zulu", Host: "b.example", State: state.Up},
+		{ID: "down-b", Name: "Beta", Host: "b.example", State: state.Down},
+		{ID: "up-a", Name: "Zulu", Host: "a.example", State: state.Up},
+		{ID: "down-a", Name: "Alpha", Host: "a.example", State: state.Down},
+		{ID: "blocked", Name: "Alpha", Host: "c.example", State: state.Blocked},
+	}
+	indexes := make([]int, len(in))
+	for i := range indexes {
+		indexes[i] = i
+	}
+
+	board.OrderIndexes(in, indexes)
+	want := board.Order(in)
+	for i, index := range indexes {
+		if got := in[index].ID; got != want[i].ID {
+			t.Fatalf("position %d = %s, want %s", i, got, want[i].ID)
+		}
+	}
+
+	if in[0].ID != "up-b" {
+		t.Fatalf("OrderIndexes mutated targets: first = %s, want up-b", in[0].ID)
+	}
+}
