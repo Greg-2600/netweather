@@ -14,6 +14,7 @@ Project name: **netweather** (decided — see `DESIGN.md` §16).
 | [`API.md`](API.md) | ✅ | `/api/v1` contract, envelope and error codes, auth, pagination, SSE, implemented vs specified endpoints, CLI contract |
 | [`THREAT_MODEL.md`](THREAT_MODEL.md) | ✅ | Assets, adversaries, trust boundaries, SSRF and exposure threats, supply chain, invariants, residual risk, operator runbook |
 | [`SECRETS.md`](SECRETS.md) | ✅ | Zero-secret GitHub Actions OIDC deploy, Azure identity and VM role scope, UI token rotation, local Terraform state |
+| [`MONITORING.md`](MONITORING.md) | ✅ | Prometheus metrics, ServiceMonitor and PrometheusRule, token-by-reference scrape auth, alerts, public uptime check, PromQL query set |
 | [`ACCEPTABLE_USE.md`](ACCEPTABLE_USE.md) | ✅ | Wire-level behaviour, hard limits, volume math, target selection, prohibited uses, abuse handling, Tor policy, contribution rules |
 
 ## Reading order
@@ -28,6 +29,7 @@ Project name: **netweather** (decided — see `DESIGN.md` §16).
 8. `LOGGING.md` and `API.md` — if a target flips, or you are integrating
 9. `QUALITY.md` — if you are going to change it
 10. `SECRETS.md` — before you enable the Azure deploy workflow
+11. `MONITORING.md` — before you enable metrics, scraping, or alerts
 
 ## Core position
 
