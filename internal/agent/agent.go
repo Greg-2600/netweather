@@ -13,6 +13,8 @@ import (
 	"math/rand"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,10 +43,18 @@ type Target struct {
 	// entry means "just Address"; two or more enable the divergence check
 	// (CLASSIFIER.md §3.2).
 	Resolvers []string
-	Vantage   string
-	Tier      schedule.Tier
-	Interval  time.Duration
-	Expect    classify.Expected
+	// Nameservers is the optional ordered fallback list for a dns target. It
+	// is host:port on 53. The agent asks them only after Address fails at the
+	// transport, so a delegation with one unreachable server still reports the
+	// answer its peers serve.
+	Nameservers []string
+	Vantage     string
+	// SkipVantages is the config's per-target omission list. The agent only
+	// carries it; the scheduler decides which work list it affects.
+	SkipVantages []string
+	Tier         schedule.Tier
+	Interval     time.Duration
+	Expect       classify.Expected
 	// MaxRedirects is this target's redirect budget; zero uses the
 	// instrument's default (CLASSIFIER.md §7).
 	MaxRedirects int
@@ -96,16 +106,17 @@ func (i Instruments) Run(ctx context.Context, t Target) probe.Result {
 		if i.DNS == nil {
 			return probe.Result{Err: fmt.Errorf("agent: dns instrument not configured")}
 		}
-		var r probe.DNSResult
-		if t.Family == 6 {
-			r = i.DNS.Do6(ctx, t.Address, t.Query)
-		} else {
-			r = i.DNS.Do(ctx, t.Address, t.Query)
+		query := func(ctx context.Context, server string) probe.DNSResult {
+			if t.Family == 6 {
+				return i.DNS.Do6(ctx, server, t.Query)
+			}
+			return i.DNS.Do(ctx, server, t.Query)
 		}
+		r, server := dnsWithFallback(ctx, t.Address, t.Nameservers, query)
 		return probe.Result{
 			Latency: r.Latency, ErrorClass: r.ErrorClass, Err: r.Err,
 			Addresses: r.Addresses, CNAMEs: r.CNAMEs,
-			Authoritative: r.Authoritative,
+			Authoritative: r.Authoritative, Server: server,
 		}
 	case "doh":
 		if i.DoH == nil {
@@ -169,6 +180,93 @@ func (i Instruments) Run(ctx context.Context, t Target) probe.Result {
 	}
 }
 
+// dnsWithFallback asks the primary nameserver and, only when it fails at the
+// transport, asks the fallbacks in order. A definitive answer (NXDOMAIN,
+// NODATA, SERVFAIL, REFUSED) means the server was reachable, so it is not
+// retried against a peer. The returned server is the one that answered and is
+// empty when every attempt failed.
+func dnsWithFallback(ctx context.Context, primary string, fallbacks []string, query func(context.Context, string) probe.DNSResult) (probe.DNSResult, string) {
+	r := query(ctx, primary)
+	if !r.Failed() {
+		return r, primary
+	}
+	if !dnsTransportFailure(r) {
+		return r, ""
+	}
+	for _, server := range fallbacks {
+		if server == "" || server == primary {
+			continue
+		}
+		fr := query(ctx, server)
+		if !fr.Failed() {
+			return fr, server
+		}
+	}
+	return r, ""
+}
+
+// dnsTransportFailure reports whether a DNS failure came from the path rather
+// than from an answer the nameserver chose to give.
+func dnsTransportFailure(r probe.DNSResult) bool {
+	return r.ErrorClass == "dns_timeout" || r.ErrorClass == "dns_error"
+}
+
+// robotsFallback retries an HTTP probe that hit a bot wall at GET /robots.txt,
+// the documented reachability recipe (DESIGN.md §5.3). It replaces the result
+// only when the same origin serves the robots path with 200 or 404; the result
+// is marked reachability-only so a challenge can never become a clean UP. Any
+// other answer keeps the original BLOCKED result, and a target already probing
+// /robots.txt is not retried against itself.
+func (a *Agent) robotsFallback(ctx context.Context, t Target, primary probe.Result) probe.Result {
+	if t.Instrument != "" && t.Instrument != "http" {
+		return primary
+	}
+	decision := decisionFor(t, primary, false, false, false)
+	if decision.State != state.Blocked || !botWallReason(decision.Reason) {
+		return primary
+	}
+	fallbackURL, ok := robotsURL(t.URL)
+	if !ok || fallbackURL == t.URL {
+		return primary
+	}
+
+	fallback := t
+	fallback.URL = fallbackURL
+	res := a.Runner.Run(ctx, fallback)
+	if res.Err != nil || res.ErrorClass != "" {
+		return primary
+	}
+	if res.Status != http.StatusOK && res.Status != http.StatusNotFound {
+		return primary
+	}
+	res.ReachabilityReason = fmt.Sprintf("robots.txt fallback: origin answered %d (reachability only)", res.Status)
+	return res
+}
+
+// botWallReason reports whether a BLOCKED decision came from a bot wall rather
+// than an auth, rate, or legal block. Only a wall has the reachability recipe.
+func botWallReason(reason string) bool {
+	return strings.HasPrefix(reason, "challenge:") ||
+		reason == "cloudfront error page (edge refused this client)"
+}
+
+// robotsURL swaps an HTTP target's path for /robots.txt while preserving the
+// scheme, host, and port. It reports false for an empty or relative URL and for
+// one already pointing at the robots path.
+func robotsURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	if u.Path == "/robots.txt" && u.RawQuery == "" && u.Fragment == "" {
+		return "", false
+	}
+	u.Path = "/robots.txt"
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), true
+}
+
 // Sink persists a batch. store.Store satisfies it.
 type Sink interface {
 	Record(ctx context.Context, probes []store.Probe) error
@@ -226,10 +324,19 @@ type Agent struct {
 	// where a large handshake can be black-holed. Nil means unknown, treated as
 	// working for the same reason as DNSBlocked.
 	MTUBlocked func() bool
+	// MonitorPathBlocked reports whether the monitor's own path is failing for
+	// more than one reason: hostname resolution has failed its self check, or
+	// the reference guard sees the direct references failing while a Tor
+	// vantage is alive. Nil means unknown, treated as working.
+	MonitorPathBlocked func() bool
 	// Suspend reports whether a self-imposed limit (a daily volume budget, for
 	// example) has stopped this agent. It is not the operator's pause: the
 	// kill switch is Pause/Resume, and this is the vantage's own allowance.
 	Suspend func() bool
+	// EgressPace reports how long to wait before the next probe so a daily
+	// byte budget spreads across the UTC day instead of running out early.
+	// Nil disables it; Suspend remains the hard stop at the limit.
+	EgressPace func() time.Duration
 	// DNSQuery asks one resolver for one name. It is the seam the divergence
 	// path uses to probe every configured resolver; nil disables divergence.
 	DNSQuery func(ctx context.Context, server, name string) probe.DNSResult
@@ -364,28 +471,64 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 
 	now := a.now()
 
+	type dueTarget struct {
+		target Target
+		at     time.Time
+	}
 	a.mu.Lock()
 	if !a.primed {
 		a.primeLocked(now)
 		a.primed = true
 	}
-	pending := make([]Target, 0, len(a.targets))
+	// Grow only with the work that is actually due. probeLoop calls Step every
+	// second even when no target is due; preallocating the whole fleet made
+	// each idle tick allocate and zero a slice as large as the target list.
+	var pending []dueTarget
 	for _, t := range a.targets {
-		if at, ok := a.next[t.ID]; ok && now.Before(at) {
+		at := a.next[t.ID]
+		if !at.IsZero() && now.Before(at) {
 			continue
 		}
-		pending = append(pending, t)
+		pending = append(pending, dueTarget{target: t, at: at})
 	}
 	a.mu.Unlock()
+
+	// Oldest due target first. When the daily budget requires a reduced rate,
+	// this keeps the scheduler fair instead of retrying the head of the list
+	// while later targets starve.
+	sort.Slice(pending, func(i, j int) bool {
+		if pending[i].at.Equal(pending[j].at) {
+			return pending[i].target.ID < pending[j].target.ID
+		}
+		return pending[i].at.Before(pending[j].at)
+	})
 
 	batch := make([]store.Probe, 0, len(pending))
 	ran := 0
 
-	for _, t := range pending {
+	for _, due := range pending {
+		t := due.target
 		release, ok := a.Limiter.TryAcquire(t.Host)
 		if !ok {
 			// Another probe for the same registrable domain is in flight.
 			continue
+		}
+
+		// The hard budget stop can arrive mid-step when this batch is large
+		// enough to spend the last of the day's allowance. Stop here rather
+		// than let the rest of the pending batch slip past the limit.
+		if a.Suspend != nil && a.Suspend() {
+			release()
+			break
+		}
+
+		// Daily budget pacing: when the next probe would run ahead of the
+		// even-spend line, end this step and let the next tick re-check.
+		// Sleeping here would hold the whole due batch and make a reference
+		// target wait behind hundreds of others.
+		if a.EgressPace != nil && a.EgressPace() > 0 {
+			release()
+			break
 		}
 
 		// Global rate ceiling: wait out the remainder of the gap before this
@@ -406,6 +549,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		probeCtx := logging.WithLogger(ctx, a.logger().With(
 			"target", t.Host, "vantage", t.Vantage))
 		res := a.Runner.Run(probeCtx, t)
+		res = a.robotsFallback(probeCtx, t, res)
 		release()
 
 		if a.Pins != nil && t.Instrument == "tls" && res.CertIssuer != "" {
@@ -863,11 +1007,22 @@ func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
 	if a.MTUBlocked != nil {
 		mtuBlocked = a.MTUBlocked()
 	}
-	decision := decisionFor(t, res, dnsBlocked, mtuBlocked)
+	monitorPathBlocked := false
+	if a.MonitorPathBlocked != nil {
+		monitorPathBlocked = a.MonitorPathBlocked()
+	}
+	decision := decisionFor(t, res, dnsBlocked, mtuBlocked, monitorPathBlocked)
 
 	detail := decision.Reason
 	if res.Err != nil {
 		detail = res.ErrorClass + ": " + res.Err.Error()
+	}
+	if res.Server != "" && res.Err == nil && res.Server != t.Address {
+		if detail == "" {
+			detail = "via " + res.Server
+		} else {
+			detail += " via " + res.Server
+		}
 	}
 
 	return store.Probe{
@@ -889,13 +1044,25 @@ func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
 // handshake is reachability, not a missing HTTP status. dnsBlocked is the
 // vantage's port-53 health and mtuBlocked its egress MTU health: a transport
 // failure under either measures us, not the target.
-func decisionFor(t Target, res probe.Result, dnsBlocked, mtuBlocked bool) classify.Result {
+func decisionFor(t Target, res probe.Result, dnsBlocked, mtuBlocked, monitorPathBlocked bool) classify.Result {
 	expect := t.Expect
 	if dnsBlocked {
 		expect.DNSBlocked = true
 	}
 	if mtuBlocked {
 		expect.MTUBlocked = true
+	}
+	if monitorPathBlocked {
+		expect.MonitorPathBlocked = true
+	}
+	// A fallback result proves reachability, not the configured path. It is
+	// deliberately not a clean UP even when its status would otherwise pass.
+	if res.ReachabilityReason != "" && res.Err == nil && res.ErrorClass == "" {
+		return classify.Result{
+			State:      state.UpReachability,
+			Confidence: classify.Low,
+			Reason:     res.ReachabilityReason,
+		}
 	}
 	// NTP is self-health: it can warn about this vantage's clock, but it never
 	// says a target is up or down (CLASSIFIER.md §3.6).

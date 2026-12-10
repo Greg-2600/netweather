@@ -6,7 +6,7 @@ import "net/http"
 // inline script or style, no framing, and forms post back to this origin. The
 // templates carry no inline handler or third-party asset, so nothing weaker is
 // needed (THREAT_MODEL.md T4).
-const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const contentSecurityPolicy = "default-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // withSecurityHeaders applies the browser surface's response headers. They are
 // the same posture the API takes (THREAT_MODEL.md T12): no MIME sniffing, no

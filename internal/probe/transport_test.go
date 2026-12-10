@@ -36,8 +36,8 @@ func TestTransportCapsPerHostConcurrency(t *testing.T) {
 	if tr.TLSHandshakeTimeout != 5*time.Second {
 		t.Errorf("TLSHandshakeTimeout = %v, want 5s", tr.TLSHandshakeTimeout)
 	}
-	if tr.ResponseHeaderTimeout != 10*time.Second {
-		t.Errorf("ResponseHeaderTimeout = %v, want 10s", tr.ResponseHeaderTimeout)
+	if tr.ResponseHeaderTimeout != 14*time.Second {
+		t.Errorf("ResponseHeaderTimeout = %v, want 14s", tr.ResponseHeaderTimeout)
 	}
 }
 

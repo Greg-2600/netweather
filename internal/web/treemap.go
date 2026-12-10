@@ -19,6 +19,13 @@ type mapTile struct {
 	Detail    string
 	Duration  string
 	DurationS float64 // seconds in state, used to rank capped-outages by age
+	// DurationLead labels the duration with the state ("down for 10d 20h").
+	DurationLead string
+	// Reason is the short plain-language signal; Detail keeps the raw code for
+	// the tooltip. StateCls and Flag drive the Worst-right-now pill and flag.
+	Reason   string
+	StateCls string
+	Flag     string
 	// Kind, Endpoint, Why, StateLabel and Tip feed the hover card. They explain
 	// what the target is and why the classifier gave it this status.
 	Kind       string
@@ -26,8 +33,11 @@ type mapTile struct {
 	Why        string
 	StateLabel string
 	Tip        string
-	Up         int
-	Down       int
+	// Icon is the same-origin favicon or generated mark. Empty means the tile
+	// has no target id to draw one for.
+	Icon string
+	Up   int
+	Down int
 	// Weight is the layout area of the tile. It grows with severity and with
 	// the time spent in a bad state, so an outage dominates the map instead
 	// of being lost among hundreds of healthy targets.
@@ -66,13 +76,14 @@ type mapSector struct {
 	// city -> sites map: the sector is one city, and each tile is one endpoint.
 	// These fields carry the name-convention metadata and the drill-down link
 	// without adding a first-class location field to the stored schema.
-	City     string
-	State    string
-	Href     string
-	Anchor   string // stable fragment id for the city block, linked from the map
-	Worst    string
-	WorstCls string
-	Glyph    string
+	City      string
+	State     string
+	Href      string
+	Anchor    string // stable fragment id for the city block, linked from the map
+	Worst     string
+	WorstCls  string
+	Glyph     string
+	StateFlag string
 }
 
 type sqItem struct {
@@ -148,8 +159,10 @@ func squarifySectors(items []sqSector, x, y, w, h float64) {
 	bestRatio := math.Inf(1)
 	rowSum := 0.0
 	for len(rest) > 0 {
-		newRow := append([]sqSector{}, row...)
-		newRow = append(newRow, rest[0])
+		// Append in place and only commit the longer slice when the ratio
+		// improves. The old copy-on-try made the squarify pass quadratic in
+		// allocations for a large sector.
+		newRow := append(row, rest[0])
 		newRowSum := rowSum + rest[0].area
 		ratio := worstRatioSector(newRow, newRowSum, w, h)
 		if ratio < bestRatio {
@@ -267,8 +280,9 @@ func squarifyItems(items []sqItem, x, y, w, h float64) {
 	bestRatio := math.Inf(1)
 	rowSum := 0.0
 	for len(rest) > 0 {
-		newRow := append([]sqItem{}, row...)
-		newRow = append(newRow, rest[0])
+		// See squarifySectors: commit the append only when it improves the
+		// aspect ratio, instead of cloning the row on every trial.
+		newRow := append(row, rest[0])
 		newRowSum := rowSum + rest[0].area
 		ratio := worstRatio(newRow, newRowSum, w, h)
 		if ratio < bestRatio {

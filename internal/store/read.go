@@ -68,6 +68,33 @@ func (s *Store) States(ctx context.Context, vantageID string) (map[string]Target
 	return out, nil
 }
 
+// UnmeasurableTargets returns the target ids a vantage has calibrated as
+// unmeasurable. A target with no row for the vantage is measurable, so only
+// explicit calibration rows appear. Callers use this to spend a bounded probe
+// budget on hosts the vantage can actually see first.
+func (s *Store) UnmeasurableTargets(ctx context.Context, vantageID string) (map[string]struct{}, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT target_id FROM target_state
+		WHERE vantage_id = ? AND measurability = 'unmeasurable'`, vantageID)
+	if err != nil {
+		return nil, fmt.Errorf("store: unmeasurable targets: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]struct{})
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: scan unmeasurable target: %w", err)
+		}
+		out[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unmeasurable targets: %w", err)
+	}
+	return out, nil
+}
+
 // Stats is the small diagnostic surface used by /api/v1/meta and by tests: it
 // proves the pragmas actually applied rather than trusting the DSN.
 type Stats struct {
@@ -132,12 +159,20 @@ func (s *Store) ProbeDetail(ctx context.Context, targetID, vantageID string) (st
 type TargetRow struct {
 	Target
 	State state.State
-	Since time.Time
+	// Measurability is the query vantage's calibration from target_state.
+	Measurability string
+	Since         time.Time
+	// LastUp is the newest probe that observed the target up. Zero means no up
+	// observation is on record.
+	LastUp time.Time
 	// Last observation, for the board's corner badge. Empty stage means
 	// "never probed".
 	Stage      string
 	ErrorClass string
 	HTTPStatus int
+	// Detail is the newest probe's classifier sentence. Empty means no probe
+	// has been stored for this vantage.
+	Detail string
 	// Leaf certificate from the last TLS observation. Zero values mean the
 	// last probe was not TLS, not that the certificate is unknown.
 	CertIssuer   string
@@ -158,6 +193,8 @@ type TargetRow struct {
 	DNSConfidence string
 	DNSDetail     string
 	DNSAt         time.Time
+	// HasLogo reports a cached, verified favicon for the tile.
+	HasLogo bool
 }
 
 // TargetsWithState is the board query: every enabled target plus its current
@@ -173,11 +210,12 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT t.id, t.host, t.port, t.probe, t.name, t.class,
 		       COALESCE(t.sector, ''), COALESCE(t.country, ''), t.tier, t.interval_s,
-		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), t.measurability,
+		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), COALESCE(ts.measurability, 'ok'),
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
-		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
+		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0), COALESCE(ts.last_up_at, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
+		       COALESCE(p.detail, ''),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
 		       EXISTS(SELECT 1 FROM cert_pin cp WHERE cp.target_id = t.id),
 		       COALESCE((SELECT MAX(cp.chain_len) FROM cert_pin cp WHERE cp.target_id = t.id), 0),
@@ -186,7 +224,9 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		                 ORDER BY cp.last_seen DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.fingerprint FROM cert_leaf cl WHERE cl.target_id = t.id), ''),
 		       COALESCE(dd.verdict, ''), COALESCE(dd.confidence, ''),
-		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0)
+		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0),
+		       EXISTS(SELECT 1 FROM target_logo tl
+		              WHERE tl.target_id = t.id AND tl.status = 'ok' AND tl.bytes IS NOT NULL)
 		FROM target t
 		LEFT JOIN dns_divergence dd ON dd.id = (
 			SELECT d2.id FROM dns_divergence d2
@@ -206,6 +246,7 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 		var (
 			row      TargetRow
 			since    int64
+			lastUp   int64
 			notAfter int64
 			dnsAt    int64
 		)
@@ -214,16 +255,20 @@ func (s *Store) TargetsWithState(ctx context.Context, vantageID string) ([]Targe
 			&row.Sector, &row.Country, &row.Tier, &row.IntervalS,
 			&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 			&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
-			&row.State, &since,
-			&row.Stage, &row.ErrorClass, &row.HTTPStatus,
+			&row.State, &since, &lastUp,
+			&row.Stage, &row.ErrorClass, &row.HTTPStatus, &row.Detail,
 			&row.CertIssuer, &notAfter, &row.CertPinned,
 			&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 			&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
+			&row.HasLogo,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan target: %w", err)
 		}
 		if since > 0 {
 			row.Since = time.UnixMilli(since).UTC()
+		}
+		if lastUp > 0 {
+			row.LastUp = time.UnixMilli(lastUp).UTC()
 		}
 		if notAfter > 0 {
 			row.CertNotAfter = time.UnixMilli(notAfter).UTC()
@@ -360,11 +405,12 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 	err := s.reader.QueryRowContext(ctx, `
 		SELECT t.id, t.host, t.port, t.probe, t.name, t.class,
 		       COALESCE(t.sector, ''), COALESCE(t.country, ''), t.tier, t.interval_s,
-		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), t.measurability,
+		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), COALESCE(ts.measurability, 'ok'),
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
 		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
+		       COALESCE(p.detail, ''),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
 		       EXISTS(SELECT 1 FROM cert_pin cp WHERE cp.target_id = t.id),
 		       COALESCE((SELECT MAX(cp.chain_len) FROM cert_pin cp WHERE cp.target_id = t.id), 0),
@@ -373,7 +419,9 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		                 ORDER BY cp.last_seen DESC LIMIT 1), ''),
 		       COALESCE((SELECT cl.fingerprint FROM cert_leaf cl WHERE cl.target_id = t.id), ''),
 		       COALESCE(dd.verdict, ''), COALESCE(dd.confidence, ''),
-		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0)
+		       COALESCE(dd.detail, ''), COALESCE(dd.ts, 0),
+		       EXISTS(SELECT 1 FROM target_logo tl
+		              WHERE tl.target_id = t.id AND tl.status = 'ok' AND tl.bytes IS NOT NULL)
 		FROM target t
 		LEFT JOIN dns_divergence dd ON dd.id = (
 			SELECT d2.id FROM dns_divergence d2
@@ -387,10 +435,11 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 		&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
 		&row.State, &since,
-		&row.Stage, &row.ErrorClass, &row.HTTPStatus,
+		&row.Stage, &row.ErrorClass, &row.HTTPStatus, &row.Detail,
 		&row.CertIssuer, &notAfter, &row.CertPinned,
 		&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
 		&row.DNSVerdict, &row.DNSConfidence, &row.DNSDetail, &dnsAt,
+		&row.HasLogo,
 	)
 	if err != nil {
 		return TargetRow{}, err

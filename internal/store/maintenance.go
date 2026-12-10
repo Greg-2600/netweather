@@ -19,11 +19,24 @@ type FoldStats struct {
 // It is deliberately recompute-not-increment: a fold is idempotent, so a restart
 // or a missed tick self-heals. The window is bounded (48h of hours, 7d of days)
 // because a long outage should not turn into an unbounded catch-up query.
+//
+// Only the buckets that can still change are folded after the first pass. The
+// first call in a process folds the whole window so a restart rebuilds any
+// buckets missed while it was down; later calls fold the just-closed bucket plus
+// any buckets that closed since the previous call. Re-running every closed hour
+// ten times an hour was the largest avoidable query load in the maintenance
+// loop: a closed bucket's 5-minute source rows never change.
 func (s *Store) Fold(ctx context.Context, now time.Time) (FoldStats, error) {
 	var stats FoldStats
 
+	s.foldMu.Lock()
+	defer s.foldMu.Unlock()
+
 	hourNow := now.UTC().Truncate(time.Hour)
-	for i := 1; i <= 48; i++ {
+	dayNow := now.UTC().Truncate(24 * time.Hour)
+	hourSpan, daySpan := s.foldSpans(hourNow, dayNow)
+
+	for i := 1; i <= hourSpan; i++ {
 		hour := hourNow.Add(-time.Duration(i) * time.Hour)
 		rows, err := s.foldHour(ctx, hour)
 		if err != nil {
@@ -34,8 +47,7 @@ func (s *Store) Fold(ctx context.Context, now time.Time) (FoldStats, error) {
 		}
 	}
 
-	dayNow := now.UTC().Truncate(24 * time.Hour)
-	for i := 1; i <= 7; i++ {
+	for i := 1; i <= daySpan; i++ {
 		day := dayNow.AddDate(0, 0, -i)
 		rows, err := s.foldDay(ctx, day)
 		if err != nil {
@@ -46,7 +58,50 @@ func (s *Store) Fold(ctx context.Context, now time.Time) (FoldStats, error) {
 		}
 	}
 
+	// Only advance after every fold succeeded, so a failed tick is retried
+	// against the same span rather than silently skipped.
+	s.foldedHour = hourNow
+	s.foldedDay = dayNow
+
 	return stats, nil
+}
+
+// foldSpans returns how many closed hours and days to fold. Two buckets are
+// always re-folded: the most recent closed one, which may still receive a probe
+// that started just before the boundary, and the one before it. Anything older
+// is only folded when it closed since the previous call, or when the process has
+// no watermark yet.
+func (s *Store) foldSpans(hourNow, dayNow time.Time) (hours, days int) {
+	const (
+		maxHours = 48
+		maxDays  = 7
+	)
+
+	hours = maxHours
+	if !s.foldedHour.IsZero() {
+		closed := int(hourNow.Sub(s.foldedHour) / time.Hour)
+		hours = closed + 2
+		if hours < 2 {
+			hours = 2
+		}
+		if hours > maxHours {
+			hours = maxHours
+		}
+	}
+
+	days = maxDays
+	if !s.foldedDay.IsZero() {
+		closed := int(dayNow.Sub(s.foldedDay) / (24 * time.Hour))
+		days = closed + 2
+		if days < 2 {
+			days = 2
+		}
+		if days > maxDays {
+			days = maxDays
+		}
+	}
+
+	return hours, days
 }
 
 func (s *Store) foldHour(ctx context.Context, hour time.Time) (int64, error) {
@@ -73,7 +128,10 @@ func (s *Store) foldHour(ctx context.Context, hour time.Time) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: fold hour %s: %w", hour.Format(time.RFC3339), err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: fold hour %s rows: %w", hour.Format(time.RFC3339), err)
+	}
 	return n, nil
 }
 
@@ -101,7 +159,10 @@ func (s *Store) foldDay(ctx context.Context, day time.Time) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("store: fold day %s: %w", day.Format(time.RFC3339), err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: fold day %s rows: %w", day.Format(time.RFC3339), err)
+	}
 	return n, nil
 }
 
@@ -135,7 +196,10 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (PruneStats, error) {
 		if err != nil {
 			return stats, fmt.Errorf("store: prune probes: %w", err)
 		}
-		n, _ := res.RowsAffected()
+		n, err := res.RowsAffected()
+		if err != nil {
+			return stats, fmt.Errorf("store: prune probes rows: %w", err)
+		}
 		stats.Probes += n
 		if n == 0 {
 			break
@@ -215,9 +279,12 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (PruneStats, error) {
 func (s *Store) deleteOlderThan(ctx context.Context, query string, cutoff int64) (int64, error) {
 	res, err := s.writer.ExecContext(ctx, query, cutoff)
 	if err != nil {
-		return 0, fmt.Errorf("store: prune rollups: %w", err)
+		return 0, fmt.Errorf("store: prune rows: %w", err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("store: prune rows: %w", err)
+	}
 	return n, nil
 }
 

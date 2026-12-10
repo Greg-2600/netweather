@@ -4,6 +4,10 @@ This page describes the credential model for the GitHub Actions to Azure deploy
 path. It contains no secret values, and the deploy path itself stores none in
 GitHub.
 
+The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
+The Helm chart in `deploy/helm/netweather` is a reference renderer of the same
+objects and is not used by cloud init or applied in production.
+
 ## GitHub Actions: zero secrets
 
 The deploy path uses **zero Actions secrets and zero environment secrets**. The
@@ -93,8 +97,12 @@ sudo k3s kubectl -n netweather rollout restart deployment/netweather
 sudo k3s kubectl -n netweather rollout status deployment/netweather --timeout=180s
 ```
 
-This updates the same secret and restarts the pods. Do not print the token in
-GitHub Actions logs, and do not store it in GitHub secrets or in the repository.
+This updates the same secret and restarts the pods. Prometheus scrapes
+`/metrics` with the same Secret by reference: the ServiceMonitor `authorization`
+block names `netweather-auth`/`token`, so rotating the Secret needs no manifest
+edit. See [`MONITORING.md`](MONITORING.md) for the scrape objects and rotation
+details. Do not print the token in GitHub Actions logs, and do not store it in
+GitHub secrets or in the repository.
 
 ## Terraform state and SSH key
 
@@ -113,4 +121,5 @@ OIDC plus the cluster-resident `netweather-auth` secret already cover the need.
 
 - `deploy/azure/README.md` covers bootstrap, Terraform, and the server commands.
 - `deploy/k8s/deployment.yaml` shows the image fields and the secret reference.
+- `deploy/helm/netweather/README.md` documents the reference Helm chart.
 - `.github/workflows/deploy-azure.yml` is the deploy workflow.

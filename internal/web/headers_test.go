@@ -64,7 +64,7 @@ func TestIconKeepsItsCacheControl(t *testing.T) {
 func TestCSPCoversEveryBrowserResponse(t *testing.T) {
 	t.Parallel()
 
-	const want = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	const want = "default-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 	ts := newServer(t, testToken, fixture())
 	client, _ := newClient(t)

@@ -28,9 +28,9 @@ services:
       # self-check connection; 2048 MB is the documented default and 0 disables
       # it. When spent, probing stops until 00:00 UTC and the board says so.
       # NETWEATHER_DAILY_MB: "2048"
-      # Full 1000-target field-trial fleet by default. Point this at
-      # /config/targets.yaml for a smaller list; unset it for the 14 shipped
-      # seed targets.
+      # Full 1002-target field-trial fleet by default. Point this at
+      # /config/targets.yaml for a smaller list; unset it to use the same
+      # 1002-target fleet embedded in the binary.
       NETWEATHER_CONFIG: /config/fieldtrial-targets.yaml
       #
       # Six pinned Tor sidecars run by default and NETWEATHER_TOR_VANTAGES

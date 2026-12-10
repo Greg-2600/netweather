@@ -42,8 +42,10 @@ import (
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/incidents"
 	"github.com/Greg-2600/netweather/internal/logging"
+	"github.com/Greg-2600/netweather/internal/logo"
 	"github.com/Greg-2600/netweather/internal/metrics"
 	"github.com/Greg-2600/netweather/internal/netx"
+	"github.com/Greg-2600/netweather/internal/preflight"
 	"github.com/Greg-2600/netweather/internal/probe"
 	"github.com/Greg-2600/netweather/internal/schedule"
 	"github.com/Greg-2600/netweather/internal/seed"
@@ -312,10 +314,34 @@ func serve(lg *logging.Logger) error {
 	}
 	userAgent := probe.BuildUserAgent(version.Version, contact)
 
-	torAgents, torBudgets, torSpecs, err := newTorAgents(ctx, st, targets, lg, userAgent)
+	logoCfg, err := logo.ConfigFromEnv()
+	if err != nil {
+		lg.Error("invalid logo configuration", "event", "config_invalid", "error", err)
+		return err
+	}
+	if logoCfg.Enabled {
+		lg.Info("target logos enabled",
+			"event", "logos_enabled", "component", "startup",
+			"refresh_days", int(logoCfg.Refresh.Hours()/24))
+	}
+
+	torAgents, torBudgets, torSpecs, rotor, err := newTorAgents(ctx, st, targets, lg, userAgent)
 	if err != nil {
 		lg.Error("tor vantages unavailable", "event", "tor_unavailable", "error", err)
 		return err
+	}
+	var torLiveIDs map[string]bool
+	if len(torSpecs) > 0 {
+		torLiveIDs = make(map[string]bool, len(torSpecs))
+		for _, spec := range torSpecs {
+			torLiveIDs[spec.ID] = true
+		}
+		// A vantage left enabled by an earlier rotation or pinned deployment
+		// must not keep appearing as an unpinned exit. History stays; only the
+		// enabled flag changes.
+		if err := st.DisableUnusedTorVantages(ctx, torLiveIDs); err != nil {
+			return err
+		}
 	}
 
 	changes := board.NewBroadcast()
@@ -341,13 +367,31 @@ func serve(lg *logging.Logger) error {
 		directDialer.Dial = directBudget.Wrap(directDialer.Dial)
 	}
 
-	ag := newAgentWith(targets, st, lg, directDialer, userAgent)
+	ag := newAgentWith(selectLocalTargets(targets), st, lg, directDialer, userAgent)
 	ag.DNSBlocked = func() bool { return healthGate.Blocked("port53") }
 	// The same gate, for the other way a working path can look dead: a low
 	// egress MTU black-holes large handshakes (DESIGN.md §7.5).
 	ag.MTUBlocked = func() bool { return healthGate.Blocked("mtu") }
+	// A wider path failure than either gate above: hostname resolution has
+	// failed, or the reference guard sees the direct vantage failing while Tor
+	// is alive. The store read is cached inside the gate.
+	monitorPathGate := &agent.MonitorPathGate{
+		Resolve: func() bool { return healthGate.Blocked("resolve") },
+		Reference: func() bool {
+			evidence, err := st.MonitorPathEvidence(ctx, "local", time.Now())
+			if err != nil {
+				return false
+			}
+			return store.ReferenceGuard(evidence)
+		},
+		Logger: lg.Logger,
+	}
+	ag.MonitorPathBlocked = monitorPathGate.Blocked
 	if directBudget != nil {
 		ag.Suspend = directBudget.Exhausted
+		// Spend the same allowance across the whole UTC day rather than in
+		// one morning burst that leaves the board blind until midnight.
+		ag.EgressPace = directBudget.Pace
 	}
 
 	// The global request ceiling from DESIGN.md §6.2: 20 req/s by default and
@@ -382,10 +426,18 @@ func serve(lg *logging.Logger) error {
 	// moves (DESIGN.md §7.5).
 	egressLookup := cymruLookup()
 
+	// The resolve check uses the same system resolver path the probes use for
+	// hostnames, not a private resolver that could outlive a broken path.
+	resolveHosts := splitList(os.Getenv("NETWEATHER_RESOLVE_CHECK_HOSTS"))
+	if len(resolveHosts) == 0 {
+		resolveHosts = selfcheck.DefaultResolveHosts
+	}
+
 	selfRunner := &selfcheck.Runner{Checks: []selfcheck.Check{
 		selfcheck.DiskCheck(dataDir),
 		selfcheck.DNSCheck(instruments.DNS, "1.1.1.1:53", "example.com"),
 		selfcheck.Port53Check(instruments.DNS, instruments.TCP, "1.1.1.1:53", "example.com"),
+		selfcheck.ResolveCheck(directDialer.CheckHost, resolveHosts),
 		selfcheck.MTUCheck(nil),
 		selfcheck.EgressCheck(instruments.TCP, "1.1.1.1:443"),
 		selfcheck.EgressIPCheck(instruments.HTTP, "https://1.1.1.1/cdn-cgi/trace", egressLookup),
@@ -482,6 +534,7 @@ func serve(lg *logging.Logger) error {
 		Anomalies:           st,
 		Vantages:            st,
 		Provenance:          st,
+		Logos:               st,
 		Fleet:               st,
 		VantageChanges:      st,
 		ConfigReload:        reloadState,
@@ -512,6 +565,11 @@ func serve(lg *logging.Logger) error {
 		// from missing samples (DESIGN.md §5.7). Each exit keeps its own cap;
 		// this is only the display total.
 		webDeps.TorBudget = combinedBudget(torBudgets)
+	}
+	if len(torSpecs) > 0 {
+		// The footer lists only the Tor vantages this process runs, with the
+		// country they were pinned and verified to. Read only.
+		webDeps.TorExits = configuredTorExits{src: st, ids: torLiveIDs}
 	}
 	ui, err := web.New(webDeps)
 	if err != nil {
@@ -615,8 +673,15 @@ func serve(lg *logging.Logger) error {
 	}
 
 	go probeLoop(ctx, lg, ag, changes)
-	for _, torAgent := range torAgents {
-		go probeLoop(ctx, lg, torAgent, changes)
+	if rotor != nil {
+		// The rotor owns the Tor agents' Step calls so a probe is never labelled
+		// with the wrong country while the process is being switched.
+		rotor.notify = changes.Notify
+		go rotor.Run(ctx)
+	} else {
+		for _, torAgent := range torAgents {
+			go probeLoop(ctx, lg, torAgent, changes)
+		}
 	}
 
 	incidentInterval := 5 * time.Minute
@@ -649,8 +714,22 @@ func serve(lg *logging.Logger) error {
 		lg.Info("atypical day marked; its samples are excluded from the baseline",
 			"event", "atypical_day", "component", "anomaly", "day", day)
 	})
+	if logoCfg.Enabled {
+		logoLoop := &logo.Loop{
+			Store:          st,
+			Fetcher:        logo.NewHTTPFetcher(directDialer, userAgent),
+			Logger:         lg.Logger,
+			SuccessRefresh: logoCfg.Refresh,
+			Paused:         monitorPathGate.Blocked,
+		}
+		go logoLoop.Run(ctx)
+	}
 	go maintenanceLoop(ctx, st, lg, selfRunner, healthGate, scopes)
-	go configLoop(ctx, st, ag, lg.Logger, reloadState)
+	work := reloadWork{live: []string{"local"}, torAgents: torAgents, torSpecs: torSpecs}
+	for _, spec := range torSpecs {
+		work.live = append(work.live, spec.ID)
+	}
+	go configLoop(ctx, st, ag, lg.Logger, reloadState, work)
 	go enrichmentLoop(ctx, st, lg)
 	go corridorLoop(ctx, st, ag.Paused, lg, corridorTraceStep(lg))
 
@@ -698,6 +777,14 @@ func serve(lg *logging.Logger) error {
 // embedded in the binary. Each instrument has its own branch; a probe this
 // build does not dispatch fails loudly instead of silently dropping targets.
 func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
+	return loadTargetsWithLive(ctx, st, nil)
+}
+
+// loadTargetsWithLive is loadTargets plus the live-set check for skip_vantages.
+// A nil live set skips that check (the seed path and old callers); serve and
+// reload pass the vantages actually running so an explicit unknown id fails
+// before any row is written.
+func loadTargetsWithLive(ctx context.Context, st *store.Store, live []string) ([]agent.Target, error) {
 	f, source, payloadSHA, err := configuredTargetFile()
 	if err != nil {
 		return nil, err
@@ -705,47 +792,21 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 	if f == nil {
 		return nil, nil
 	}
+	if live != nil {
+		for i := range f.Targets {
+			if err := config.ValidateSkipVantages(f.Targets[i].SkipVantages, live); err != nil {
+				return nil, fmt.Errorf("config: target %d (%s): %w", i, f.Targets[i].Host, err)
+			}
+		}
+	}
 	loadedAt := time.Now().UTC()
 
 	out := make([]agent.Target, 0, len(f.Targets))
 	for _, t := range f.Targets {
-		var (
-			url       string
-			address   string
-			resolvers []string
-		)
-		switch t.Probe {
-		case "http":
-			url = targetURL(t.Host, t.Port, t.Path)
-		case "doh":
-			url = dohEndpoint(t.Host, t.Port, t.URL)
-		case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
-			address = net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
-		case "icmp":
-			// ICMP has no port; config validation already forced port 0.
-			address = t.Host
-		default:
-			return nil, fmt.Errorf("target %s: probe %q is not implemented yet", t.Host, t.Probe)
-		}
-
-		// A DNS target always has at least one resolver: its own address. The
-		// divergence path only wakes when a second one is configured.
-		if t.Probe == "dns" {
-			resolvers = append(resolvers, address)
-			for _, extra := range t.Resolvers {
-				if extra != address {
-					resolvers = append(resolvers, extra)
-				}
-			}
-		}
-
-		expect, err := t.Expect.Classify()
+		target, err := agentTargetFromConfig(t)
 		if err != nil {
-			return nil, fmt.Errorf("target %s: %w", t.Host, err)
+			return nil, err
 		}
-		// Only an ICMP anchor may be classified DOWN from an ICMP timeout; on a
-		// service target the classifier refuses to make that claim.
-		expect.ICMPAnchor = t.ICMPAnchor
 		if err := st.UpsertTarget(ctx, store.Target{
 			ID:        t.ID,
 			Host:      t.Host,
@@ -766,25 +827,77 @@ func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 			return nil, err
 		}
 
-		out = append(out, agent.Target{
-			ID:           t.ID,
-			Name:         t.Name,
-			Host:         t.Host,
-			URL:          url,
-			Address:      address,
-			Query:        t.QName,
-			Resolvers:    resolvers,
-			Instrument:   t.Probe,
-			Vantage:      "local",
-			Tier:         schedule.Tier(t.Tier),
-			Interval:     t.Interval(),
-			Expect:       expect,
-			MaxRedirects: expect.MaxRedirects,
-			ICMPAnchor:   t.ICMPAnchor,
-			Family:       t.Family,
-		})
+		out = append(out, target)
 	}
 	return out, nil
+}
+
+// agentTargetFromConfig converts a validated config target into the agent's
+// runtime shape without touching the store, so the seed preflight can check it.
+func agentTargetFromConfig(t config.Target) (agent.Target, error) {
+	var (
+		url         string
+		address     string
+		resolvers   []string
+		nameservers []string
+	)
+	switch t.Probe {
+	case "http":
+		url = targetURL(t.Host, t.Port, t.Path)
+	case "doh":
+		url = dohEndpoint(t.Host, t.Port, t.URL)
+	case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
+		address = net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+	case "icmp":
+		// ICMP has no port; config validation already forced port 0.
+		address = t.Host
+	default:
+		return agent.Target{}, fmt.Errorf("target %s: probe %q is not implemented yet", t.Host, t.Probe)
+	}
+
+	// A DNS target always has at least one resolver: its own address. The
+	// divergence path only wakes when a second one is configured.
+	if t.Probe == "dns" {
+		resolvers = append(resolvers, address)
+		for _, extra := range t.Resolvers {
+			if extra != address {
+				resolvers = append(resolvers, extra)
+			}
+		}
+		for _, ns := range t.Nameservers {
+			fallback := net.JoinHostPort(ns, "53")
+			if fallback != address {
+				nameservers = append(nameservers, fallback)
+			}
+		}
+	}
+
+	expect, err := t.Expect.Classify()
+	if err != nil {
+		return agent.Target{}, fmt.Errorf("target %s: %w", t.Host, err)
+	}
+	// Only an ICMP anchor may be classified DOWN from an ICMP timeout; on a
+	// service target the classifier refuses to make that claim.
+	expect.ICMPAnchor = t.ICMPAnchor
+	return agent.Target{
+		ID:           t.ID,
+		Name:         t.Name,
+		Host:         t.Host,
+		URL:          url,
+		Address:      address,
+		Query:        t.QName,
+		Resolvers:    resolvers,
+		Nameservers:  nameservers,
+		Instrument:   t.Probe,
+		Vantage:      "local",
+		SkipVantages: append([]string(nil), t.SkipVantages...),
+		Tier:         schedule.Tier(t.Tier),
+		Interval:     t.Interval(),
+		Expect:       expect,
+		MaxRedirects: expect.MaxRedirects,
+		ICMPAnchor:   t.ICMPAnchor,
+		Family:       t.Family,
+	}, nil
 }
 
 // configuredTargetFile returns the target file and its provenance. With
@@ -833,14 +946,35 @@ func configuredFile() (*config.File, error) {
 }
 
 func targetURL(host string, port int, path string) string {
-	scheme := "http"
-	if port == 443 {
-		scheme = "https"
+	// Port 80 is the one plaintext port a target may use. Every other allowed
+	// HTTP port is HTTPS, including an explicit non default port. The scheme
+	// decides whether the port can be omitted, because Go derives the Host
+	// header from the URL authority.
+	scheme := "https"
+	if port == 80 {
+		scheme = "http"
 	}
 	if path == "" {
 		path = "/"
 	}
-	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port)) + path
+	return scheme + "://" + urlAuthority(host, port, scheme) + path
+}
+
+// urlAuthority renders host and port for a URL authority. A default port is
+// omitted so the request carries a plain Host header; several real sites reject
+// an explicit :443. IPv6 literals stay bracketed. net.JoinHostPort is only used
+// when the port is kept, because it appends a port.
+func urlAuthority(host string, port int, scheme string) string {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
+		if strings.Contains(host, ":") {
+			return "[" + host + "]"
+		}
+		return host
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // dohEndpoint is the DoH JSON endpoint for a target. An operator can name it
@@ -850,7 +984,7 @@ func dohEndpoint(host string, port int, explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	return "https://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/dns-query"
+	return "https://" + urlAuthority(host, port, "https") + "/dns-query"
 }
 
 // seedTargets reconciles the shipped list into the store and returns the agent's
@@ -875,8 +1009,9 @@ func payloadSHA(text string) string {
 func seedPayloadSHA(entries []seed.Entry) string {
 	var b strings.Builder
 	for _, e := range entries {
-		fmt.Fprintf(&b, "%s|%s|%d|%s|%s|%s|%d\n",
-			e.ID, e.Host, e.Port, e.Probe, e.Class, e.Sector, e.Tier)
+		fmt.Fprintf(&b, "%s|%s|%d|%s|%s|%s|%s|%s|%d\n",
+			e.ID, e.Host, e.Port, e.Probe, e.Class, e.Sector, e.Country,
+			strings.Join(e.Nameservers, ","), e.Tier)
 	}
 	return payloadSHA(b.String())
 }
@@ -947,62 +1082,26 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 	loadedAt := time.Now().UTC()
 	out := make([]agent.Target, 0, len(entries))
 	for _, e := range entries {
-		interval := schedule.DefaultInterval(e.Tier)
-
+		target, err := agentTargetFromSeed(e)
+		if err != nil {
+			return nil, err
+		}
 		port := e.Port
 		if port == 0 {
 			port = 443
 		}
-		probe := e.Probe
-		if probe == "" {
-			probe = "http"
-		}
-
-		var (
-			url       string
-			address   string
-			resolvers []string
-		)
-		switch probe {
-		case "http":
-			url = e.URL
-			if url == "" {
-				url = targetURL(e.Host, port, "")
-			}
-		case "doh":
-			url = dohEndpoint(e.Host, port, e.URL)
-		case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
-			address = net.JoinHostPort(e.Host, strconv.Itoa(port))
-		case "icmp":
-			address = e.Host
-		default:
-			return nil, fmt.Errorf("seed target %s: probe %q is not implemented yet", e.Host, probe)
-		}
-		if probe == "dns" {
-			// The target server is the first resolver; a second entry enables
-			// the divergence check, exactly as a configured target does.
-			resolvers = append(resolvers, address)
-		}
-
-		// A generated HTTP target has no content assertion, so it is probed
-		// for status and headers and a 206 is a success. The built in fleet
-		// entries and the ccTLD anchors both come through here.
-		expect := classify.Expected{}
-		if probe == "http" {
-			expect.PartialOK = true
-		}
-
 		if err := st.UpsertTarget(ctx, store.Target{
 			ID:        e.ID,
 			Host:      e.Host,
 			Port:      port,
-			Probe:     probe,
+			Probe:     target.Instrument,
 			Query:     e.Query,
 			Name:      e.Name,
 			Class:     e.Class,
 			Sector:    e.Sector,
+			Country:   e.Country,
 			Tier:      int(e.Tier),
-			IntervalS: int(interval / time.Second),
+			IntervalS: int(target.Interval / time.Second),
 		}); err != nil {
 			return nil, err
 		}
@@ -1010,22 +1109,116 @@ func applySeedEntries(ctx context.Context, st *store.Store, entries []seed.Entry
 			return nil, err
 		}
 
-		out = append(out, agent.Target{
-			ID:         e.ID,
-			Name:       e.Name,
-			Host:       e.Host,
-			URL:        url,
-			Address:    address,
-			Query:      e.Query,
-			Resolvers:  resolvers,
-			Instrument: probe,
-			Vantage:    "local",
-			Tier:       e.Tier,
-			Interval:   interval,
-			Expect:     expect,
-		})
+		out = append(out, target)
 	}
 	return out, nil
+}
+
+// agentTargetFromSeed converts a validated seed entry into the agent's runtime
+// shape without touching the store, so the seed preflight can check it.
+func agentTargetFromSeed(e seed.Entry) (agent.Target, error) {
+	interval := schedule.DefaultInterval(e.Tier)
+
+	port := e.Port
+	if port == 0 {
+		port = 443
+	}
+	probe := e.Probe
+	if probe == "" {
+		probe = "http"
+	}
+
+	var (
+		url         string
+		address     string
+		resolvers   []string
+		nameservers []string
+	)
+	switch probe {
+	case "http":
+		url = e.URL
+		if url == "" {
+			url = targetURL(e.Host, port, "")
+		}
+	case "doh":
+		url = dohEndpoint(e.Host, port, e.URL)
+	case "tls", "tcp", "tcpping", "dns", "ntp", "dot", "quic":
+		address = net.JoinHostPort(e.Host, strconv.Itoa(port))
+	case "icmp":
+		address = e.Host
+	default:
+		return agent.Target{}, fmt.Errorf("seed target %s: probe %q is not implemented yet", e.Host, probe)
+	}
+	if probe == "dns" {
+		// The target server is the first resolver; a second entry enables
+		// the divergence check, exactly as a configured target does.
+		resolvers = append(resolvers, address)
+		for _, ns := range e.Nameservers {
+			fallback := net.JoinHostPort(ns, "53")
+			if fallback != address {
+				nameservers = append(nameservers, fallback)
+			}
+		}
+	}
+
+	// A generated HTTP target has no content assertion, so it is probed
+	// for status and headers and a 206 is a success. The built in fleet
+	// entries and the ccTLD anchors both come through here.
+	expect := classify.Expected{}
+	if probe == "http" {
+		expect.PartialOK = true
+	}
+
+	return agent.Target{
+		ID:          e.ID,
+		Name:        e.Name,
+		Host:        e.Host,
+		URL:         url,
+		Address:     address,
+		Query:       e.Query,
+		Resolvers:   resolvers,
+		Nameservers: nameservers,
+		Instrument:  probe,
+		Vantage:     "local",
+		Tier:        e.Tier,
+		Interval:    interval,
+		Expect:      expect,
+	}, nil
+}
+
+// targetPort recovers the port from an agent target, which stores either a URL
+// or a host:port address.
+func targetPort(t agent.Target) int {
+	switch t.Instrument {
+	case "icmp":
+		return 0
+	case "http", "doh":
+		u, err := neturl.Parse(t.URL)
+		if err != nil {
+			return 0
+		}
+		if raw := u.Port(); raw != "" {
+			port, err := strconv.Atoi(raw)
+			if err == nil {
+				return port
+			}
+			return 0
+		}
+		if u.Scheme == "http" {
+			return 80
+		}
+		return 443
+	default:
+		_, raw, err := net.SplitHostPort(t.Address)
+		if err != nil {
+			return 0
+		}
+		port, err := strconv.Atoi(raw)
+		if err != nil {
+			return 0
+		}
+		return port
+	}
 }
 
 // seedCommand loads NETWEATHER_CONFIG into the database without starting a
@@ -1042,6 +1235,8 @@ func seedCommand(args []string, out io.Writer) error {
 		"fetch the IANA root zone and add one DNS target per ccTLD")
 	diff := fs.Bool("diff", false,
 		"show what would be added or changed without writing anything")
+	check := fs.Bool("check", false,
+		"probe new or changed targets and refuse the seed when one fails")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
@@ -1086,6 +1281,31 @@ func seedCommand(args []string, out io.Writer) error {
 		anchorsSHA = payloadSHA(zone)
 	}
 
+	if *check {
+		planned, err := plannedAgentTargets(path, anchors)
+		if err != nil {
+			return fmt.Errorf("seed: check: %w", err)
+		}
+		current, err := st.TargetsWithState(ctx, "local")
+		if err != nil {
+			return err
+		}
+		pending := pendingAgentTargets(planned, current)
+		reports := seedPreflight(ctx, pending)
+		if err := preflight.Write(out, reports); err != nil {
+			return err
+		}
+		failed := 0
+		for _, report := range reports {
+			if report.Err != nil {
+				failed++
+			}
+		}
+		if failed > 0 {
+			return fmt.Errorf("seed: check: %d of %d new or changed targets failed; nothing was written", failed, len(reports))
+		}
+	}
+
 	if *diff {
 		planned, err := plannedSeedTargets(path, anchors)
 		if err != nil {
@@ -1125,6 +1345,69 @@ func seedCommand(args []string, out io.Writer) error {
 
 	_, err = fmt.Fprintf(out, "seeded %d targets into %s\n", total, st.Path())
 	return err
+}
+
+// seedPreflight is a variable so the command path can be tested without a
+// network. Production uses the same instruments as the monitor.
+var seedPreflight = func(ctx context.Context, targets []agent.Target) []preflight.Report {
+	return preflight.CheckAll(ctx, targets, preflight.New(newInstruments()), preflight.DefaultTimeout)
+}
+
+// plannedAgentTargets builds what a seed run would apply, without writing it.
+// A config file is parsed the same way the apply path parses it; without one,
+// the shipped list is the plan. Country anchors arrive already fetched.
+func plannedAgentTargets(path string, anchors []seed.Entry) ([]agent.Target, error) {
+	var out []agent.Target
+	if path != "" {
+		f, err := config.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range f.Targets {
+			target, err := agentTargetFromConfig(t)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, target)
+		}
+	} else if len(anchors) == 0 {
+		// With no config and no fetched anchors, --diff previews the shipped
+		// list. A country-anchor seed applies only the anchors, so the check
+		// must not include targets the apply would skip.
+		for _, e := range seed.Default() {
+			target, err := agentTargetFromSeed(e)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, target)
+		}
+	}
+	for _, e := range anchors {
+		target, err := agentTargetFromSeed(e)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, target)
+	}
+	return out, nil
+}
+
+// pendingAgentTargets keeps only the targets a seed would add or change, so a
+// preflight checks the delta rather than probing the whole fleet again.
+func pendingAgentTargets(targets []agent.Target, current []store.TargetRow) []agent.Target {
+	have := make(map[string]store.TargetRow, len(current))
+	for _, row := range current {
+		have[row.ID] = row
+	}
+	out := make([]agent.Target, 0, len(targets))
+	for _, target := range targets {
+		row, ok := have[target.ID]
+		if !ok || row.Host != target.Host || row.Probe != target.Instrument ||
+			row.Port != targetPort(target) {
+			out = append(out, target)
+		}
+	}
+	return out
 }
 
 // plannedTarget is the identity a seed diff compares. Name and sector are
@@ -2408,7 +2691,7 @@ func buildTorVantage(ctx context.Context, st *store.Store, direct []agent.Target
 	}
 	torDial := probe.DialFunc(budget.Wrap(dial))
 
-	selected := selectTorTargets(direct, maxTargets)
+	selected := selectTorTargets(direct, maxTargets, spec.ID, torUnmeasurable(ctx, st, lg.Logger, spec.ID))
 	if len(selected) == 0 {
 		return nil, nil, fmt.Errorf("%s: no tcp-based targets are configured", spec.ID)
 	}
@@ -2460,17 +2743,47 @@ func buildTorVantage(ctx context.Context, st *store.Store, direct []agent.Target
 // primary vantage or the other continents down with it.
 func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, lg *logging.Logger,
 	userAgent string,
-) ([]*agent.Agent, []*bytecap.Budget, []torSpec, error) {
+) ([]*agent.Agent, []*bytecap.Budget, []torSpec, *torRotor, error) {
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("NETWEATHER_TOR")), "true") {
-		return nil, nil, nil, nil
+		if err := validateSkipVantages(direct, []string{"local"}); err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return nil, nil, nil, nil, nil
+	}
+	rotation, rotating, err := parseTorRotation()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if rotating {
+		liveIDs := []string{"local"}
+		for _, cc := range rotation.Countries {
+			liveIDs = append(liveIDs, "tor-"+strings.ToLower(cc))
+		}
+		if err := validateSkipVantages(direct, liveIDs); err != nil {
+			return nil, nil, nil, nil, err
+		}
+		// Rotation has no startup verification, so an unreachable country or a
+		// cold circuit cannot delay or fail the dashboard.
+		agents, budgets, specs, rotor, err := buildTorRotation(ctx, st, direct, lg, userAgent, rotation)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		return agents, budgets, specs, rotor, nil
 	}
 	specs, err := parseTorSpecs()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
+	}
+	liveIDs := []string{"local"}
+	for _, spec := range specs {
+		liveIDs = append(liveIDs, spec.ID)
+	}
+	if err := validateSkipVantages(direct, liveIDs); err != nil {
+		return nil, nil, nil, nil, err
 	}
 	maxTargets, dailyMB, err := torLimits()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	// Verification talks through each proxy, so build them concurrently: a
@@ -2511,9 +2824,9 @@ func newTorAgents(ctx context.Context, st *store.Store, direct []agent.Target, l
 		live = append(live, specs[i])
 	}
 	if len(agents) == 0 {
-		return nil, nil, nil, errors.New("no tor vantage could be started")
+		return nil, nil, nil, nil, errors.New("no tor vantage could be started")
 	}
-	return agents, budgets, live, nil
+	return agents, budgets, live, nil, nil
 }
 
 // newTorAgent is the strict single-vantage form used by the unit tests. The
@@ -2535,22 +2848,79 @@ func newTorAgent(ctx context.Context, st *store.Store, direct []agent.Target, lg
 	return buildTorVantage(ctx, st, direct, lg, userAgent, specs[0], maxTargets, dailyMB)
 }
 
-// selectTorTargets copies the TCP-based targets under the vantage, sorted by id
-// so the selected subset is stable across restarts, and slows each interval to
-// the Tor floor.
-func selectTorTargets(direct []agent.Target, max int) []agent.Target {
+// validateSkipVantages rejects an explicit id that is not in the live set. The
+// kinds "local" and "tor" are always meaningful; a specific "tor-zz" is not if
+// this process is not running it.
+func validateSkipVantages(targets []agent.Target, live []string) error {
+	for _, t := range targets {
+		if err := config.ValidateSkipVantages(t.SkipVantages, live); err != nil {
+			return fmt.Errorf("config: target %s: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+// selectLocalTargets omits targets that skip the direct vantage. It does not
+// touch the store: the row stays enabled so a Tor vantage can still see it.
+func selectLocalTargets(direct []agent.Target) []agent.Target {
+	out := make([]agent.Target, 0, len(direct))
+	for _, t := range direct {
+		if config.SkipsVantage(t.SkipVantages, "local") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// torUnmeasurable returns the ids the vantage has calibrated as blind. A read
+// failure must not keep the vantage down, so it logs once and returns nil,
+// which leaves the previous id ordering in force.
+func torUnmeasurable(ctx context.Context, st *store.Store, lg *slog.Logger, vantageID string) map[string]struct{} {
+	ids, err := st.UnmeasurableTargets(ctx, vantageID)
+	if err != nil {
+		if lg != nil {
+			lg.Warn("tor measurability unavailable; target selection keeps id order",
+				"event", "tor_measurability_read_failed", "component", "agent",
+				"vantage", vantageID, "error", err)
+		}
+		return nil
+	}
+	return ids
+}
+
+// selectTorTargets copies the TCP-based targets under the vantage, puts hosts
+// the vantage has not calibrated as unmeasurable first, and sorts each group by
+// id so the selected subset is stable across restarts. A bounded budget should
+// not go to a host this exit is known to be blind to while a measurable host is
+// left out. Targets that skip this vantage are removed before the cap, so the
+// budget is spent on hosts Tor is still allowed to see.
+func selectTorTargets(direct []agent.Target, max int, vantageID string, unmeasurable map[string]struct{}) []agent.Target {
 	if max <= 0 {
 		max = defaultTorMax
+	}
+	if vantageID == "" {
+		vantageID = "tor"
 	}
 
 	candidates := make([]agent.Target, 0, len(direct))
 	for _, t := range direct {
+		if config.SkipsVantage(t.SkipVantages, vantageID) {
+			continue
+		}
 		switch t.Instrument {
 		case "http", "tls", "tcp", "":
 			candidates = append(candidates, t)
 		}
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID < candidates[j].ID })
+	sort.Slice(candidates, func(i, j int) bool {
+		_, iBlind := unmeasurable[candidates[i].ID]
+		_, jBlind := unmeasurable[candidates[j].ID]
+		if iBlind != jBlind {
+			return !iBlind
+		}
+		return candidates[i].ID < candidates[j].ID
+	})
 
 	if len(candidates) > max {
 		candidates = candidates[:max]
@@ -2576,13 +2946,16 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 		return nil
 	}
 
-	client := feedClient()
+	tuning := feedTuningFromEnv(lg)
+	baseClient := feedClient()
 
 	var out []*feeds.Poller
 	for _, name := range strings.Split(enabled, ",") {
 		switch strings.TrimSpace(name) {
 		case "ioda":
+			client := tuning.clientFor(baseClient, "ioda")
 			ioda := feeds.NewIODA(client)
+			ioda.Lookback = iodaLookbackFromEnv(lg)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
 					ioda.Endpoint = endpoint
@@ -2599,9 +2972,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				// DESIGN.md §8.1: IODA is the build-first feed and polls every
 				// five minutes. The other feeds stay at ten, the slow end of
 				// their documented range, because they are corroboration.
-				Every: 5 * time.Minute,
+				Every: tuning.interval("ioda", 5*time.Minute),
 			})
 		case "radar":
+			client := tuning.clientFor(baseClient, "radar")
 			token := strings.TrimSpace(os.Getenv("NETWEATHER_RADAR_TOKEN"))
 			if token == "" {
 				// A feed without its credential is a configuration mistake, not
@@ -2624,9 +2998,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "radar",
 				Source: radar,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("radar", 10*time.Minute),
 			})
 		case "statuspage":
+			client := tuning.clientFor(baseClient, "statuspage")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_STATUSPAGE_URLS"))
 			if raw == "" {
 				lg.Warn("statuspage feed requested without NETWEATHER_STATUSPAGE_URLS",
@@ -2652,9 +3027,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "statuspage",
 				Source: feeds.NewStatuspage(client, urls),
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("statuspage", 5*time.Minute),
 			})
 		case "aws-status":
+			client := tuning.clientFor(baseClient, "aws-status")
 			aws := feeds.NewAWSStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_AWS_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2669,9 +3045,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "aws-status",
 				Source: aws,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("aws-status", 5*time.Minute),
 			})
 		case "gcp-status":
+			client := tuning.clientFor(baseClient, "gcp-status")
 			gcp := feeds.NewGCPStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_GCP_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2686,9 +3063,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "gcp-status",
 				Source: gcp,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("gcp-status", 5*time.Minute),
 			})
 		case "azure-status":
+			client := tuning.clientFor(baseClient, "azure-status")
 			azure := feeds.NewAzureStatus(client)
 			if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_AZURE_STATUS_URL")); endpoint != "" {
 				if feedURLIsHTTPS(endpoint) {
@@ -2703,9 +3081,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "azure-status",
 				Source: azure,
 				Sink:   st,
-				Every:  5 * time.Minute,
+				Every:  tuning.interval("azure-status", 5*time.Minute),
 			})
 		case "atlas":
+			client := tuning.clientFor(baseClient, "atlas")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_ATLAS_MEASUREMENTS"))
 			if raw == "" {
 				lg.Warn("atlas feed requested without NETWEATHER_ATLAS_MEASUREMENTS",
@@ -2742,9 +3121,10 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "atlas",
 				Source: atlas,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("atlas", 10*time.Minute),
 			})
 		case "ris-live", "ris":
+			client := tuning.clientFor(baseClient, "ris-live")
 			raw := strings.TrimSpace(os.Getenv("NETWEATHER_RIS_ASNS"))
 			if raw == "" {
 				lg.Warn("ris-live feed requested without NETWEATHER_RIS_ASNS",
@@ -2781,7 +3161,7 @@ func buildFeedPollers(st *store.Store, lg *logging.Logger) []*feeds.Poller {
 				Feed:   "ris-live",
 				Source: ris,
 				Sink:   st,
-				Every:  10 * time.Minute,
+				Every:  tuning.interval("ris-live", 10*time.Minute),
 			})
 		}
 	}
@@ -2797,8 +3177,10 @@ func buildLevelPollers(st *store.Store, lg *logging.Logger) []*feeds.LevelPoller
 		return nil
 	}
 
-	client := feedClient()
+	tuning := feedTuningFromEnv(lg)
+	client := tuning.clientFor(feedClient(), "ioda-level")
 	ioda := feeds.NewIODA(client)
+	ioda.Lookback = iodaLookbackFromEnv(lg)
 	if endpoint := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_SUMMARY_URL")); endpoint != "" {
 		if feedURLIsHTTPS(endpoint) {
 			ioda.SummaryEndpoint = endpoint
@@ -2827,7 +3209,7 @@ func buildLevelPollers(st *store.Store, lg *logging.Logger) []*feeds.LevelPoller
 		Feed:   "ioda-level",
 		Source: ioda,
 		Sink:   st,
-		Every:  5 * time.Minute,
+		Every:  tuning.interval("ioda-level", 5*time.Minute),
 	}}
 }
 
@@ -2875,14 +3257,146 @@ func buildRISStreams(st *store.Store, lg *logging.Logger) []*feeds.RISLiveWS {
 	return []*feeds.RISLiveWS{stream}
 }
 
+// Feed timeouts. The probe transport waits 14 seconds for response headers,
+// which is right for a target but too short for some public feed APIs: IODA's
+// events endpoint answers in 13 to 15 seconds from the Azure VM. A feed polls
+// every 5 to 10 minutes and a stale feed is shown as stale, so a slower, still
+// bounded wait costs nothing and stops a healthy upstream from looking dead.
+const (
+	// feedHeaderTimeout bounds the wait for response headers on one request.
+	feedHeaderTimeout = 45 * time.Second
+	// feedRequestTimeout is the overall deadline for one request, including
+	// the body read, which the body size limits keep small.
+	feedRequestTimeout = 60 * time.Second
+	// Per-feed overrides stay inside bounds that keep a feed polite and a stale
+	// feed visible. A value outside them is ignored rather than clamped, so a
+	// typo is obvious in the startup warning.
+	minFeedInterval = time.Minute
+	maxFeedInterval = 24 * time.Hour
+	minFeedTimeout  = 5 * time.Second
+	maxFeedTimeout  = 5 * time.Minute
+)
+
+// feedTuning holds per-feed interval and timeout overrides. Both maps are
+// keyed by the feed name used in NETWEATHER_FEEDS.
+type feedTuning struct {
+	intervals map[string]time.Duration
+	timeouts  map[string]time.Duration
+}
+
+// feedTuningFromEnv reads the two override maps. An invalid entry is a startup
+// warning, never a fatal error: the compiled defaults are always safe.
+func feedTuningFromEnv(lg *logging.Logger) feedTuning {
+	return feedTuning{
+		intervals: parseFeedDurations("NETWEATHER_FEED_INTERVALS", minFeedInterval, maxFeedInterval, lg),
+		timeouts:  parseFeedDurations("NETWEATHER_FEED_TIMEOUTS", minFeedTimeout, maxFeedTimeout, lg),
+	}
+}
+
+// iodaLookbackFromEnv reads the shared lookback for the events and level feeds.
+// IODA answers a wide `from` window slowly; a shorter one makes a poll cheap,
+// while the bounds keep an operator from turning it into an unbounded scrape.
+// An invalid value warns and leaves the compiled default in force.
+func iodaLookbackFromEnv(lg *logging.Logger) time.Duration {
+	raw := strings.TrimSpace(os.Getenv("NETWEATHER_IODA_LOOKBACK"))
+	if raw == "" {
+		return feeds.DefaultIODALookback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < feeds.MinIODALookback || d > feeds.MaxIODALookback {
+		lg.Warn("ioda lookback is invalid or out of range; using the default",
+			"event", "feed_config_invalid", "component", "feeds",
+			"feed", "ioda", "value", raw,
+			"min", feeds.MinIODALookback, "max", feeds.MaxIODALookback)
+		return feeds.DefaultIODALookback
+	}
+	return d
+}
+
+// parseFeedDurations parses a comma list of feed=duration entries. Unknown
+// feed names are kept: the map is consulted only for feeds that are enabled,
+// so an override for a feed that is off is harmless.
+func parseFeedDurations(setting string, min, max time.Duration, lg *logging.Logger) map[string]time.Duration {
+	raw := strings.TrimSpace(os.Getenv(setting))
+	if raw == "" {
+		return nil
+	}
+	out := make(map[string]time.Duration)
+	for _, entry := range splitList(raw) {
+		name, value, ok := strings.Cut(entry, "=")
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = strings.TrimSpace(value)
+		if !ok || name == "" || value == "" {
+			lg.Warn("feed override is not feed=duration; ignoring it",
+				"event", "feed_config_invalid", "component", "feeds",
+				"setting", setting, "value", entry)
+			continue
+		}
+		d, err := time.ParseDuration(value)
+		if err != nil || d < min || d > max {
+			lg.Warn("feed override duration is invalid or out of range; ignoring it",
+				"event", "feed_config_invalid", "component", "feeds",
+				"setting", setting, "feed", name, "value", value,
+				"min", min, "max", max)
+			continue
+		}
+		out[name] = d
+	}
+	return out
+}
+
+// interval returns the override for a feed, or the compiled default.
+func (t feedTuning) interval(feed string, fallback time.Duration) time.Duration {
+	if d := t.intervals[feed]; d > 0 {
+		return d
+	}
+	return fallback
+}
+
+// clientFor returns a client with the feed's timeout override, or the shared
+// default client when none is set. The transport keeps the same guarded dialer
+// and TLS floor in either case.
+func (t feedTuning) clientFor(base *http.Client, feed string) *http.Client {
+	if d := t.timeouts[feed]; d > 0 {
+		return feedClientWithTimeout(d)
+	}
+	return base
+}
+
+// feedClientWithTimeout builds a feed client whose overall deadline is timeout.
+// The header wait cannot exceed that deadline, so a short override still fails
+// promptly rather than waiting for the default header timeout.
+func feedClientWithTimeout(timeout time.Duration) *http.Client {
+	headerTimeout := feedHeaderTimeout
+	if timeout < headerTimeout {
+		headerTimeout = timeout
+	}
+	client := newFeedClient(feedTransport(probe.Transport(netx.New()), headerTimeout))
+	client.Timeout = timeout
+	return client
+}
+
+// feedTransport returns a copy of base with the feed header timeout. The
+// validated dialer, TLS floor and connection limits are inherited unchanged.
+func feedTransport(base *http.Transport, headerTimeout time.Duration) *http.Transport {
+	tr := base.Clone()
+	tr.ResponseHeaderTimeout = headerTimeout
+	return tr
+}
+
 // feedClient is the HTTP client every feed uses. TLS is required, not assumed:
 // a status page is evidence, and plaintext evidence can be rewritten in
 // transit (THREAT_MODEL.md T32). Redirects are re-checked because the scheme
 // can change mid-chain.
 func feedClient() *http.Client {
+	return newFeedClient(feedTransport(probe.Transport(netx.New()), feedHeaderTimeout))
+}
+
+// newFeedClient wraps a transport with the feed deadline and redirect policy.
+func newFeedClient(tr http.RoundTripper) *http.Client {
 	client := &http.Client{
-		Transport: probe.Transport(netx.New()),
-		Timeout:   20 * time.Second,
+		Transport: tr,
+		Timeout:   feedRequestTimeout,
 	}
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if !strings.EqualFold(req.URL.Scheme, "https") {
@@ -2991,8 +3505,13 @@ func maintenanceLoop(ctx context.Context, st *store.Store, lg *logging.Logger, s
 			}
 		}
 
-		results, err := self.Record(ctx, st)
-		if err != nil {
+		results := self.Run(ctx)
+		for i := range results {
+			if results[i].Check == "egress-ip" {
+				results[i] = selfcheck.KeepFullestEgress(previous["egress-ip"], results[i])
+			}
+		}
+		if err := self.RecordResults(ctx, st, results); err != nil {
 			lg.Warn("self-check record failed",
 				"event", "selfcheck_record_failed", "component", "maintenance", "error", err)
 		}
@@ -3084,9 +3603,9 @@ func maintenanceLoop(ctx context.Context, st *store.Store, lg *logging.Logger, s
 		}
 
 		// The rolling blocked share decides which targets are measurable at
-		// all (DESIGN.md §3.2). It runs before scope sampling so the sample
-		// and the detector see the same denominator.
-		if change, err := st.RefreshMeasurability(ctx, "local", now); err != nil {
+		// all (DESIGN.md §3.2), per enabled vantage. It runs before scope
+		// sampling so the sample and the detector see the same denominator.
+		if change, err := st.RefreshAllMeasurability(ctx, now); err != nil {
 			lg.Warn("measurability refresh failed",
 				"event", "measurability_failed", "component", "maintenance", "error", err)
 		} else if change.Marked > 0 || change.Cleared > 0 {
@@ -3168,4 +3687,28 @@ func probeLoop(ctx context.Context, lg *logging.Logger, ag *agent.Agent, changes
 			}
 		}
 	}
+}
+
+// configuredTorExits narrows the stored Tor vantages to the ones this process
+// is configured to run, so a vantage left over from an earlier configuration is
+// not shown as in use.
+type configuredTorExits struct {
+	src interface {
+		TorExits(ctx context.Context) ([]store.TorExit, error)
+	}
+	ids map[string]bool
+}
+
+func (c configuredTorExits) TorExits(ctx context.Context) ([]store.TorExit, error) {
+	all, err := c.src.TorExits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0:0]
+	for _, e := range all {
+		if c.ids[e.VantageID] {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }

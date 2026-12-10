@@ -56,6 +56,52 @@ func (b *Budget) Add(n int64) {
 // Allowance reports the daily limit in bytes.
 func (b *Budget) Allowance() int64 { return b.Limit }
 
+// Pace reports how long to wait before opening the next connection so the
+// day's allowance is spent evenly across the UTC day instead of running dry
+// in the first few hours. It returns zero when the budget is disabled or
+// usage is behind the even-spend line, and the remaining time until UTC
+// midnight once the hard limit is reached. The limit itself is unchanged.
+func (b *Budget) Pace() time.Duration {
+	if b.Limit <= 0 {
+		return 0
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.rollLocked()
+
+	now := time.Now
+	if b.Now != nil {
+		now = b.Now
+	}
+	at := now().UTC()
+	dayStart := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.UTC)
+	dayEnd := dayStart.Add(24 * time.Hour)
+	remaining := dayEnd.Sub(at)
+	if remaining <= 0 {
+		return 0
+	}
+	if b.used >= b.Limit {
+		return remaining
+	}
+
+	// Allowance earned by this point in the day. Spending more than that puts
+	// the next connection behind the line, so wait for the line to catch up.
+	earned := int64(float64(b.Limit) * (float64(at.Sub(dayStart)) / float64(24*time.Hour)))
+	if b.used <= earned {
+		return 0
+	}
+	bytesPerSecond := float64(b.Limit) / (24 * time.Hour).Seconds()
+	wait := time.Duration(float64(b.used-earned) / bytesPerSecond * float64(time.Second))
+	if wait <= 0 {
+		return 0
+	}
+	if wait > remaining {
+		return remaining
+	}
+	return wait
+}
+
 // Used reports the bytes moved today.
 func (b *Budget) Used() int64 {
 	b.mu.Lock()

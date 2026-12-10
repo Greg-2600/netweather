@@ -93,6 +93,13 @@ type Expected struct {
 	// large handshake can be black-holed. A timeout is then a visibility
 	// failure, not proof the target is down (DESIGN.md §7.5).
 	MTUBlocked bool
+
+	// MonitorPathBlocked says the monitor's own path is failing, either because
+	// hostname resolution failed its self check or because the reference guard
+	// sees the direct vantage failing while Tor is alive. Transport failures
+	// that need a working monitor path are then UNMEASURABLE, not target
+	// outages (DESIGN.md §7.5).
+	MonitorPathBlocked bool
 }
 
 var defaultStatuses = []int{200, 203, 204, 301, 302}
@@ -153,6 +160,13 @@ func Decide(t Expected, r Response) Result {
 		return transport(t, r)
 	}
 
+	// A CloudFront generated error page is the edge refusing this client, not
+	// the origin failing for everyone. Without the header the same status is
+	// still an origin failure.
+	if isCloudFrontErrorPage(r) {
+		return Result{state.Blocked, Medium, "cloudfront error page (edge refused this client)"}
+	}
+
 	// 2. Challenge, before status and before semantic: a WAF page can be a 200,
 	//    a 403, or a 503, and all three mean the same thing.
 	if sigs := challengeSignatures(r); len(sigs) > 0 {
@@ -211,6 +225,11 @@ func transport(t Expected, r Response) Result {
 		if t.MTUBlocked && class == "http_timeout" {
 			return Result{state.Unknown, High, class + ": egress MTU is below the floor"}
 		}
+		// A monitor path failure is the other way a working target can look
+		// dead. Keep the MTU reason above when that gate already applies.
+		if t.MonitorPathBlocked {
+			return monitorPathResult(class)
+		}
 		return Result{state.Down, High, class}
 	case class == "http_request":
 		return Result{state.ConfigError, High, class}
@@ -222,6 +241,12 @@ func transport(t Expected, r Response) Result {
 		// firewall turns 250 anchors red (DESIGN.md §7.5).
 		if t.DNSBlocked && (class == "dns_timeout" || class == "dns_error") {
 			return Result{state.Unmeasurable, High, class + ": egress port 53 is blocked"}
+		}
+		// The monitor path gate covers the same classes as the port 53 gate.
+		// It never applies to an answer such as NXDOMAIN or SERVFAIL, because
+		// a reply proves the path works.
+		if t.MonitorPathBlocked && (class == "dns_timeout" || class == "dns_error") {
+			return monitorPathResult(class)
 		}
 		// A resolver that contradicts its own history while the others answer
 		// is an advisory, not an outage (CLASSIFIER.md §3.2).
@@ -235,6 +260,9 @@ func transport(t Expected, r Response) Result {
 		// SERVFAIL means we could not get one, which is visibility, not an
 		// outage. Timeouts arrive as http_timeout above and keep their
 		// endpoint-unreachable meaning.
+		if t.MonitorPathBlocked && strings.HasSuffix(class, "timeout") {
+			return monitorPathResult(class)
+		}
 		if class == "doh_nxdomain" {
 			return Result{state.Down, Medium, class + ": name does not resolve"}
 		}
@@ -251,11 +279,29 @@ func transport(t Expected, r Response) Result {
 		if t.MTUBlocked {
 			return Result{state.Unknown, High, class + ": egress MTU is below the floor"}
 		}
+		if t.MonitorPathBlocked {
+			return monitorPathResult(class)
+		}
 		return Result{state.Down, High, class}
+	case class == "tls_cert_untrusted":
+		// The server answered and completed the handshake, but its chain does
+		// not validate from here (an incomplete chain is the common case). That
+		// is a degraded path, not proof the site is down for everyone.
+		return Result{
+			state.Degraded, Medium,
+			"tls_cert_untrusted: the site answered but its certificate chain is not trusted from here",
+		}
 	case strings.HasPrefix(class, "tcp_"), strings.HasPrefix(class, "tls_"), class == "icmp_unreachable":
 		return Result{state.Down, High, class}
 	default:
 		return Result{state.Unknown, Low, "unclassified transport error: " + class}
+	}
+}
+
+func monitorPathResult(class string) Result {
+	return Result{
+		state.Unmeasurable, High,
+		class + ": monitor path is failing (hostname resolution or the direct vantage), not the target",
 	}
 }
 
@@ -326,9 +372,16 @@ func challengeSignatures(r Response) []string {
 		if strings.EqualFold(h.Get("cf-mitigated"), "challenge") {
 			add("header:cf-mitigated")
 		}
-		switch strings.ToLower(h.Get("x-amzn-waf-action")) {
+		wafAction := strings.TrimSpace(h.Get("x-amzn-waf-action"))
+		switch strings.ToLower(wafAction) {
 		case "challenge", "captcha":
 			add("header:x-amzn-waf-action")
+		default:
+			// AWS WAF answers a blocked request with a 202 and an action
+			// header; any non-empty value on that status is a signature.
+			if wafAction != "" && r.Status == http.StatusAccepted {
+				add("header:x-amzn-waf-action")
+			}
 		}
 		for _, k := range []string{"x-datadome", "x-sucuri-block"} {
 			if h.Get(k) != "" {
@@ -373,6 +426,13 @@ func challengeSignatures(r Response) []string {
 	if strings.Contains(body, "cf-error-details") && strings.Contains(body, "challenge") {
 		add("body:cf-error-details")
 	}
+	if r.Status == http.StatusAccepted || r.Status == http.StatusMethodNotAllowed {
+		for _, marker := range []string{"awswafintegration", "aws-waf", "challenge.js"} {
+			if strings.Contains(body, marker) {
+				add("body:" + marker)
+			}
+		}
+	}
 
 	url := strings.ToLower(r.FinalURL)
 	for _, marker := range redirectMarkers {
@@ -387,6 +447,25 @@ func challengeSignatures(r Response) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// isCloudFrontErrorPage reports the edge's own error page. CloudFront serves
+// it when it refuses a client, so the origin did not necessarily fail.
+func isCloudFrontErrorPage(r Response) bool {
+	switch r.Status {
+	case http.StatusForbidden, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	default:
+		return false
+	}
+	if r.Header == nil {
+		return false
+	}
+	for _, value := range r.Header.Values("x-cache") {
+		if strings.EqualFold(strings.TrimSpace(value), "Error from cloudfront") {
+			return true
+		}
+	}
+	return false
 }
 
 func isJSShell(body []byte, t Expected) bool {

@@ -1,6 +1,6 @@
 # netweather — Storage schema
 
-> SQLite, WAL, `modernc.org/sqlite` (pure Go). One writer, many readers, append-only raw probes, incremental rollups. Sized for the 1000-target field-trial fleet; §16 estimates ~640 MB steady state.
+> SQLite, WAL, `modernc.org/sqlite` (pure Go). One writer, many readers, append-only raw probes, incremental rollups. Sized for the 1002-target field-trial fleet; §16 estimates ~640 MB steady state.
 
 ---
 
@@ -63,6 +63,7 @@ target ──┬── probe ────────────── probe_ar
          ├── rollup_5m ── rollup_1h ── rollup_1d
          ├── dns_baseline / dns_observation
          ├── cert_pin
+         ├── target_logo          (cached, verified favicon)
          └── target_source        (seed or config provenance)
 
 incident ── incident_target ── target
@@ -115,8 +116,6 @@ CREATE TABLE target (
     as_country   TEXT,                        -- ISO-3166-1 alpha-2 from asn.cymru.com
     as_name      TEXT,                        -- registered organisation name
     ix_names     TEXT,                        -- PeeringDB exchanges, comma-separated, capped
-    measurability TEXT NOT NULL DEFAULT 'ok'   -- refreshed from the 7-day rollup; see DESIGN.md §3.2
-                 CHECK (measurability IN ('ok','mostly_blocked','unmeasurable')),
     last_validated_at INTEGER,
 
     enabled      INTEGER NOT NULL DEFAULT 1,
@@ -148,7 +147,7 @@ CREATE TABLE target_source (
 ```text
 for each target in config:
     key = (host, port, probe)
-    if row exists with key:  UPDATE name/class/sector/tier/interval; keep id, asn, cdn, as_country, as_name, measurability
+    if row exists with key:  UPDATE name/class/sector/tier/interval; keep id, asn, cdn, as_country, as_name
     else:                    INSERT with new ULID
 for each enabled row not in config:
     UPDATE enabled = 0        -- never DELETE; history must survive
@@ -161,6 +160,8 @@ A changed `(host, port, probe)` produces a new row by construction. That is inte
 **Migration `0012`** added `ix_names`, the PeeringDB exchange membership for the target's ASN, joined with `,` and capped by the client. It follows the same ownership rule as the other enrichment columns.
 
 **Migration `0019`** added `status_url`, the operator's status page for a target (DESIGN.md §10.5). It is config-owned like the name, so `UpsertTarget` writes it; its host is the match key against stored statuspage events.
+
+`skip_vantages` is deliberately **not** a target column: it is a per-vantage work-list rule from the config file (DESIGN.md §13.2), so it needs no migration. The target row stays enabled and its history unchanged; only the named vantage stops scheduling it.
 
 ---
 
@@ -234,6 +235,11 @@ CREATE TABLE target_state (
     last_probe_at INTEGER NOT NULL,
     last_error    TEXT,
     attributed_to TEXT,                       -- reserved: NULL; LOCAL is presentation (DESIGN.md 3.3)
+    last_up_at    INTEGER,                    -- migration 0027: newest probe that observed the target up (ms); NULL = none on record
+    measurability TEXT NOT NULL DEFAULT 'ok'  -- migration 0029: this vantage's rolling calibration
+                  CHECK (measurability IN ('ok','mostly_blocked','unmeasurable')),
+    measurability_reason TEXT,                -- migration 0029: short plain language, never a probe body
+    measurability_at     INTEGER,             -- migration 0029: ms the flag last changed; NULL = never changed by a refresh
     PRIMARY KEY (target_id, vantage_id)
 ) WITHOUT ROWID;
 
@@ -452,7 +458,31 @@ CREATE TABLE maintenance_window (
 
 A row is a declaration, never a detector verdict: the incidents page shows the window as context so planned work is not read as an outage. State is derived from `completed_at` rather than a separate column that could disagree with it. Completing an already-completed window is a no-op; an unknown id is an error, never a silent discard. The API caps components at 200 characters, reason at 500, the window at 30 days, and any list at 200 rows; the store enforces the list cap independently. These rows stay with the incident log and are not pruned.
 
-**Migration `0027` — incident webhook subscriptions:**
+**Migration `0027` — `target_state.last_up_at`:** one nullable column, added with `ALTER TABLE ... ADD COLUMN` and backfilled once from the retained `probe` rows (`MAX(ts)` of `up` or `up_reachability` observations per target and vantage, through `probe_target_ts`). It is written by the same transaction that writes `target_state` and only ever moves forward: an `up` or `up_reachability` observation sets it to `MAX(last_up_at, ts)`, any other observation leaves it alone. It is the raw observation, not the confirmed state, so one good probe during an outage counts as "seen up". `NULL` means no up observation is on record (the raw probes are kept for 72 hours, so the backfill cannot see further back), and the UI says "no up observation on record" rather than "never". The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and rolling back is restoring that copy.
+
+**Migration `0028` — `target_logo`:** a cache of verified target favicons, one row per target:
+
+```sql
+CREATE TABLE target_logo (
+    target_id     TEXT PRIMARY KEY REFERENCES target(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL,              -- ok, no_icon, too_large, bad_type, blocked, timeout, redirect, error
+    content_type  TEXT,                       -- verified image type only when status = 'ok'
+    bytes         BLOB,                       -- verified image, at most 64 KB; NULL for a failure
+    fetched_at    INTEGER NOT NULL,           -- Unix milliseconds, UTC
+    next_fetch_at INTEGER NOT NULL            -- Unix milliseconds, UTC
+);
+CREATE INDEX target_logo_next_fetch ON target_logo(next_fetch_at);
+```
+
+The row is replaced on every attempt and never stores a request body other than the verified image. `status` is a short enum so a failure can be explained without retaining the response. `next_fetch_at` is the success refresh (default 30 days) or the 7-day failure backoff. A disabled target is not selected, and deleting a target removes its cache row through the foreign key. The loop fetches at most one target every 20 seconds through the guarded dialer, only for enabled `http` targets, and stores no cookies or credentials. The table is a cache, not history: it is not part of the generic retention prune and holds at most one row per target.
+
+**Migration `0029` — per vantage measurability:** three columns on `target_state`, added with `ALTER TABLE ... ADD COLUMN`: `measurability` (the same `ok` / `mostly_blocked` / `unmeasurable` enum as the old `target` column, default `ok`), `measurability_reason` (nullable short plain language, never a probe body, exit IP, or relay fingerprint), and `measurability_at` (nullable Unix milliseconds, set only when the flag changes). One bounded `UPDATE` copies the existing `target.measurability` onto the `vantage_id = 'local'` rows; every other vantage row starts at `ok`. `RefreshMeasurability` writes the flag, reason, and change time on the `(target, vantage)` row. The migrator takes a pre-migration backup first (section 15), the migration runs in one transaction, and a later operator deploy runs it on start. Rolling back is restoring that copy.
+
+**Migration `0030` — drop the target measurability alias:** `ALTER TABLE target DROP COLUMN measurability`. After migration `0029` copied the old value onto the `local` `target_state` row and every reader and writer moved to `target_state`, the target-level column was only a derived copy that could disagree with the source. No other table, index, or view references it. The pre-migration backup is again the rollback point.
+
+**Migration `0031` — retention indexes:** eight indexes on the columns the retention pass deletes by: `probe_archive(ts)`, `rollup_5m(bucket)`, `rollup_1h(bucket)`, `rollup_1d(bucket)`, `external_event(observed_at)`, `self_check(ts)`, `scope_sample(bucket)`, and `dns_observation(last_seen)`. The rollup tables and `scope_sample` are keyed by target/scope before the bucket, so `WHERE bucket < ?` could not use their primary key and scanned the whole retained window every ten minutes. The other three tables had indexes that led with a different column. The indexes make age-out work proportional to the rows deleted rather than the rows retained; the trade-off is a small per-row storage cost, included in the sizing table in §16. The pre-migration backup is the rollback point.
+
+**Migration `0032` — incident webhook subscriptions:**
 
 ```sql
 CREATE TABLE incident_subscription (
@@ -591,7 +621,7 @@ CREATE TABLE vantage_change (
 );
 ```
 
-Maintenance compares consecutive successful `egress-ip` observations and appends one row when the tuple moves; it does not record a failed or missing observation, because an unknown is not evidence of a move. The board reads the newest row, and within 24 hours renders "Your egress changed (AS7922 → AS9009, US → NL). Baselines reset; expect about 24h of reduced anomaly sensitivity." It shows the ASN and country, never the literal address.
+Maintenance compares consecutive successful `egress-ip` observations and appends one row only when the identity moves. The address is always compared. The ASN and country are compared only when both observations carry them, because a failed enrichment records the bare `ip` while a successful one records `ip,AS<n>,<CC>`; missing information is not a move. For the same address the fullest known tuple is kept, so a later failed lookup cannot downgrade the stored value. A failed or missing observation is never recorded as a move. The board reads the newest row, and within 24 hours renders "Your egress changed (AS7922 → AS9009, US → NL). Baselines reset; expect about 24h of reduced anomaly sensitivity." It shows the ASN and country, never the literal address.
 
 ```sql
 CREATE TABLE external_event (
@@ -699,11 +729,12 @@ A day listed in the operator's calendar, or one the both-direction rule marks wh
 | `dns_observation` | 7d | 10 min | |
 | `dns_baseline` | forever | — | One row per resolver per target |
 | `cert_pin` | forever | — | |
+| `target_logo` | replaced in place | logo loop | One row per target; cascade-deleted with the target |
 | `self_check` | 30d | 10 min | |
 | `external_event` | 90d | 10 min | |
 | `vantage_change` | 90d | 10 min | The board reads the newest row and shows it for 24h |
 | `atypical_day` | forever | - | One row per day per excluded scope; the baseline calendar |
-| `coverage_snapshot` | forever | - | 1000 rows/day worst case |
+| `coverage_snapshot` | forever | - | 1002 rows/day worst case |
 
 Deletion is batched and never a single unbounded `DELETE`:
 
@@ -764,11 +795,14 @@ Correlation reads `target_state` with a freshness filter, not `rollup_5m` counts
 
 ```sql
 WITH scope AS (
-    SELECT id FROM target
-    WHERE enabled = 1
-      AND class = 'service'
-      AND sector = ?
-      AND measurability <> 'unmeasurable'
+    SELECT t.id
+    FROM target t
+    JOIN target_state ts
+      ON ts.target_id = t.id AND ts.vantage_id = ?
+    WHERE t.enabled = 1
+      AND t.class = 'service'
+      AND t.sector = ?
+      AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
 ),
 fresh AS (
     SELECT s.target_id, s.state
@@ -821,7 +855,7 @@ ORDER BY rank;
 SELECT
     COUNT(DISTINCT t.asn)      AS asn_count,
     COUNT(DISTINCT t.country)  AS country_count,
-    SUM(t.measurability = 'unmeasurable') AS unmeasurable,
+    SUM(COALESCE(s.measurability, 'ok') = 'unmeasurable') AS unmeasurable,
     SUM(CASE WHEN s.state IN ('UP','DEGRADED','DOWN') THEN 1 ELSE 0 END) AS measurable,
     COUNT(*) AS total
 FROM target t
@@ -854,21 +888,23 @@ WHERE t.enabled = 1;
 
 ## 16. Sizing
 
-At the 1000-target field-trial fleet, ~6.8 probes/s, ~586k probes/day:
+At the 1002-target field-trial fleet, ~6.8 probes/s, ~586k probes/day:
 
 | Table | Rows/day | Bytes/row | Steady size |
 |---|---|---|---|
 | `probe` | 586,000 | ~55 + ~75 across indexes | ~230 MB at 72h |
 | `rollup_5m` | ~260,000 | ~60 | ~110 MB at 7d |
 | `rollup_1h` | ~24,000 | ~60 | ~44 MB at 30d |
-| `rollup_1d` | 1000 | ~60 | ~21 MB at 1y |
+| `rollup_1d` | 1002 | ~60 | ~21 MB at 1y |
 | `state_change` | ~270 | ~80 | ~7 MB at 1y |
 | `scope_sample` | ~2,500 | ~70 | ~190 MB at 28 weeks (the hour-of-week window) |
 | `self_check` | ~1,700 | ~60 | ~3 MB at 30d |
 | `external_event` | < 200 | ~1 KB | ~18 MB at 90d |
-| `coverage_snapshot` | 1000 | ~60 | ~21 MB at 1y |
+| `coverage_snapshot` | 1002 | ~60 | ~21 MB at 1y |
 
 Steady state ≈ **640 MB**, with a hard ceiling well under 1 GB. If a deployment exceeds that, the first suspect is a rollup job recomputing instead of incrementing (§6.1). The scope samples are the largest single addition over the raw-probe estimate: 28 weeks of hourly health per scope is what the baseline reads, so the window is policy rather than an accident.
+
+Migration `0031` adds the bucket, timestamp, and `last_seen` indexes the retention pass deletes by. They cost roughly 20–25 bytes per retained rollup and scope row (about 75 MB at this fleet size), so the indexed steady state is ≈715 MB, still below the same 1 GB ceiling. The measured prune cost falls by over 30×, which is the trade this table is making.
 
 The row counts follow from `DESIGN.md` §6.1: references at 600s, tiers 1 and 3 at 120s, tier 2 at 300s. If an operator shortens intervals, storage scales linearly and the ceiling arrives sooner — which is why the interval floor is enforced in code rather than trusted to config.
 

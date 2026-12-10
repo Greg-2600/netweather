@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/baseline"
@@ -37,7 +38,7 @@ func (s *Store) scopeStates(ctx context.Context, vantageID, scope, value string,
 		SELECT COALESCE(ts.state, ''), COUNT(*)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
-		WHERE t.enabled = 1 AND t.measurability <> 'unmeasurable'`
+		WHERE t.enabled = 1 AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'`
 
 	query := base
 	args := []any{vantageID}
@@ -184,32 +185,51 @@ func (s *Store) SampleScopes(ctx context.Context, vantageID string, now time.Tim
 	return nil
 }
 
-// coverageBaselineFrom is the start of the history window.
-//
-// The bucket is an hour-of-week, so one week contributes exactly one sample per
-// bucket. A 28-sample baseline is therefore 28 weeks, not 28 days: with a
-// 28-day lookback the same bucket held about four points, which is below the
-// 21-sample floor and made the detector permanently "learning".
-func coverageBaselineFrom(at time.Time) int64 {
-	weeks := int64(7 * baseline.Window)
-	return at.UTC().AddDate(0, 0, int(-weeks)).Truncate(time.Hour).UnixMilli() / 3600000
+// hourOfWeekBuckets returns the buckets matching at's hour-of-week across the
+// baseline window: this hour, then one week earlier for each historical
+// sample. Asking for exactly these keys lets the primary key serve the read
+// instead of returning all 28 weeks of hourly rows to discard all but ~28.
+func hourOfWeekBuckets(at time.Time) []int64 {
+	hour := at.UTC().Truncate(time.Hour).UnixMilli() / 3600000
+	out := make([]int64, 0, baseline.Window+1)
+	for i := 0; i <= baseline.Window; i++ {
+		out = append(out, hour-int64(i)*7*24)
+	}
+	return out
+}
+
+// scopeHistoryQuery builds the two-column read over one scope for a set of
+// exact buckets. The bucket list is fixed at Window+1 values, so the only
+// interpolated text is the placeholder count.
+func scopeHistoryQuery(column, scope, value string, buckets []int64) (string, []any) {
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(buckets)), ",")
+	// #nosec G201 -- column is a fixed literal chosen by the caller and only
+	// the placeholder count is interpolated.
+	query := fmt.Sprintf(`SELECT bucket, %s FROM scope_sample
+		WHERE scope = ? AND scope_value = ? AND bucket IN (%s)
+		ORDER BY bucket`, column, placeholders)
+	args := make([]any, 0, len(buckets)+2)
+	args = append(args, scope, value)
+	for _, bucket := range buckets {
+		args = append(args, bucket)
+	}
+	return query, args
 }
 
 // ScopeHistory returns the last 28 hourly health samples whose hour-of-week
-// matches at. That is the baseline the detector compares against.
+// matches at. That is the baseline the detector compares against. The
+// hour-of-week filter is in SQL: the table holds 28 weeks of hourly rows, and
+// returning every one of them to discard all but ~28 made the five-minute
+// anomaly pass scan and allocate far more than it used.
 func (s *Store) ScopeHistory(ctx context.Context, scope, value string, at time.Time) ([]float64, error) {
-	from := coverageBaselineFrom(at)
+	query, args := scopeHistoryQuery("health", scope, value, hourOfWeekBuckets(at))
 
-	rows, err := s.reader.QueryContext(ctx, `
-		SELECT bucket, health FROM scope_sample
-		WHERE scope = ? AND scope_value = ? AND bucket >= ?
-		ORDER BY bucket`, scope, value, from)
+	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: scope history: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	want := baseline.Key(at)
 	samples := make([]float64, 0, baseline.Window)
 	for rows.Next() {
 		var (
@@ -218,9 +238,6 @@ func (s *Store) ScopeHistory(ctx context.Context, scope, value string, at time.T
 		)
 		if err := rows.Scan(&bucket, &health); err != nil {
 			return nil, fmt.Errorf("store: scan scope history: %w", err)
-		}
-		if baseline.Key(time.UnixMilli(bucket*3600000)) != want {
-			continue
 		}
 		samples = append(samples, health)
 	}
@@ -238,18 +255,14 @@ func (s *Store) ScopeHistory(ctx context.Context, scope, value string, at time.T
 // so a health drop and a visibility drop are two advisories rather than one
 // ambiguous number (DESIGN.md §7.2).
 func (s *Store) ScopeCoverageHistory(ctx context.Context, scope, value string, at time.Time) ([]float64, error) {
-	from := coverageBaselineFrom(at)
+	query, args := scopeHistoryQuery("coverage", scope, value, hourOfWeekBuckets(at))
 
-	rows, err := s.reader.QueryContext(ctx, `
-		SELECT bucket, coverage FROM scope_sample
-		WHERE scope = ? AND scope_value = ? AND bucket >= ?
-		ORDER BY bucket`, scope, value, from)
+	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: scope coverage history: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	want := baseline.Key(at)
 	samples := make([]float64, 0, baseline.Window)
 	for rows.Next() {
 		var (
@@ -258,9 +271,6 @@ func (s *Store) ScopeCoverageHistory(ctx context.Context, scope, value string, a
 		)
 		if err := rows.Scan(&bucket, &coverage); err != nil {
 			return nil, fmt.Errorf("store: scan scope coverage history: %w", err)
-		}
-		if baseline.Key(time.UnixMilli(bucket*3600000)) != want {
-			continue
 		}
 		samples = append(samples, coverage)
 	}

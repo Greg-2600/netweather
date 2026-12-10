@@ -512,6 +512,79 @@ targets:
 	}
 }
 
+func TestLoadAcceptsDNSNameservers(t *testing.T) {
+	t.Parallel()
+
+	f, err := config.Load(write(t, `version: 1
+targets:
+  - name: Country anchor
+    host: NS1.NIC.AD.
+    port: 53
+    probe: dns
+    qname: ad
+    class: country
+    nameservers: ["NS2.NIC.AD.", "ns3.nic.ad"]
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got := f.Targets[0].Nameservers
+	if len(got) != 2 || got[0] != "ns2.nic.ad" || got[1] != "ns3.nic.ad" {
+		t.Fatalf("nameservers = %+v", got)
+	}
+}
+
+func TestNameserverValidation(t *testing.T) {
+	t.Parallel()
+
+	base := `version: 1
+targets:
+  - name: Country anchor
+    host: ns1.nic.ad
+    port: 53
+    probe: dns
+    qname: ad
+    class: country
+`
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"bad host", base + "    nameservers: [\"not a host\"]\n", "invalid host"},
+		{"host with a port", base + "    nameservers: [\"ns2.nic.ad:53\"]\n", "invalid host"},
+		{"primary duplicate", base + "    nameservers: [\"NS1.NIC.AD.\"]\n", "duplicates"},
+		{"list duplicate", base + "    nameservers: [\"ns2.nic.ad\", \"NS2.NIC.AD.\"]\n", "duplicates"},
+		{"too many", base + "    nameservers: [\"ns2.nic.ad\",\"ns3.nic.ad\",\"ns4.nic.ad\"]\n", "exceeds the limit"},
+		{
+			"non-dns probe",
+			`version: 1
+targets:
+  - name: Web
+    host: a.example
+    port: 443
+    probe: tls
+    class: service
+    nameservers: ["ns2.nic.ad"]
+`,
+			"only valid for dns",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := config.Load(write(t, tc.body))
+			if err == nil {
+				t.Fatalf("%s was accepted", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want it to mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestStatusURLAcceptedAndNormalised(t *testing.T) {
 	t.Parallel()
 
@@ -874,5 +947,149 @@ func TestParseRejectsCustomYAMLTags(t *testing.T) {
 	body = "version: 1\ntargets:\n  - !merge {host: example.com}\n"
 	if _, err := config.Parse([]byte(body)); err == nil {
 		t.Fatal("a custom tag on a mapping was accepted")
+	}
+}
+
+func TestLoadSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	path := write(t, `version: 1
+targets:
+  - name: Tor-hostile
+    host: hostile.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor]
+  - name: Direct-only
+    host: direct-only.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [local, remote-eu]
+`)
+	f, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	torHostile := f.Targets[0]
+	if !torHostile.SkipsVantage("tor") || !torHostile.SkipsVantage("tor-us") || !torHostile.SkipsVantage("tor-de") {
+		t.Error("the tor kind must match tor and every tor-* id")
+	}
+	if torHostile.SkipsVantage("local") || torHostile.SkipsVantage("remote-eu") {
+		t.Error("the tor kind must not match another vantage")
+	}
+
+	directOnly := f.Targets[1]
+	if !directOnly.SkipsVantage("local") {
+		t.Error("an exact local skip was not honoured")
+	}
+	if !directOnly.SkipsVantage("remote-eu") {
+		t.Error("an exact remote id was not honoured")
+	}
+	if directOnly.SkipsVantage("tor-us") {
+		t.Error("skipping local or remote-eu must not skip Tor")
+	}
+}
+
+func TestLoadRejectsBadSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		list string
+		want string
+	}{
+		{"empty entry", `[""]`, "empty"},
+		{"duplicate", "[tor, tor]", "twice"},
+		{"unknown word", "[nope]", "skip_vantages"},
+		{"looks like a typo", "[tpr]", "skip_vantages"},
+		{"bad tor suffix", "[tor-zzz]", "skip_vantages"},
+		{"bad remote suffix", "[remote-]", "skip_vantages"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := fmt.Sprintf(`version: 1
+targets:
+  - name: x
+    host: x.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: %s
+`, tc.list)
+			_, err := config.Load(write(t, body))
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), "skip_vantages") {
+				t.Fatalf("error %q does not name skip_vantages", err)
+			}
+		})
+	}
+}
+
+func TestValidateSkipVantagesAgainstLiveSet(t *testing.T) {
+	t.Parallel()
+
+	live := []string{"local", "tor-de", "remote-eu"}
+	for _, id := range []string{"local", "tor", "tor-de", "remote-eu"} {
+		if err := config.ValidateSkipVantages([]string{id}, live); err != nil {
+			t.Errorf("%q against %v: %v", id, live, err)
+		}
+	}
+
+	// The tor kind stays meaningful when Tor is off.
+	if err := config.ValidateSkipVantages([]string{"tor"}, []string{"local"}); err != nil {
+		t.Errorf("the tor kind must not depend on a live Tor vantage: %v", err)
+	}
+
+	err := config.ValidateSkipVantages([]string{"tor-zz"}, live)
+	if err == nil {
+		t.Fatal("an unknown explicit id was accepted")
+	}
+	if !strings.Contains(err.Error(), "skip_vantages") || !strings.Contains(err.Error(), "tor-zz") {
+		t.Fatalf("error = %q, want the field and the id", err)
+	}
+}
+
+func TestLoadDirectorySkipVantagesOverride(t *testing.T) {
+	t.Parallel()
+
+	root := writeDir(t, map[string]string{
+		"sites/banking.txt": "chase.com\n",
+		"netweather.yaml": `version: 1
+targets:
+  - name: Example
+    host: example.com
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor, local]
+`,
+		"overrides/chase.yaml":   "target: chase.com\nskip_vantages: [tor-de]\n",
+		"overrides/example.yaml": "target: example.com\nskip_vantages: []\n",
+	})
+	f, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	byHost := make(map[string]config.Target, len(f.Targets))
+	for _, target := range f.Targets {
+		byHost[target.Host] = target
+	}
+	if got := byHost["chase.com"].SkipVantages; len(got) != 1 || got[0] != "tor-de" {
+		t.Fatalf("chase skip_vantages = %v, want [tor-de]", got)
+	}
+	if got := byHost["example.com"].SkipVantages; len(got) != 0 {
+		t.Fatalf("an explicit empty list did not clear skip_vantages: %v", got)
 	}
 }

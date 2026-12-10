@@ -92,6 +92,23 @@ func Validate(entries []Entry) error {
 			return err
 		}
 
+		if len(e.Nameservers) > 0 && probe != "dns" {
+			return fmt.Errorf("%s: nameservers are only valid for dns targets", where)
+		}
+		if len(e.Nameservers) > 2 {
+			return fmt.Errorf("%s: nameservers exceeds the limit of 2 fallbacks", where)
+		}
+		seenNS := map[string]bool{e.Host: true}
+		for _, ns := range e.Nameservers {
+			if !validHostname(ns) {
+				return fmt.Errorf("%s: nameserver %q is not a hostname", where, ns)
+			}
+			if seenNS[ns] {
+				return fmt.Errorf("%s: nameservers contains duplicates", where)
+			}
+			seenNS[ns] = true
+		}
+
 		switch probe {
 		case "dns", "doh":
 			if strings.TrimSpace(e.Query) == "" {

@@ -27,12 +27,13 @@ Order is load-bearing. Applying these out of order is the most common way to bui
 
 ```text
 1. Transport failure        -> error class            (§3)
-2. Challenge signature      -> BLOCKED                (§6)
-3. Status in expected set   -> UP / UP_REACHABILITY / DEGRADED   (§5, §7)
-4. Config-error statuses    -> CONFIG_ERROR, not DOWN (§5.2)
-5. Rate limit / legal       -> BLOCKED                (§5.3)
-6. Origin 5xx               -> DOWN                   (§5.2)
-7. Fallback                 -> DEGRADED, low confidence
+2. CloudFront error page    -> BLOCKED                (§5.2)
+3. Challenge signature      -> BLOCKED                (§6)
+4. Status in expected set   -> UP / UP_REACHABILITY / DEGRADED   (§5, §7)
+5. Config-error statuses    -> CONFIG_ERROR, not DOWN (§5.2)
+6. Rate limit / legal       -> BLOCKED                (§5.3)
+7. Origin 5xx               -> DOWN                   (§5.2)
+8. Fallback                 -> DEGRADED, low confidence
 ```
 
 Why challenge before status: a WAF commonly returns `503` or `403`. If the config expects `[200, 503]`, checking status first would mark a bot-wall as healthy. If the config expects `[200]`, checking 5xx first would mark it as an outage. Both are wrong.
@@ -48,6 +49,55 @@ Classification runs **per vantage**, and the results are combined afterwards:
 
 A lone failure from a corroborating vantage is not even a signal. Tor exits are blocklisted widely enough that a failure there is the expected outcome, not news.
 
+### 2.2 Per-vantage measurability
+
+Maintenance refreshes measurability for every enabled vantage, not just
+`local`. The rolling window is the seven-day `rollup_5m` data with at least ten
+samples, and the threshold is the same 80% bar.
+
+- A target whose `BLOCKED` share is above 80% on vantage V is unmeasurable on V
+  only. When the share falls back to 80% or below the vantage returns to `ok`;
+  other vantages are untouched.
+- Corroboration: if another enabled vantage A has a confirmed `UP` or
+  `UP_REACHABILITY` state and vantage B's `BLOCKED` share is above 80%, B
+  becomes unmeasurable. B also becomes unmeasurable when it is steadily timing
+  out, meaning its down share over the window is above 80% and its current
+  state or latest probe names a transport timeout. A's state and measurability
+  never change. A lone failure or a short streak is not evidence: the
+  seven-day bar and the ten-sample floor apply to B.
+- `rollup_5m` has no timeout counter. Timeout share is the rollup's `down`
+  share, qualified by the latest probe's `error_class` (or, after the 72-hour
+  raw prune, `target_state.last_error`) naming `http_timeout`, `tcp_timeout`,
+  `tls_timeout`, `dns_timeout`, `doh_timeout`, `dot_timeout`, or
+  `quic_timeout`. No migration or new rollup column is involved.
+
+Reasons are short and name the share and source, for example
+`blocked share 0.96 from tor-us over 7d while local is up` or
+`timeout share 1.00 from local while tor-de is up`. A wall on the primary alone
+is `blocked share 0.96 from local over 7d`.
+
+The primary is deliberately more conservative. When `local` is `DOWN` or
+timing out and another vantage is up, disagreement is a path problem, not a
+global outage, so the product language stays `REGIONAL`. `local` becomes
+unmeasurable only when the failure looks like a wall or a stall and has met the
+same seven-day / ten-sample / 80% bar:
+
+- wall: `BLOCKED` share above 80%; or
+- stall: a timeout after a completed TLS handshake with no first byte
+  (`http_timeout` at the `http` stage) with a high timeout/down share.
+
+A clean connect timeout (`tcp_timeout`, a dial timeout) is not a stall. It does
+not flip the primary to unmeasurable even when it has many samples, because a
+fresh path failure is an outage signal, not proof that the target cannot be
+measured. The confirmed state may still be `DOWN`; the board's `REGIONAL`
+wording follows in a later PR.
+
+There is no separate `TOR_HOSTILE` state: `unmeasurable` plus
+`measurability_reason` carries the answer. Probing does not stop for an
+unmeasurable vantage: the seven-day window has to see the wall lift. Probes
+continue at the configured interval; a later change may floor the cadence for
+corroborating unmeasurable vantages.
+
 ---
 
 ## 3. Transport error classes
@@ -60,7 +110,7 @@ A lone failure from a corroborating vantage is not even a signal. Tor exits are 
 | `dns_nodata` | RCODE 0, 0 answers, no authoritative NS/SOA | DOWN | **Implemented.** Name exists but has no A/AAAA and the answerer is not a zone authority |
 | `dns_servfail` | RCODE 2 | DOWN | **Implemented.** The wire client reads the RCODE instead of collapsing it |
 | `dns_refused` | RCODE 5 | DOWN | **Implemented.** The resolver answered, so the path works |
-| `dns_timeout` | no response in the target timeout | DOWN | **Implemented.** Default 5s total; one retry on timeout shares that window. `UNMEASURABLE` instead while the `port53` self-check reports this vantage's egress port 53 blocked |
+| `dns_timeout` | no response in the target timeout | DOWN | **Implemented.** Default 5s total; one retry on timeout shares that window. `UNMEASURABLE` instead while the `port53` self-check reports this vantage's egress port 53 blocked, or while the `resolve` self-check or the reference guard reports the monitor path failing |
 | `dns_divergence` | answer outside that resolver's own baseline | **DNS_ANOMALY**; `TAMPER` only with a second signal | **Implemented** for address sets and RCODEs; see §3.2 |
 
 The port-53 gate is a narrow, honest exception: a timeout or transport error while our own `:53` is unreachable measures the vantage, not the destination. It never applies to `dns_nxdomain`, `dns_nodata`, `dns_servfail`, or `dns_refused`, because those are answers rather than silence. A resolver that replied has proven the path works.
@@ -124,6 +174,8 @@ Baselines are per-resolver, per-target, rebuilt on every answer, and reset when 
 - The ladder is applied as written: two strong signals, or strong plus medium on the same target, is `TAMPER`; one strong is `DNS_ANOMALY`. A verdict is stored with its detail and resolvers, appears in the drawer as "DNS divergence", and is exposed on the target API. It never changes the tile's state.
 - When the primary resolver fails but another one answers, the recorded probe is `UNKNOWN` with `dns_divergence` rather than `DOWN`: our resolver or path is talking, not the name disappearing. When every resolver fails the same way, the normal `DOWN` stands.
 
+Nameserver fallbacks are not resolvers and are not divergence. A country anchor's `nameservers:` list names peers for the same authoritative question, so the agent records one probe and asks a fallback only when the primary fails at the transport. A definitive answer, including NXDOMAIN or SERVFAIL, stops the fallback chain. The probe detail names the server that answered, and the anchor is down only when every attempt fails.
+
 **Implemented:** maintenance resets the DNS baselines when the egress identity changes (`VANTAGE_CHANGED`): the same resolver reached from a different address is a different path, so the old answers are not this vantage's history. Verdicts are kept, because they are what happened rather than a baseline to compare against. The collapsed "DNS observations" strip is implemented on the board: the newest verdicts, collapsed by default, with a failed query stated rather than silent.
 
 ### 3.3 TCP
@@ -131,7 +183,7 @@ Baselines are per-resolver, per-target, rebuilt on every answer, and reset when 
 | Class | Condition | Candidate state |
 |---|---|---|
 | `tcp_refused` | RST on connect | DOWN |
-| `tcp_timeout` | no SYN-ACK within timeout | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
+| `tcp_timeout` | no SYN-ACK within timeout | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
 | `tcp_reset` | RST mid-stream | DOWN |
 | `tcp_unreachable` | ICMP unreachable | DOWN |
 | `policy_blocked` | destination refused by this monitor's outbound policy | **UNMEASURABLE** |
@@ -143,16 +195,18 @@ Everything except the two policy classes is DOWN. A policy refusal means the pro
 
 | Class | Condition | Candidate state |
 |---|---|---|
-| `tls_handshake` | generic handshake failure | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
+| `tls_handshake` | generic handshake failure | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
 | `tls_cert_expired` | `NotAfter` in the past | DOWN |
 | `tls_cert_not_yet_valid` | `NotBefore` in the future | DOWN |
 | `tls_cert_mismatch` | SAN does not cover host | DOWN |
-| `tls_cert_untrusted` | chain does not validate to system roots | DOWN |
+| `tls_cert_untrusted` | chain does not validate to system roots (the server answered; an incomplete chain is the common case) | **DEGRADED**, medium confidence |
 | `tls_protocol` | no shared version/cipher | DOWN |
 | `tls_reset_after_hello` | RST immediately after ClientHello, repeatedly | **BLOCKED_TLS** (low confidence) |
 | `tls_issuer_unexpected` | issuer outside learned set (§3.5) | `UNKNOWN` with high confidence, one-time flag; `TAMPER` is a verdict that needs a second signal |
 
 `tls_reset_after_hello` is ambiguous: it is either JA3-based blocking or a middlebox. Only classify as `BLOCKED_TLS` when the same host answers other probe types successfully and the reset is reproducible. Otherwise treat as DOWN.
+
+An untrusted chain means the server answered and completed the handshake, but its certificate does not validate against our trust store. That is a degraded path, not proof the site is down for everyone, so `tls_cert_untrusted` is `DEGRADED` with medium confidence and the reason "tls_cert_untrusted: the site answered but its certificate chain is not trusted from here". `tls_cert_expired`, `tls_cert_mismatch`, and `tls_cert_invalid` keep their existing `DOWN` classification.
 
 ### 3.5 Certificate pinning — the right way
 
@@ -202,14 +256,45 @@ after the TLS classes, because Go wraps TLS failures inside `*url.Error`.
 
 | Class | Condition | Candidate state |
 |---|---|---|
-| `http_timeout` | response deadline exceeded | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor |
-| `http_reset` | connection reset while reading/writing | DOWN |
+| `http_timeout` | response deadline exceeded | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
+| `http_reset` | connection reset while reading/writing | DOWN, or **UNMEASURABLE** while the monitor path gate is on |
 | `http_request` | request could not be constructed (bad URL) | CONFIG_ERROR |
 | `http_error` | any other HTTP-layer failure | UNKNOWN |
 
 A redirect budget of 5 that is exhausted is **not** an error class: the
 instrument returns the last 3xx so the status table can say "unexpected
 redirect", which is more accurate than "network failure".
+
+### 3.8 Monitor path gate
+
+Two facts about the monitor can make a target look dead when it is not. The
+`resolve` self check asks the system resolver for several well known names and
+fails only when none resolve. The reference guard asks the store whether at
+least three reference targets have a state on the direct vantage, at least two
+thirds of them are `DOWN`, `UNKNOWN`, or `UNMEASURABLE`, and at least five
+`target_state` rows on vantages named `tor` or `tor-*` were refreshed in the
+last fifteen minutes with at least half of them up. A missing Tor vantage can
+never trigger the guard.
+
+The agent caches the reference guard for 30 seconds and fails open on a read
+error. While either signal says the monitor path is failing, these classes
+classify `UNMEASURABLE` with high confidence and the reason names the class,
+then "monitor path is failing (hostname resolution or the direct vantage), not
+the target":
+
+- `http_timeout`
+- `http_reset`
+- `dns_timeout`
+- `dns_error`
+- `tcp_timeout`
+- `tls_handshake`
+- a DoH timeout
+
+The gate never applies to an answer such as `dns_nxdomain`, `dns_servfail`,
+`dns_refused`, or `dns_nodata`, to certificate errors, to a received HTTP
+status, or to `tcp_refused`. Those are evidence about the target or proof that
+the path works. When the port 53 or MTU gate already applies, its narrower
+reason wins.
 
 ---
 
@@ -255,18 +340,18 @@ A status admitted by the range **or** the list is accepted; with neither, the de
 | 200–299 | evaluate semantic | |
 | 300–399 | follow, up to max | |
 | 401 | `BLOCKED` (auth wall) | We are not authenticated; service is fine |
-| 403 | `BLOCKED` after challenge check | Never an outage |
+| 403 | `BLOCKED` after challenge and CloudFront checks | Never an outage |
 | **404** | **`CONFIG_ERROR`** | Your probe path is wrong. **Not** an outage. |
-| 405 | retry with `GET`; then `CONFIG_ERROR` | Often HEAD-only rejection |
+| 405 | challenge check first; retry with `GET`; then `CONFIG_ERROR` | Often HEAD-only rejection |
 | 407 | `CONFIG_ERROR` | Proxy auth |
 | 408 | `DOWN` | Origin gave up |
 | **410** | **`CONFIG_ERROR`** | Path gone |
 | **429** | **`BLOCKED`** | Rate limited. Honour `Retry-After`. |
 | **451** | **`BLOCKED`** | Unavailable for legal reasons |
 | 500 | `DOWN` | |
-| 502 | `DOWN` | |
-| 503 | challenge check first, else `DOWN` | WAFs love 503 |
-| 504 | `DOWN` | |
+| 502 | CloudFront error page first, else `DOWN` | |
+| 503 | challenge and CloudFront checks first, else `DOWN` | WAFs love 503 |
+| 504 | CloudFront error page first, else `DOWN` | |
 | 520–527 | `DOWN` | Cloudflare origin errors (real failures) |
 | 530 | `DOWN` | Cloudflare origin DNS failure |
 | **999** | **`BLOCKED`** | LinkedIn's non-standard block |
@@ -274,6 +359,8 @@ A status admitted by the range **or** the list is accepted; with neither, the de
 | other 5xx | `DOWN` | |
 
 `CONFIG_ERROR` is a distinct, visible state — the target renders with a wrench badge and appears in a "config problems" list. It never contributes to health. This single rule eliminates the most common source of false alarms in naive monitors: a 404 on a path that used to exist.
+
+A CloudFront generated error page is the edge refusing this client, not the origin failing for everyone. A 403, 502, 503, or 504 whose `x-cache` header is `Error from cloudfront` is `BLOCKED` with medium confidence and the reason "cloudfront error page (edge refused this client)". The same status without that header keeps its normal mapping, so a genuine origin 503 is still `DOWN`.
 
 ### 5.3 Redirect signatures
 
@@ -293,12 +380,15 @@ A redirect target matching any of these means the chain was challenged:
 
 `BLOCKED` requires **at least one** signature. Header match is strong; body match is strong; cookie presence alone is weak and must not be used alone.
 
+The stored state stays `BLOCKED`. The board labels a probe whose detail starts with `challenge:` as **Bot challenge**, with the signature and the date in the tooltip, so a WAF challenge such as HTTP 202 `x-amzn-waf-action` is not read as the site being down. A 403 or 451 that is not a challenge stays **Blocked**.
+
 ### 6.1 Headers
 
 | Header / value | Vendor |
 |---|---|
 | `cf-mitigated: challenge` | Cloudflare |
 | `x-amzn-waf-action: challenge` \| `captcha` | AWS WAF |
+| `x-amzn-waf-action` with any non-empty value on a 202 | AWS WAF |
 | `x-iinfo` present **and** status is not 2xx | Imperva (a bare `x-iinfo` on a 200/206 is normal; a real challenge also has a body/redirect marker or a blocking status) |
 | `x-datadome` present | DataDome |
 | `x-px-*` present | PerimeterX / HUMAN |
@@ -309,7 +399,7 @@ A redirect target matching any of these means the chain was challenged:
 
 ### 6.2 Body markers
 
-Match case-insensitively in the first 32 KB.
+Match case-insensitively in the first 32 KB. AWS WAF answers a blocked request with a 202 or 405 and an integration script; the three AWS markers below are signatures only on those statuses, so an ordinary page that happens to mention them is not a challenge.
 
 | Marker | Vendor |
 |---|---|
@@ -331,6 +421,7 @@ Match case-insensitively in the first 32 KB.
 | `Radware Bot Manager Captcha` | Radware |
 | `Are you a robot?` | generic |
 | `Checking if the site connection is secure` | generic |
+| `awswafintegration`, `aws-waf`, `challenge.js` **+** status 202 or 405 | AWS WAF |
 
 ### 6.3 Cookies
 
@@ -363,14 +454,16 @@ Configured per target. All optional.
 
 | Check | Passes when |
 |---|---|
-| `status_in` | status ∈ set |
+| `status` | status ∈ set |
 | `body_contains` | substring present (case-insensitive) |
 | `body_not_contains` | substring absent |
 | `body_regex` | regex matches |
 | `title_contains` | `<title>` contains |
 | `header_present` | header exists |
-| `header_value` | header equals |
-| `json_path` | JSON path resolves to expected value |
+| `header_name` | header to compare; required when `header_value` is set |
+| `header_value` | `header_name` equals this value |
+| `json_path` | dot-separated path resolves in the JSON body |
+| `json_value` | value at `json_path`, compared as text (`fmt.Sprint`) |
 | `min_body_bytes` | body length ≥ n |
 
 Outcomes:
@@ -485,7 +578,7 @@ Banks, airlines, socials, and marketplaces will block a container forever. Measu
 | **Government** | `probe: tcp` + `GET /robots.txt` | `UP_REACHABILITY` |
 | **Anything >80% blocked** | Downgrade to `probe: tls`, tier 3, then `UNMEASURABLE` | Excluded from health |
 
-If a target is `UNMEASURABLE`, say so in the UI and stop spending requests on it. Do not let 38 bot-walled targets make the board look permanently on fire.
+If a target is `UNMEASURABLE`, say so in the UI. Do not let 38 bot-walled targets make the board look permanently on fire. Probes continue at the configured interval so the rolling window can see a wall lift; a later change may floor the cadence for corroborating unmeasurable vantages.
 
 ---
 

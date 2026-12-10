@@ -627,6 +627,79 @@ func TestSuspendStopsProbingWithoutPausing(t *testing.T) {
 	}
 }
 
+func TestEgressPaceSpreadsProbes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	targets := []agent.Target{
+		target("a1", "a.example"),
+		target("a2", "b.example"),
+	}
+	p := newProber()
+	for _, tg := range targets {
+		p.set(tg.URL, probe.Result{Status: http.StatusOK})
+	}
+
+	checks := 0
+	a := agent.New(targets, p, &fakeSink{})
+	a.Now = at(now)
+	a.Rand = zeroRand
+	a.EgressPace = func() time.Duration {
+		checks++
+		if checks == 1 {
+			return 0
+		}
+		return 2 * time.Second
+	}
+	a.Sleep = func(time.Duration) {
+		t.Fatal("budget pacing should end the step, not sleep through the batch")
+	}
+
+	ran, err := a.Step(context.Background())
+	if err != nil || ran != 1 {
+		t.Fatalf("Step = (%d, %v), want one probe before the budget pace", ran, err)
+	}
+	if p.count("https://a.example/") != 1 || p.count("https://b.example/") != 0 {
+		t.Fatalf("probes = a:%d b:%d, want only the first target",
+			p.count("https://a.example/"), p.count("https://b.example/"))
+	}
+	if checks != 2 {
+		t.Fatalf("budget checks = %d, want one per target considered", checks)
+	}
+}
+
+func TestSuspendStopsMidStepAtTheBudgetLimit(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	targets := []agent.Target{
+		target("a1", "a.example"),
+		target("a2", "b.example"),
+	}
+	p := newProber()
+	for _, tg := range targets {
+		p.set(tg.URL, probe.Result{Status: http.StatusOK})
+	}
+
+	checks := 0
+	a := agent.New(targets, p, &fakeSink{})
+	a.Now = at(now)
+	a.Rand = zeroRand
+	a.Suspend = func() bool {
+		checks++
+		return checks > 2 // step start and the first probe are allowed
+	}
+
+	ran, err := a.Step(context.Background())
+	if err != nil || ran != 1 {
+		t.Fatalf("Step = (%d, %v), want the batch to stop at the limit", ran, err)
+	}
+	if p.count("https://a.example/") != 1 || p.count("https://b.example/") != 0 {
+		t.Fatalf("probes = a:%d b:%d, want only the first target",
+			p.count("https://a.example/"), p.count("https://b.example/"))
+	}
+}
+
 func TestPauseStopsProbing(t *testing.T) {
 	t.Parallel()
 
@@ -1554,5 +1627,178 @@ func TestInstrumentsDispatchDoH(t *testing.T) {
 	// A missing instrument is a configuration error, not a silent success.
 	if bad := (agent.Instruments{}).Run(context.Background(), agent.Target{Instrument: "doh"}); bad.Err == nil {
 		t.Fatal("a nil doh instrument returned success")
+	}
+}
+
+func TestMonitorPathTimeoutsStayUnmeasurable(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	clock := base
+	p := newProber()
+	p.set("https://example.com/", probe.Result{ErrorClass: "http_timeout", Err: errors.New("timeout")})
+
+	sink := &fakeSink{}
+	a := agent.New([]agent.Target{target("web1", "example.com")}, p, sink)
+	a.Now = func() time.Time { return clock }
+	a.Rand = zeroRand
+	a.MonitorPathBlocked = func() bool { return true }
+
+	for i := 0; i < 3; i++ {
+		if _, err := a.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(5*time.Minute + time.Second)
+	}
+
+	batch := sink.batch()
+	if len(batch) != 3 {
+		t.Fatalf("recorded %d probes, want 3", len(batch))
+	}
+	for i, got := range batch {
+		if got.State != state.Unmeasurable {
+			t.Fatalf("probe %d state = %s, want unmeasurable (%s)", i+1, got.State, got.Reason)
+		}
+		if got.State == state.Down {
+			t.Fatalf("probe %d became DOWN under the monitor path gate", i+1)
+		}
+		if !strings.Contains(got.Reason, "monitor path") {
+			t.Fatalf("probe %d reason = %q, want the monitor path named", i+1, got.Reason)
+		}
+	}
+
+	// The same three failures without the gate confirm DOWN, which is what the
+	// gate is preventing.
+	plainClock := base
+	plainSink := &fakeSink{}
+	b := agent.New([]agent.Target{target("web1", "example.com")}, p, plainSink)
+	b.Now = func() time.Time { return plainClock }
+	b.Rand = zeroRand
+	for i := 0; i < 3; i++ {
+		if _, err := b.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		plainClock = plainClock.Add(5*time.Minute + time.Second)
+	}
+	if got := plainSink.batch()[2]; got.State != state.Down {
+		t.Fatalf("third ungated failure = %s, want down", got.State)
+	}
+}
+
+func TestMonitorPathGateLogsTransitions(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	now := base
+	resolveBlocked := false
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	g := &agent.MonitorPathGate{
+		Resolve:   func() bool { return resolveBlocked },
+		Reference: func() bool { return false },
+		Now:       func() time.Time { return now },
+		Logger:    logger,
+	}
+
+	if g.Blocked() {
+		t.Fatal("an empty gate reported blocked")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("an unblocked gate logged: %s", buf.String())
+	}
+
+	resolveBlocked = true
+	if !g.Blocked() {
+		t.Fatal("the resolve check did not block the monitor path")
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, "monitor_path_blocked") || !strings.Contains(logged, "resolve check") {
+		t.Fatalf("blocked event = %q, want the resolve reason", logged)
+	}
+
+	// Still blocked is not a transition, so nothing new is logged.
+	buf.Reset()
+	if !g.Blocked() {
+		t.Fatal("the gate stopped blocking while the check was still failing")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("a repeated blocked result logged again: %s", buf.String())
+	}
+
+	resolveBlocked = false
+	if g.Blocked() {
+		t.Fatal("the gate did not recover with the check")
+	}
+	if !strings.Contains(buf.String(), "monitor_path_recovered") {
+		t.Fatalf("recovered event = %q", buf.String())
+	}
+}
+
+func TestMonitorPathGateCachesTheReferenceGuard(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	now := base
+	referenceBlocked := false
+	calls := 0
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	g := &agent.MonitorPathGate{
+		Resolve:   func() bool { return false },
+		Reference: func() bool { calls++; return referenceBlocked },
+		Now:       func() time.Time { return now },
+		Logger:    logger,
+	}
+
+	if g.Blocked() {
+		t.Fatal("a clear reference guard reported blocked")
+	}
+	if calls != 1 {
+		t.Fatalf("reference calls = %d, want 1", calls)
+	}
+
+	now = now.Add(10 * time.Second)
+	if g.Blocked() {
+		t.Fatal("a cached clear reference guard reported blocked")
+	}
+	if calls != 1 {
+		t.Fatalf("reference calls inside the cache = %d, want 1", calls)
+	}
+
+	now = now.Add(21 * time.Second)
+	referenceBlocked = true
+	if !g.Blocked() {
+		t.Fatal("the reference guard did not block after the cache expired")
+	}
+	if calls != 2 {
+		t.Fatalf("reference calls after expiry = %d, want 2", calls)
+	}
+	if !strings.Contains(buf.String(), "monitor_path_blocked") || !strings.Contains(buf.String(), "reference guard") {
+		t.Fatalf("blocked event = %q, want the reference reason", buf.String())
+	}
+
+	// The cached result survives a short change, which is the point of the
+	// cache, then recovers when it expires.
+	referenceBlocked = false
+	now = now.Add(10 * time.Second)
+	if !g.Blocked() {
+		t.Fatal("the cached blocked result did not survive the cache window")
+	}
+	if calls != 2 {
+		t.Fatalf("reference calls inside the cache = %d, want 2", calls)
+	}
+
+	buf.Reset()
+	now = now.Add(21 * time.Second)
+	if g.Blocked() {
+		t.Fatal("the reference guard did not recover after the cache expired")
+	}
+	if calls != 3 {
+		t.Fatalf("reference calls after recovery = %d, want 3", calls)
+	}
+	if !strings.Contains(buf.String(), "monitor_path_recovered") {
+		t.Fatalf("recovered event = %q", buf.String())
 	}
 }

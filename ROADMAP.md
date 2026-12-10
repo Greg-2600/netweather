@@ -12,7 +12,8 @@ Legend: **Shipped** · **Now** (release hardening) · **Next** (phase 3) ·
 
 ## 1. Where we are
 
-**MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later).
+**MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later). The
+2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
 Verified on the current project tree:
 
@@ -155,12 +156,14 @@ repository, and a broken build never replaces a working one.
   primary registers the vantage ids in `NETWEATHER_REMOTE_VANTAGES` and records
   the batch under that vantage, so REGIONAL detection compares the two paths.
   Only the primary may declare DOWN; remote vantages are corroborating.
-- Transport is HTTPS + bearer token today; mTLS and signed batches are a
-  hardening item (tracked under Later).
+- Transport is HTTPS + bearer token; batches can be signed with HMAC-SHA256 and
+  the agent can present a client certificate when TLS terminates in front of
+  the ingest path (`docs/API.md`).
 - Acceptance met: unit tests for the ingest endpoint (auth, empty batch,
-  mismatched vantage, malformed body, recorder error, disabled) and for the
-  agent's remote sink (posting, server-error surfacing). The two-container
-  compose scenario is the next increment.
+  mismatched vantage, malformed body, recorder error, disabled, batch
+  signature, required client certificate) and for the agent's remote sink
+  (posting, server-error surfacing, batch signing, client-certificate loading).
+  The two-container compose scenario is covered too.
 
 ### 3.2 RIS Live feed plugin (BGP) — **Implemented (poller + opt-in stream)**
 
@@ -255,9 +258,12 @@ record without a separate status-page service or schema migration.
 
 | Item | Status |
 |---|---|
-| Incident subscriptions | **Implemented:** webhook opt-in through `POST /api/v1/subscriptions`, token-based unsubscribe, and delivery suppression for a repeated event (migration `0027`) |
+| Incident subscriptions | **Implemented:** webhook opt-in through `POST /api/v1/subscriptions`, token-based unsubscribe, and delivery suppression for a repeated event (migration `0032`) |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`) |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
+| Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Planned (Greg, Dec 7, 2026):** show this as a compact list or table with ranks starting at 1, a status pill colored by severity, and a flag beside each name. Use plain language reasons with the raw code in a tooltip, a labeled duration, and a layout that is accessible and works on mobile. |
+| US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Planned (Greg, Dec 7, 2026):** bundle the public domain US state flags locally as optimized SVGs, with the source and license recorded in the notices. Show the state flag for every US hub target wherever country flags appear today, and use official city flags where they are public domain, falling back to the state flag. |
+| Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Planned (Greg, Dec 7, 2026):** add plain language explanations on every technical term, status, reason code, column header, metric and section across the Atlas, each saying what it means and why it matters without jargon. Tips must work on hover, keyboard focus, tap and screen readers, fit the strict CSP, and come from one glossary source so the wording stays consistent. |
 
 OIDC is not present merely because public incident detail pages exist. Public
 incident timeline records, bounded historical uptime, operator-declared
@@ -276,8 +282,8 @@ external identity boundary.
 | `macvlan` profile | **Implemented:** `compose.macvlan.yaml` override profile |
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
 | Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close. Per-subscriber webhooks with token unsubscribe and duplicate suppression are in §4 |
-| mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); client-certificate loading on the agent and verification on the ingest path when TLS is enabled |
-| Accessibility rules pass | **Implemented:** an offline DOM rules test covers the board, login, and incident detail pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
+| mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); the agent loads a client certificate pair and the ingest path requires a presented client certificate when `NETWEATHER_VANTAGE_CLIENT_CA` is set and the request arrives over TLS. Offline tests cover both sides (`internal/api/vantage_report_test.go`, `cmd/netweather/agent_test.go`) |
+| Accessibility rules pass | **Implemented:** an offline DOM rules test covers the Atlas, board, login, incidents list, incident detail, target detail, map, hubs, world, corridors, coverage, feeds, IHI, and diagnostics pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 
 ---
 
@@ -297,7 +303,182 @@ external identity boundary.
 
 ---
 
-## 7. How work is accepted
+## 7. Monitor accuracy and Tor exits (2026-12-01 DOWN analysis)
+
+On 2026-12-01 about 438 of 1000 targets showed DOWN for roughly 11 hours. The
+direct vantage lost DNS (cluster DNS), while Tor kept resolving, and a bad
+target list added false DOWNs. The entries below record what shipped and what
+stays open, limited to what the evidence showed.
+
+### 7.1 Tor exit rotation: **Implemented (PR #75)**
+
+One Tor process cycles through real exit countries. `NETWEATHER_TOR_EXIT_COUNTRIES`
+defaults to `US,DE,NL,JP,SG,AU,BR`, and `NETWEATHER_TOR_EXIT_SLOT` defaults to
+`5m`. Rotation is country level only, uses Tor's own GeoIP, stores no exit IPs,
+and leaves memory unchanged.
+
+### 7.2 Host header fix: **Implemented (PR #73)**
+
+The default `:443` and `:80` are omitted from the request URL, which fixed seven
+targets that mishandled `Host: name:443`: `www.usp.br`, `www.du.ae`,
+`www.ethz.ch`, `www.tim.it`, `www.yna.co.kr`, `www.a1.at`, and
+`www.australia.gov.au`.
+
+### 7.3 Monitor outage guard and hostname resolve self check: **Implemented (PR #74)**
+
+When the monitor path is failing, confirmations are `UNMEASURABLE` with reason
+`monitor path`, not DOWN. A hostname resolve self check covers the same class of
+failure.
+
+### 7.4 List and classifier fixes: **Implemented (PR #76)**
+
+The Houston airport target is now `www.fly2houston.com`. AWS WAF 202 and
+CloudFront error pages are `BLOCKED`, `tls_cert_untrusted` is `DEGRADED`, false
+`VANTAGE_CHANGED` events are fixed, and the HTTP header timeout is 14s for
+Cathay Pacific and other slow first byte sites. Cathay Pacific is only partly
+fixed: the longer header timeout helps, but first byte can still take 8 to 10
+seconds from the Azure vantage.
+
+### 7.5 Multi nameserver country anchors and IDN country labels: **Implemented (PR #77)**
+
+Up to 3 nameservers are used per ccTLD, and a country anchor is DOWN only when
+all fail. IDN ccTLD anchors now carry real country labels instead of `XN`. The
+61 IDN country code TLDs got their real country while the 90 IDN generic TLDs
+stay `XN` (not a country, Region unknown).
+
+### 7.6 IODA feed header timeout: **Implemented (PR #72)**
+
+The IODA feed header timeout was raised to 45s because the feed answers slowly.
+
+### 7.7 Bundled SVG country flags: **Implemented (PR #80)**
+
+flag-icons 7.6.0 (MIT) is embedded in the binary and served by the app at `/flag/{cc}.svg`. The flags are used on tiles, country groups, target detail, the atlas and the Tor exit footer. The licence is recorded in `THIRD_PARTY_NOTICES.md`, and a guardrail test covers every SVG.
+
+### 7.8 Target logos: **Implemented (PR #81, migration 0028)**
+
+Each http target gets one polite `GET /favicon.ico` from its own origin through the normal probe path. The fetch has a 64 KB cap and a 5 second timeout, uses the same origin only, accepts sniffed image types only, and caches for 30 days (7 days after a failure). Logos are served from `/logo/{id}` with the generated icon as the fallback. `NETWEATHER_LOGOS=false` disables the feature. `docs/ACCEPTABLE_USE.md` was updated with the owner's approval.
+
+### 7.9 Quarantine of never-up targets: **Implemented**
+
+A DOWN target with at least one probe but no up observation on record is shown
+with a `NEVER UP` badge and counted as `Quarantined`, not `DOWN`, so a target
+that has never worked cannot inflate the outage total. A target that has not
+been probed yet stays `UNKNOWN`, and a target with an up observation keeps its
+normal stage badge. The live count uses the same rule as the server-rendered
+count. The quarantine is a presentation rule derived from the existing state
+row; it does not change the stored state or the classifier.
+
+### 7.10 Per feed overrides: **Implemented**
+
+**Outcome:** an operator can tune one slow or chatty feed without changing the
+compiled cadence for every feed.
+
+- `NETWEATHER_FEED_INTERVALS` and `NETWEATHER_FEED_TIMEOUTS` accept a comma list
+  of `feed=duration` entries, keyed by the `NETWEATHER_FEEDS` name (`ioda`,
+  `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`,
+  `azure-status`, `atlas`, `ris-live`). The interval bounds are 1m–24h and the
+  request deadline bounds are 5s–5m; an invalid or out-of-range entry is a
+  startup warning and the compiled default stays in force.
+- The timeout override rebuilds only that feed's client, so the guarded dialer,
+  TLS floor, redirect policy, and body caps are unchanged. A header wait never
+  exceeds the overall deadline.
+- Acceptance: `TestBuildFeedPollersAppliesPerFeedOverrides` and the
+  `ioda-level` override branch cover valid, malformed, and out-of-range entries
+  offline.
+
+### 7.11 Open items
+
+| Item | Status | Reason |
+|---|---|---|
+| Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
+| Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
+| Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Implemented** | `svc-booking`, `svc-reddit`, `svc-wayfair`, `svc-ap`, `svc-vodafone`, and `svc-acer` use `/robots.txt` directly. An `http` probe that a bot wall classifies `BLOCKED` now retries the same origin once with `GET /robots.txt`; a `200` or `404` there records `UP_REACHABILITY` with the fallback named, while any other answer keeps the original `BLOCKED` result. The fallback is same-origin, GET-only, skips a target already on `/robots.txt`, and never turns a challenge into a clean `UP`. |
+| Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
+| Deploy files PR for the feed environment variables | **Implemented** | The Helm values and raw Kubernetes manifest carry the feed list, cadence and timeout overrides, IODA lookback and level limit, provider endpoints, and the statuspage, Atlas, and RIS inputs. Empty defaults keep feeds opt-in; the manifest's Radar and Atlas credentials are optional secret references |
+| Atlas sections header navigation | **Implemented** | The duplicate section jump list is removed from the Atlas header. The page keeps its section ids and the map, board, search, and detail panels as the primary path, and an offline page test pins the absence of the header nav |
+| `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
+| k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
+
+### 7.12 Faster IODA lookback tuning: **Implemented (PR #90)**
+
+`NETWEATHER_IODA_LOOKBACK` bounds the events and summary window to 24h by
+default (1h–24h). Operators can set a shorter window so the slow feed answers
+faster, and invalid values warn and keep the default. PR #72 raised the timeout;
+a shorter `from` window also keeps the response small. Offline tests cover the
+query window and both pollers.
+
+### 7.13 Target sanity check: **Implemented**
+
+`netweather seed --check` probes new or changed targets before writing them. It
+resolves and dials through the same guarded instruments as the monitor, verifies
+the expected HTTP status, and refuses the whole seed when any target fails, so a
+typo or a dead endpoint does not become a scheduled probe. Existing unchanged
+targets are skipped, `--check --diff` is a check-only preview, and the default
+seed path stays offline and unchanged.
+
+Acceptance: offline tests use the fake internet for a healthy target, an
+unexpected status, a transport failure, and a broken TLS handshake, plus
+command-path tests that prove a failed check writes no targets and an unchanged
+target is not re-probed.
+
+### 7.14 Per vantage measurability: **Implemented, optional follow ups open**
+
+Measurability moves from the single `target.measurability` column to
+`target_state`, so each vantage carries its own calibration and one vantage's
+bot wall cannot speak for another. The primary `local` vantage keeps writing
+the transitional `target.measurability` alias, but readers use `target_state`.
+
+1. Stale Tor vantage handling at startup: **done (PR #93)**.
+2. Migration `0029` plus store write and read plumbing: **done (PR #96)**.
+3. Refresh and classifier rules (corroboration and timeout): **done (PR #98)**. Maintenance refreshes every enabled vantage; the 80% BLOCKED rule is per vantage; a confirmed up/up_reachability corroborator marks a BLOCKED or timing-out vantage unmeasurable; and the primary flips only for a wall or a post-TLS stall, not a clean connect timeout.
+4. Query cutover off the `target.measurability` alias: **done (PR #99)**.
+   Health, coverage, verdict, scope sampling, the board snapshot, metrics, and
+   the doctor read the query vantage's `target_state.measurability`; a missing
+   per-vantage row reads as `ok`. The `local` alias is still written.
+5. `skip_vantages` configuration: **Implemented (PR #97)**. A target can be
+   omitted from listed vantage ids or kinds (`tor`, `local`) at load and on
+   reload, including before the Tor selection cap. It is config-only and adds
+   no database column.
+6. UI and API exposure of per vantage measurability: **Implemented (PR #100)**.
+   The store's vantage reader carries the calibration, reason, and change time.
+   The drawer shows a measurability column and the escaped reason without
+   replacing the primary state heading, and the quiet section names the rendered
+   vantage, default `local`. Both target endpoints put `measurability`, and a
+   non empty `measurability_reason`, on each vantage row, while the top level
+   field follows the request vantage.
+7. Optional follow ups: **Implemented**. The target level alias is dropped
+   (migration `0030`); every reader and writer uses `target_state`. The footer
+   now counts unmeasurable targets per Tor exit from that same row, without
+   changing the target total or adding a schema change. The 25 target Tor
+   budget is spent on measurable hosts first: a target the exit has calibrated
+   as unmeasurable moves behind measurable and not-yet-calibrated hosts, with
+   id order as the stable tie-break, so a wall cannot take a slot from a host
+   the exit can actually see.
+
+Acceptance so far: offline tests cover the migration backfill, a local
+refresh, a non-primary refresh that leaves the alias and local row alone,
+corroboration in both directions, a wall or timeout lifting at one vantage
+without touching another, the conservative primary stall and connect-timeout
+cases, the all-vantage wrapper, unknown `skip_vantages` ids rejected at load,
+and skipped targets omitted from the matching work list. The query cutover is
+covered by a Tor-only and a local-only wall fixture across the board, health,
+coverage, verdict, scope, metrics, and doctor readers. UI and API exposure is
+covered by store, web, and API tests for a target that is unmeasurable only on
+Tor and ok on local, the escaped reason, the quiet section naming, the request
+vantage alias, and the per exit footer count that stays quiet at zero. The Tor
+selection order is covered offline for known unmeasurable hosts, a partially
+filled cap, an empty calibration, and the per-vantage store read.
+
+### 7.15 Corridors on real in-city endpoints and Tor exit use (Greg, Dec 7, 2026)
+
+| Item | Status |
+|---|---|
+| Corridors on real in-city endpoints ([#159](https://github.com/Greg-2600/netweather/issues/159)) | **Planned:** replace the CDN-fronted websites with servers that really sit in the named cities, RIPE Atlas anchors first as DESIGN.md section 9 already recommends, and require TCP on 80 or 443. Keep corridor ids stable so history continues, handle the baseline change cleanly, add a plain one sentence explanation above the table, show the vantage used for each row, and update DESIGN.md section 9 and the README. |
+| Tor exit use in prod and corridors ([#160](https://github.com/Greg-2600/netweather/issues/160)) | **Planned:** verify in prod that all six pinned Tor exits are up, carrying probe traffic, and producing results, and fix any that sit idle or broken. For corridors, time the path through a pinned exit in or near the "from" region toward an anchor in the "to" region where one fits, otherwise use the direct path labeled honestly, keep the baseline on the same exit and path, and respect docs/ACCEPTABLE_USE.md and the daily byte budget without changing NETWEATHER_DAILY_MB. |
+
+---
+
+## 8. How work is accepted
 
 1. `go run ./internal/devtool verify` is green (format, vet, lint, tests,
    coverage gates, build).

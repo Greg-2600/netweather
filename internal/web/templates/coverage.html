@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -21,7 +22,7 @@
     <a class="nav" href="/map">Map</a>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">Coverage</h1>
     <p class="muted" data-testid="coverage-summary">
       {{.Measurable}} of {{.Total}} targets measurable ({{.Coverage}}).
@@ -62,7 +63,7 @@
     <h2 class="section-title">Trend</h2>
     {{if .Trend}}
     <table class="probes" data-testid="coverage-trend">
-      <thead><tr><th>Day</th><th>Coverage</th><th>Measured</th></tr></thead>
+      <thead><tr><th scope="col">Day</th><th scope="col">Coverage</th><th scope="col">Measured</th></tr></thead>
       <tbody>
         {{range .Trend}}
         <tr data-testid="trend-row">
@@ -80,7 +81,7 @@
     <h2 class="section-title">Blind spots</h2>
     {{if .BlindSpots}}
     <table class="probes" data-testid="blind-spots">
-      <thead><tr><th>Kind</th><th>Value</th><th>Measured</th><th>Total</th><th>Coverage</th></tr></thead>
+      <thead><tr><th scope="col">Kind</th><th scope="col">Value</th><th scope="col">Measured</th><th scope="col">Total</th><th scope="col">Coverage</th></tr></thead>
       <tbody>
         {{range .BlindSpots}}
         <tr data-testid="blind-spot" data-kind="{{.Kind}}" data-value="{{.Value}}">
@@ -107,7 +108,7 @@
     <h2 class="section-title">Sectors</h2>
     {{if .Sectors}}
     <table class="probes" data-testid="sector-coverage">
-      <thead><tr><th>Sector</th><th>Measured</th><th>Total</th><th>Coverage</th></tr></thead>
+      <thead><tr><th scope="col">Sector</th><th scope="col">Measured</th><th scope="col">Total</th><th scope="col">Coverage</th></tr></thead>
       <tbody>
         {{range .Sectors}}
         <tr data-testid="sector-row" data-measurable="{{.Measured}}"{{if .Low}} class="low-coverage"{{else if .Small}} class="small-coverage"{{end}}>
@@ -126,7 +127,7 @@
     <h2 class="section-title">Stale targets</h2>
     {{if .Stale}}
     <table class="probes" data-testid="stale-targets">
-      <thead><tr><th>Host</th><th>State</th><th>Last probe</th><th>Age</th></tr></thead>
+      <thead><tr><th scope="col">Host</th><th scope="col">State</th><th scope="col">Last probe</th><th scope="col">Age</th></tr></thead>
       <tbody>
         {{range .Stale}}
         <tr data-testid="stale-row">

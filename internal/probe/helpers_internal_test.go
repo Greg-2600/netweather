@@ -58,6 +58,22 @@ func TestExchangeTCPErrorBranches(t *testing.T) {
 	}
 }
 
+func TestAttemptTimeoutKeepsAMillisecondFloor(t *testing.T) {
+	t.Parallel()
+
+	if got := attemptTimeout(time.Second, 1); got != time.Second {
+		t.Fatalf("single attempt timeout = %v, want 1s", got)
+	}
+	if got := attemptTimeout(4*time.Millisecond, 2); got != 2*time.Millisecond {
+		t.Fatalf("split timeout = %v, want 2ms", got)
+	}
+	// Retrying a tiny budget cannot shrink a probe below a millisecond: that
+	// would turn a guardrailed five-second query into a flurry of micro-probes.
+	if got := attemptTimeout(time.Millisecond, 2); got != time.Millisecond {
+		t.Fatalf("floored timeout = %v, want 1ms", got)
+	}
+}
+
 func TestDoNSErrorsNeedNoPrivileges(t *testing.T) {
 	t.Parallel()
 

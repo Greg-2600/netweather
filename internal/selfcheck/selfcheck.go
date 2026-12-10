@@ -136,15 +136,24 @@ func (r *Runner) Record(ctx context.Context, sink interface {
 },
 ) ([]Result, error) {
 	results := r.Run(ctx)
+	return results, r.RecordResults(ctx, sink, results)
+}
+
+// RecordResults persists already-run results. It lets a caller keep a fuller
+// value than the one this run observed before the row is written.
+func (r *Runner) RecordResults(ctx context.Context, sink interface {
+	RecordSelfCheck(ctx context.Context, c store.SelfCheck) error
+}, results []Result,
+) error {
 	for _, res := range results {
 		if err := sink.RecordSelfCheck(ctx, store.SelfCheck{
 			TS: res.At, Check: res.Check, OK: res.OK,
 			Value: res.Value, Detail: res.Detail,
 		}); err != nil {
-			return results, err
+			return err
 		}
 	}
-	return results, nil
+	return nil
 }
 
 func (r *Runner) now() time.Time {
@@ -350,6 +359,64 @@ func MTUCheck(interfaces func() ([]net.Interface, error)) Check {
 	}
 }
 
+// DefaultResolveHosts are the well known names the resolve check tries. A
+// failure of one name is not a failure of the check; only losing all of them
+// means the monitor cannot resolve names.
+var DefaultResolveHosts = []string{"www.cloudflare.com", "example.com", "www.wikipedia.org"}
+
+// ResolveCheck proves hostname resolution through the same resolver path the
+// probes use. The caller passes the netx dialer's CheckHost method, so this
+// check measures the system resolver instead of a private resolver that could
+// keep working while every hostname probe fails.
+//
+// It fails only when none of the names resolve. One failing name can be a
+// registration or authority problem at that name, not a broken monitor path.
+func ResolveCheck(resolve func(context.Context, string) ([]netip.Addr, error), hosts []string) Check {
+	return Check{
+		Name: "resolve",
+		Run: func(ctx context.Context) (bool, string, string, error) {
+			if resolve == nil {
+				return false, "", "resolver is not configured", nil
+			}
+			if len(hosts) == 0 {
+				hosts = DefaultResolveHosts
+			}
+
+			resolved := 0
+			total := 0
+			details := make([]string, 0, len(hosts))
+			for _, host := range hosts {
+				host = strings.TrimSpace(host)
+				if host == "" {
+					continue
+				}
+				total++
+				addrs, err := resolve(ctx, host)
+				if err != nil {
+					details = append(details, host+": "+errText(err))
+					continue
+				}
+				if len(addrs) == 0 {
+					details = append(details, host+": no addresses")
+					continue
+				}
+				resolved++
+				details = append(details, host+": resolved")
+			}
+			if total == 0 {
+				return false, "", "no hostnames configured", nil
+			}
+
+			value := fmt.Sprintf("%d/%d names resolved", resolved, total)
+			detail := strings.Join(details, "; ")
+			if resolved == 0 {
+				return false, value, detail, nil
+			}
+			return true, value, detail, nil
+		},
+	}
+}
+
 // Port53Check proves both transports to a resolver on port 53 work.
 //
 // A blocked port 53 is the documented false-red source: every DNS anchor times
@@ -453,13 +520,73 @@ func ValueChange(previous, current Result) (bool, string) {
 		current.Check, previous.Value, current.Value)
 }
 
-// VantageChange is ValueChange with the egress wording the operator sees. It is
-// the same rule: a failed or missing observation is not a move.
+// VantageChange reports whether the egress identity moved. The egress value is
+// "ip" when geo or ASN enrichment failed and "ip,AS<n>,<CC>" when it worked, so
+// the same address can appear in two forms. Compare the address always, and
+// compare the ASN and country only when both observations carry them; missing
+// information is not a move. A failed or empty observation is never a change.
 func VantageChange(previous, current Result) (bool, string) {
-	if changed, _ := ValueChange(previous, current); !changed {
+	if !previous.OK || !current.OK {
+		return false, ""
+	}
+	if previous.Value == "" || current.Value == "" {
+		return false, ""
+	}
+
+	prevIP, prevASN, prevCC := splitEgress(previous.Value)
+	curIP, curASN, curCC := splitEgress(current.Value)
+	if prevIP != curIP {
+		return true, fmt.Sprintf("egress changed from %s to %s", previous.Value, current.Value)
+	}
+	if prevASN == "" || prevCC == "" || curASN == "" || curCC == "" {
+		return false, ""
+	}
+	if prevASN == curASN && prevCC == curCC {
 		return false, ""
 	}
 	return true, fmt.Sprintf("egress changed from %s to %s", previous.Value, current.Value)
+}
+
+// KeepFullestEgress preserves the fullest known tuple for the same address. A
+// later run whose lookup failed records the bare address, but that is not a
+// reason to forget the ASN and country already learned for it. A different
+// address or a failed current observation keeps the current result.
+func KeepFullestEgress(previous, current Result) Result {
+	if !previous.OK || !current.OK {
+		return current
+	}
+	prevIP, prevASN, prevCC := splitEgress(previous.Value)
+	curIP, curASN, curCC := splitEgress(current.Value)
+	if prevIP == "" || prevIP != curIP {
+		return current
+	}
+	if egressParts(prevASN, prevCC) > egressParts(curASN, curCC) {
+		current.Value = previous.Value
+	}
+	return current
+}
+
+func splitEgress(value string) (ip, asn, country string) {
+	parts := strings.Split(value, ",")
+	ip = strings.TrimSpace(parts[0])
+	if len(parts) > 1 {
+		asn = strings.TrimSpace(parts[1])
+	}
+	if len(parts) > 2 {
+		country = strings.TrimSpace(parts[2])
+	}
+	return ip, asn, country
+}
+
+func egressParts(asn, country string) int {
+	n := 0
+	if asn != "" {
+		n++
+	}
+	if country != "" {
+		n++
+	}
+	return n
 }
 
 // traceField reads one key=value line from a Cloudflare trace response.

@@ -301,6 +301,6 @@ var aliasReasons = map[string]string{
 	"TF": "French Southern Territories, subantarctic",
 	"TK": "Tokelau, New Zealand territory",
 	"UK": "United Kingdom ccTLD alias for GB",
-	"XN": "IDN ccTLD pseudo-code, not a country",
+	"XN": "bucket for IDN generic TLDs not tied to a country",
 	"YT": "Mayotte, French overseas department",
 }

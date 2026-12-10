@@ -2,6 +2,8 @@ package board
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
 	"github.com/Greg-2600/netweather/internal/store"
 )
@@ -23,43 +25,64 @@ func (s *StoreSource) Snapshot(ctx context.Context) ([]Target, error) {
 
 	out := make([]Target, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Target{
-			ID:                   r.ID,
-			Name:                 r.Name,
-			Host:                 r.Host,
-			Class:                r.Class,
-			Sector:               r.Sector,
-			Country:              r.Country,
-			State:                r.State,
-			Since:                r.Since,
-			Stage:                r.Stage,
-			ErrorClass:           r.ErrorClass,
-			HTTPStatus:           r.HTTPStatus,
-			Port:                 r.Port,
-			Probe:                r.Probe,
-			Tier:                 r.Tier,
-			IntervalS:            r.IntervalS,
-			ASN:                  r.ASN,
-			Prefix:               r.Prefix,
-			CDN:                  r.CDN,
-			ASCountry:            r.ASCountry,
-			ASName:               r.ASName,
-			IXNames:              r.IXNames,
-			Measurability:        r.Measurability,
-			StatusURL:            r.StatusURL,
-			CertIssuer:           r.CertIssuer,
-			CertNotAfter:         r.CertNotAfter,
-			CertPinned:           r.CertPinned,
-			CertChainLen:         r.CertChainLen,
-			CertIntermediateSPKI: r.CertIntermediateSPKI,
-			CertLeafFingerprint:  r.CertLeafFingerprint,
-			DNSVerdict:           r.DNSVerdict,
-			DNSConfidence:        r.DNSConfidence,
-			DNSDetail:            r.DNSDetail,
-			DNSAt:                r.DNSAt,
-		})
+		out = append(out, targetFromRow(r))
 	}
 	return out, nil
+}
+
+// LookupTarget reads one enabled target with the same fields Snapshot exposes,
+// so the icon and logo routes do not pay for the whole fleet.
+func (s *StoreSource) LookupTarget(ctx context.Context, id string) (Target, bool, error) {
+	row, err := s.Store.TargetByID(ctx, s.Vantage, id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Target{}, false, nil
+	case err != nil:
+		return Target{}, false, err
+	default:
+		return targetFromRow(row), true, nil
+	}
+}
+
+func targetFromRow(r store.TargetRow) Target {
+	return Target{
+		ID:                   r.ID,
+		Name:                 r.Name,
+		Host:                 r.Host,
+		Class:                r.Class,
+		Sector:               r.Sector,
+		Country:              r.Country,
+		State:                r.State,
+		Since:                r.Since,
+		LastUp:               r.LastUp,
+		Stage:                r.Stage,
+		ErrorClass:           r.ErrorClass,
+		HTTPStatus:           r.HTTPStatus,
+		Detail:               r.Detail,
+		Port:                 r.Port,
+		Probe:                r.Probe,
+		Tier:                 r.Tier,
+		IntervalS:            r.IntervalS,
+		ASN:                  r.ASN,
+		Prefix:               r.Prefix,
+		CDN:                  r.CDN,
+		ASCountry:            r.ASCountry,
+		ASName:               r.ASName,
+		IXNames:              r.IXNames,
+		Measurability:        r.Measurability,
+		StatusURL:            r.StatusURL,
+		CertIssuer:           r.CertIssuer,
+		CertNotAfter:         r.CertNotAfter,
+		CertPinned:           r.CertPinned,
+		CertChainLen:         r.CertChainLen,
+		CertIntermediateSPKI: r.CertIntermediateSPKI,
+		CertLeafFingerprint:  r.CertLeafFingerprint,
+		DNSVerdict:           r.DNSVerdict,
+		DNSConfidence:        r.DNSConfidence,
+		DNSDetail:            r.DNSDetail,
+		DNSAt:                r.DNSAt,
+		HasLogo:              r.HasLogo,
+	}
 }
 
 // Subscribe implements Watcher. Without a broadcaster the board still renders;

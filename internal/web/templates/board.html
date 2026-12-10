@@ -32,27 +32,20 @@
     {{end}}
     {{if .Health.OK}}
     <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip" data-score="{{.Health.Score}}"
-       title="Internet Health Index: {{.Health.Score}} of 100">IHI {{.Health.Score}}</a>
+       aria-label="Health index {{.Health.Score}} of 100, higher is healthier"
+       title="{{.Health.Score}} of 100. {{template "ihi-explainer"}}">Health index {{.Health.Score}}</a>
     {{else if .Health.Note}}
-    <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip" title="{{.Health.Note}}">IHI -</a>
+    <a class="nav ihi-chip" href="/ihi" data-testid="ihi-chip"
+       aria-label="Health index unavailable. {{.Health.Note}}"
+       title="{{.Health.Note}} {{template "ihi-explainer"}}">Health index -</a>
     {{end}}
     <span class="muted small" data-testid="version">{{.Version}}</span>
-    {{if or .CSRF .Control}}
+    {{if .CSRF}}
     <div class="controls">
-      {{if .Control}}
-      <form method="post" action="{{if .Paused}}/resume{{else}}/pause{{end}}">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit" class="link" data-testid="probe-toggle">
-          {{if .Paused}}Resume probing{{else}}Pause probing{{end}}
-        </button>
-      </form>
-      {{end}}
-      {{if .CSRF}}
       <form method="post" action="/logout">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button type="submit" class="link" data-testid="logout">Sign out</button>
       </form>
-      {{end}}
     </div>
     {{end}}
   </header>
@@ -63,7 +56,9 @@
   </p>
   {{end}}
 
-  {{if eq .Verdict.Verdict "STALE"}}
+  {{if .BudgetNote}}
+  <p class="banner" data-testid="budget-banner" role="status">{{.BudgetNote}}</p>
+  {{else if eq .Verdict.Verdict "STALE"}}
   <p class="banner" data-testid="stale-banner" role="status">
     The monitor is not probing: {{.Verdict.Detail}}. The tiles show the last measurements.
   </p>
@@ -152,10 +147,6 @@
     </p>
     {{end}}
 
-    {{if .BudgetNote}}
-    <p class="banner" data-testid="budget-banner" role="status">{{.BudgetNote}}</p>
-    {{end}}
-
     {{if .TorBudget}}
     <p class="muted small" data-testid="tor-budget">{{.TorBudget}}</p>
     {{end}}
@@ -220,28 +211,14 @@
       <details class="sector{{if .Muted}} muted-group{{end}}" data-testid="sector" data-sector="{{.Name}}" {{if not .Healthy}}open{{end}}>
         <summary class="sector-title {{.WorstCls}}">
           <span class="glyph" aria-hidden="true">{{.Glyph}}</span>
+          {{if .Flag}}<span data-testid="sector-flag">{{template "group-mark" .}}</span>{{else}}{{template "group-mark" .}}{{end}}
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
+          {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}
+          {{with .LongestDown}}{{if .Known}}<span class="sector-down-age" data-testid="sector-longest-down">longest down <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="since {{.Title}}">{{.Ago}}</time></span>{{end}}{{end}}
           <span class="sector-worst">{{.Worst}}</span>
         </summary>
-        <div class="tiles">
-          {{range .Targets}}
-          <a class="tile {{.Class}}{{if .Local}} local-path{{end}}"
-             href="/targets/{{.ID}}"
-             data-testid="tile"
-             data-target="{{.Host}}"
-             data-state="{{.State}}"
-             aria-label="{{.Aria}}">
-            <img class="favicon" src="{{.Icon}}" alt="" aria-hidden="true" loading="lazy" width="32" height="32">
-            <span class="name">{{.Name}}</span>
-            <span class="host">{{.Host}}</span>
-            {{if .Spark}}<span class="tile-spark mono" data-testid="tile-spark"
-                  title="24-hour availability shape" aria-hidden="true">{{.Spark}}</span>{{end}}
-            <span class="state"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> <span class="state-text">{{.Text}}</span>{{if .Local}} <span class="local-path-label" data-testid="local-path">your connection</span>{{end}}</span>
-            {{if .Badge}}<span class="badge" title="{{.BadgeTitle}}" data-testid="tile-badge">{{.Badge}}</span>{{end}}
-          </a>
-          {{end}}
-        </div>
+        {{template "group-tiles" .}}
         {{if .Hidden}}
         <p class="muted small group-more" data-testid="group-more">
           {{.Hidden}} more not shown.
@@ -258,6 +235,8 @@
   <p class="muted small footer-nav" data-testid="diagnostics-link">
     <a href="/diagnostics">Diagnostics</a> - log ring, backpressure, and active debug scopes.
   </p>
+  {{template "tor-footer" .TorFooter}}
+  <script src="/static/age.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

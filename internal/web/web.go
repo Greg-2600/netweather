@@ -83,6 +83,9 @@ type Deps struct {
 	// seed or config payload that produced it (THREAT_MODEL.md T35). Nil omits
 	// the panel rather than implying the target has no source.
 	Provenance ProvenanceReader
+	// Logos serves a cached target favicon from this instance. Nil falls back
+	// to the generated icon for every target.
+	Logos LogoReader
 	// Fleet supplies the overview line's judged health and learned band. Nil
 	// omits the line rather than inventing a band.
 	Fleet FleetReader
@@ -105,6 +108,10 @@ type Deps struct {
 	// is not configured; a configured budget is shown so a paused corroboration
 	// source is visible (DESIGN.md §5.7).
 	TorBudget BudgetState
+	// TorExits supplies the Tor vantages actually in use, by exit country, for
+	// the footer disclosure. Nil means Tor probing is not active in this
+	// process; the footer then says so rather than listing anything.
+	TorExits TorExitReader
 	// IncidentWatcher wakes the UI stream when an incident opens or closes.
 	IncidentWatcher board.Watcher
 	Coverage        Coverage
@@ -280,6 +287,13 @@ type ProvenanceReader interface {
 	TargetSources(ctx context.Context, targetID string) ([]store.TargetSource, error)
 }
 
+// LogoReader supplies a cached, verified favicon. The bool is false when no
+// successful image is stored, which makes the route fall back to the generated
+// icon.
+type LogoReader interface {
+	CachedLogo(ctx context.Context, targetID string) (contentType string, data []byte, ok bool, err error)
+}
+
 // TargetControl stops probing one target at runtime. probe netx/agent satisfy
 // it through the closure in cmd/netweather. Nil disables the action with a
 // stated reason rather than a silent success.
@@ -356,15 +370,24 @@ type IncidentAnnotator interface {
 	AnnotateIncident(ctx context.Context, id, annotation string, at time.Time) error
 }
 
-// Control is the probe kill switch, shared with the API.
+// TorExitReader lists the Tor vantages with their exit country, how many targets
+// were probed through each, and the newest probe. It never carries an exit
+// address.
+type TorExitReader interface {
+	TorExits(ctx context.Context) ([]store.TorExit, error)
+}
+
+// Control reports the probe kill switch state, which the API owns. The browser
+// surface only displays it: there is no pause or resume control in the UI.
 type Control interface {
-	Pause()
-	Resume()
 	Paused() bool
 }
 
 func loadTemplates() (*template.Template, error) {
-	return template.ParseFS(templateFS, "templates/*.html")
+	return template.New("").Funcs(template.FuncMap{
+		"flagURL": flagURL,
+		"inc":     func(i int) int { return i + 1 },
+	}).ParseFS(templateFS, "templates/*.html")
 }
 
 var errNoSource = errors.New("web: Source is required")

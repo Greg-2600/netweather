@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver, no cgo
@@ -36,6 +37,15 @@ type Store struct {
 	// boundary decides what a transition means and logs once. It is set at
 	// startup and read by the single writer path, so it needs no lock.
 	OnTransition func(Transition)
+
+	// foldMu serializes Fold and guards the two watermarks. They let the
+	// ten-minute maintenance pass re-aggregate only the buckets that can still
+	// change instead of the whole 48h/7d self-heal window on every tick. The
+	// watermarks are intentionally in memory: a restart falls back to the full
+	// window once, which is the self-heal behaviour.
+	foldMu     sync.Mutex
+	foldedHour time.Time
+	foldedDay  time.Time
 }
 
 // Open creates or opens the database at path, applies pragmas, and migrates.

@@ -1,0 +1,117 @@
+rule_files:
+  - rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="netweather",namespace="netweather"}'
+        values: '1+0x20'
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '1+0x20'
+      - series: 'netweather_incidents_open{job="netweather",namespace="netweather"}'
+        values: '3+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NetweatherDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: NetweatherHealthzFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: NetweatherIncidentsOpenRising
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="netweather",namespace="netweather"}'
+        values: '0+0x20'
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetweatherDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: netweather
+              namespace: netweather
+            exp_annotations:
+              summary: netweather metrics are missing or the target is down
+              description: The netweather scrape target has been down or absent
+                for 5m. This also fires on a 401/auth failure, when metrics are
+                disabled, or when no ServiceMonitor is selected.
+
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetweatherDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: netweather
+              namespace: netweather
+            exp_annotations:
+              summary: netweather metrics are missing or the target is down
+              description: The netweather scrape target has been down or absent
+                for 5m. This also fires on a 401/auth failure, when metrics are
+                disabled, or when no ServiceMonitor is selected.
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="netweather",namespace="netweather"}'
+        values: '1+0x20'
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NetweatherHealthzFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: netweather
+              deployment: netweather
+            exp_annotations:
+              summary: netweather has no available replicas
+              description: The deployment has had zero available replicas for 5m.
+                A pod only counts as available while its readiness probe on
+                /healthz passes. This needs kube-state-metrics; the independent
+                external check is the uptime workflow.
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="netweather",namespace="netweather"}'
+        values: '1+0x40'
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '1+0x40'
+      - series: 'netweather_incidents_open{job="netweather",namespace="netweather"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: NetweatherIncidentsOpenRising
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              job: netweather
+              namespace: netweather
+            exp_annotations:
+              summary: netweather open incidents are rising
+              description: Open incidents rose by at least 10 over the last hour
+                and stayed elevated for 15m. The threshold of 10 is a starting
+                point for the maintainer to tune; drop this alert if it is not
+                wanted.
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="netweather",namespace="netweather"}'
+        values: '0x3 1x20'
+      - series: 'kube_deployment_status_replicas_available{namespace="netweather",deployment="netweather"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: NetweatherDown
+        exp_alerts: []

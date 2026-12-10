@@ -3,23 +3,30 @@
 (() => {
   "use strict";
 
-  const conn = document.querySelector('[data-testid="connection"]');
   const tiles = new Map();
 
-  document.querySelectorAll('[data-testid="tile"]').forEach((el) => {
-    tiles.set(el.dataset.target, el);
-  });
+  // The board markup can be replaced when the grouping lens changes. Look the
+  // nodes up again rather than keeping the ones from the first render.
+  function indexTiles() {
+    tiles.clear();
+    document.querySelectorAll('[data-testid="tile"]').forEach((el) => {
+      tiles.set(el.dataset.target, el);
+    });
+  }
 
   function setConnection(state, text) {
+    const conn = document.querySelector('[data-testid="connection"]');
     if (!conn) return;
     conn.dataset.state = state;
     conn.textContent = text;
   }
 
+  indexTiles();
+
   function recount() {
     const counts = new Map();
     for (const el of tiles.values()) {
-      const s = el.dataset.state;
+      const s = el.dataset.quarantine === "true" ? "quarantined" : el.dataset.state;
       counts.set(s, (counts.get(s) || 0) + 1);
     }
     document.querySelectorAll("[data-count-state], [data-live-count-state]").forEach((chip) => {
@@ -31,12 +38,31 @@
     });
   }
 
+  function isUp(state) {
+    return state === "up" || state === "up_reachability";
+  }
+
   function applyState(d) {
     const el = tiles.get(d.target);
     if (!el) return false;
 
+    const wasUp = isUp(el.dataset.state);
     el.dataset.state = d.state;
     el.className = "tile " + d.class;
+    if (d.quarantined) el.dataset.quarantine = "true";
+    else delete el.dataset.quarantine;
+
+    // A tile that stops being up must never stay hidden inside a collapsed
+    // group or up collection: open every enclosing details element.
+    if (wasUp && !isUp(d.state)) {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.tagName === "DETAILS") p.open = true;
+      }
+    }
+    // The "last seen up" timer belongs to a down target only; a live update to
+    // any other state removes it rather than leaving a stale line.
+    const lastUp = el.querySelector(".last-up");
+    if (lastUp) lastUp.hidden = d.state !== "down";
 
     const glyph = el.querySelector(".glyph");
     if (glyph) glyph.textContent = d.glyph;
@@ -56,10 +82,20 @@
 
   if (!window.EventSource) {
     setConnection("retrying", "Live updates unsupported");
+    document.addEventListener("netweather:board-updated", () => {
+      indexTiles();
+      setConnection("retrying", "Live updates unsupported");
+    });
     return;
   }
 
   const es = new EventSource("/events");
+
+  document.addEventListener("netweather:board-updated", () => {
+    indexTiles();
+    if (es.readyState === EventSource.OPEN) setConnection("live", "Live");
+    else setConnection("retrying", "Reconnecting…");
+  });
 
   es.onopen = () => setConnection("live", "Live");
   es.onerror = () => setConnection("retrying", "Reconnecting…");

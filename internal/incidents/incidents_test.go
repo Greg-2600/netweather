@@ -668,3 +668,27 @@ func TestLoopSkipsCorrelationWhileSuppressed(t *testing.T) {
 		t.Fatalf("a skewed clock opened %d incident(s)", opened)
 	}
 }
+
+func TestVisibilityStatesDoNotOpenAnIncident(t *testing.T) {
+	t.Parallel()
+
+	// An UNMEASURABLE observation is visibility, not a target failure. The
+	// store maps only DOWN to Failing, so a whole sector going unmeasurable
+	// must not open an incident.
+	now := time.Now().UTC()
+	obs := make([]store.Observation, 0, 6)
+	for i := 0; i < 6; i++ {
+		obs = append(obs, store.Observation{
+			TargetID: string(rune('a' + i)), Sector: "airline", Stage: "http",
+			Failing: false, IntervalS: 300, LastProbe: now,
+		})
+	}
+
+	_, opened, err := incidents.Evaluate(context.Background(), &fakeSource{obs: obs}, newSink(), "local", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened {
+		t.Fatal("an unmeasurable sector opened an incident")
+	}
+}

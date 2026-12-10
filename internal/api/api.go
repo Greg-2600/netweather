@@ -126,6 +126,14 @@ type VantageStates interface {
 	TargetVantages(ctx context.Context, targetID string) ([]store.VantageState, error)
 }
 
+// FleetVantageStates is the optional fleet-wide form of VantageStates. The
+// store implements it, so the targets list reads every vantage's rows in one
+// query instead of one query per target. A reader without it still works
+// through the per-target fallback.
+type FleetVantageStates interface {
+	AllTargetVantages(ctx context.Context) (map[string][]store.VantageState, error)
+}
+
 // IncidentAnnotator records the operator's ground truth for an incident. It is
 // the hook that turns a stored incident into a labelled example.
 type IncidentAnnotator interface {
@@ -647,6 +655,49 @@ type vantageItem struct {
 	State     string `json:"state"`
 	Since     string `json:"since,omitempty"`
 	LastProbe string `json:"last_probe,omitempty"`
+	// Measurability is this vantage's rolling calibration. A missing row reads
+	// as "ok", and the reason is omitted when the vantage is measurable.
+	Measurability       string `json:"measurability"`
+	MeasurabilityReason string `json:"measurability_reason,omitempty"`
+}
+
+func vantageItemFromState(st store.VantageState) vantageItem {
+	measurability := st.Measurability
+	if measurability == "" {
+		measurability = "ok"
+	}
+	v := vantageItem{
+		ID: st.ID, Kind: st.Kind, Role: st.Role, State: st.State,
+		Country: vantagegeo.Country(st.ID), Continent: vantagegeo.FromVantage(st.ID),
+		Measurability:       measurability,
+		MeasurabilityReason: st.MeasurabilityReason,
+	}
+	if !st.Since.IsZero() {
+		v.Since = st.Since.UTC().Format(time.RFC3339)
+	}
+	if !st.LastProbe.IsZero() {
+		v.LastProbe = st.LastProbe.UTC().Format(time.RFC3339)
+	}
+	return v
+}
+
+// allTargetVantages reads the fleet-wide vantage rows when the configured
+// reader supports them. The bool reports whether the bulk path was attempted:
+// false means the narrow per-target fallback is still needed.
+func (s *server) allTargetVantages(ctx context.Context) (map[string][]store.VantageState, bool) {
+	fleet, ok := s.deps.Vantages.(FleetVantageStates)
+	if !ok {
+		return nil, false
+	}
+	all, err := fleet.AllTargetVantages(ctx)
+	if err != nil {
+		// One failed read is a missing comparison block, the same contract as
+		// a failed per-target read. Log once instead of once per target.
+		s.deps.Logger.Warn("fleet vantages failed",
+			"event", "target_vantages_failed", "component", "http", "error", err)
+		return nil, true
+	}
+	return all, true
 }
 
 // handleTargets is the filtered list. Unknown class/sector/country values are
@@ -674,6 +725,10 @@ func (s *server) handleTargets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "targets unavailable")
 		return
 	}
+
+	// One fleet-wide read when the reader supports it; otherwise fall back to
+	// one query per target for readers that only implement the narrow shape.
+	allVantages, fleetVantages := s.allTargetVantages(r.Context())
 
 	out := make([]targetItem, 0, len(targets))
 	for _, t := range targets {
@@ -704,6 +759,21 @@ func (s *server) handleTargets(w http.ResponseWriter, r *http.Request) {
 		}
 		if !t.Since.IsZero() {
 			item.Since = t.Since.UTC().Format(time.RFC3339)
+		}
+		if fleetVantages {
+			for _, st := range allVantages[t.ID] {
+				item.Vantages = append(item.Vantages, vantageItemFromState(st))
+			}
+		} else if s.deps.Vantages != nil {
+			states, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
+			if err != nil {
+				s.deps.Logger.Warn("target vantages failed",
+					"event", "target_vantages_failed", "component", "http",
+					"target", t.Host, "error", err)
+			}
+			for _, st := range states {
+				item.Vantages = append(item.Vantages, vantageItemFromState(st))
+			}
 		}
 		out = append(out, item)
 	}
@@ -1043,18 +1113,8 @@ func (s *server) serveTarget(w http.ResponseWriter, r *http.Request, id string) 
 				"event", "vantage_comparison_failed", "component", "http",
 				"target", row.Host, "error", err)
 		}
-		for _, state := range states {
-			v := vantageItem{
-				ID: state.ID, Kind: state.Kind, Role: state.Role, State: state.State,
-				Country: vantagegeo.Country(state.ID), Continent: vantagegeo.FromVantage(state.ID),
-			}
-			if !state.Since.IsZero() {
-				v.Since = state.Since.UTC().Format(time.RFC3339)
-			}
-			if !state.LastProbe.IsZero() {
-				v.LastProbe = state.LastProbe.UTC().Format(time.RFC3339)
-			}
-			item.Vantages = append(item.Vantages, v)
+		for _, st := range states {
+			item.Vantages = append(item.Vantages, vantageItemFromState(st))
 		}
 	}
 

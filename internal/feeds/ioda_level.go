@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Greg-2600/netweather/internal/store"
 )
@@ -54,7 +53,7 @@ func (i *IODA) FetchLevels(ctx context.Context) ([]store.CountryLevel, error) {
 	now := i.now()
 	lookback := i.Lookback
 	if lookback <= 0 {
-		lookback = 24 * time.Hour
+		lookback = DefaultIODALookback
 	}
 	limit := i.LevelLimit
 	if limit < MinIODALevelLimit || limit > MaxIODALevelLimit {

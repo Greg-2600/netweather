@@ -37,8 +37,62 @@ spec:
               value: "0.0.0.0:2600"
             - name: NETWEATHER_DATA
               value: /data
-            # The binary's built-in default is the full 1000-target field-trial
+            # The binary's built-in default is the full 1002-target field-trial
             # fleet. Set NETWEATHER_CONFIG here to override it.
+            # Feeds are opt-in. Empty values keep the compiled defaults, so an
+            # operator who sets none polls no feed. Set only what you need.
+            - name: NETWEATHER_FEEDS
+              value: ""
+            - name: NETWEATHER_FEED_INTERVALS
+              value: ""
+            - name: NETWEATHER_FEED_TIMEOUTS
+              value: ""
+            - name: NETWEATHER_IODA_LOOKBACK
+              value: ""
+            - name: NETWEATHER_IODA_LEVEL_LIMIT
+              value: ""
+            - name: NETWEATHER_IODA_SUMMARY_URL
+              value: ""
+            - name: NETWEATHER_IODA_URL
+              value: ""
+            - name: NETWEATHER_STATUSPAGE_URLS
+              value: ""
+            - name: NETWEATHER_ATLAS_MEASUREMENTS
+              value: ""
+            - name: NETWEATHER_ATLAS_URL
+              value: ""
+            - name: NETWEATHER_ATLAS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: netweather-feed-secrets
+                  key: atlas-key
+                  optional: true
+            - name: NETWEATHER_RADAR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: netweather-feed-secrets
+                  key: radar-token
+                  optional: true
+            - name: NETWEATHER_RADAR_URL
+              value: ""
+            - name: NETWEATHER_AWS_STATUS_URL
+              value: ""
+            - name: NETWEATHER_GCP_STATUS_URL
+              value: ""
+            - name: NETWEATHER_AZURE_STATUS_URL
+              value: ""
+            - name: NETWEATHER_RIS_ASNS
+              value: ""
+            - name: NETWEATHER_RIS_URL
+              value: ""
+            - name: NETWEATHER_RIS_STREAM
+              value: ""
+            - name: NETWEATHER_RIS_WS_URL
+              value: ""
+            # Metrics are aggregates only and bearer-protected; Prometheus
+            # scrapes them through deploy/k8s/monitoring.
+            - name: NETWEATHER_METRICS
+              value: "true"
             - name: NETWEATHER_TOR
               value: "true"
             - name: NETWEATHER_TOR_SOCKS

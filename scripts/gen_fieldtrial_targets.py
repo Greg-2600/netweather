@@ -49,10 +49,35 @@ if not ROOT_ZONE:
 # Shared with internal/seed/cctld_names.go so a regeneration keeps the same names.
 REPO = pathlib.Path(__file__).resolve().parent.parent
 NAMES = json.loads((REPO / "internal/seed/cctld_names.json").read_text(encoding="utf-8"))
+COUNTRIES = json.loads((REPO / "internal/seed/cctld_countries.json").read_text(encoding="utf-8"))
+# Delegated labels whose IANA country code is not the label itself.
+COUNTRY_ALIASES = {"uk": "GB"}
+
+
+def is_idn_generic(tld: str) -> bool:
+    return tld.lower().startswith("xn--") and tld.lower() not in COUNTRIES
+
+
+def anchor_name(tld: str, secondary: bool = False) -> str:
+    kind = "generic TLD" if is_idn_generic(tld) else "ccTLD"
+    if secondary:
+        kind += " secondary"
+    return NAMES.get(tld.lower(), tld.upper()) + " " + kind
 
 
 def country_name(tld: str) -> str:
-    return NAMES.get(tld.lower(), tld.upper()) + " ccTLD"
+    return anchor_name(tld)
+
+
+def country_code(tld: str) -> str:
+    # A two-letter TLD is its own ISO country. An IDN label uses the IANA
+    # country table. An IDN label outside that table is a generic TLD, so it
+    # keeps the honest XN label rather than an invented country.
+    if tld.lower() in COUNTRY_ALIASES:
+        return COUNTRY_ALIASES[tld.lower()]
+    if len(tld) == 2 and tld.isalpha() and tld.isascii():
+        return tld.upper()
+    return COUNTRIES.get(tld.lower(), "XN")
 
 # ---------------------------------------------------------------- root zone ---
 
@@ -86,6 +111,23 @@ for f in lines:
     ns_by_tld[name].add(ns)
     if name not in chosen_ns or ns < chosen_ns[name]:
         chosen_ns[name] = ns
+
+def fallback_nameservers(tld: str, primary: str) -> list[str]:
+    """Return up to two delegated fallbacks, preferring another operator.
+
+    The seed parser's plain lexicographic order is still deterministic, but a
+    fallback is only useful when a different operator can answer. The second
+    level domain is the cheap proxy for "another operator" here.
+    """
+    def sld(name: str) -> str:
+        parts = name.split(".")
+        return parts[-2] if len(parts) >= 2 else name
+
+    primary_sld = sld(primary)
+    other = sorted(ns for ns in ns_by_tld.get(tld, set()) if ns != primary and sld(ns) != primary_sld)
+    same = sorted(ns for ns in ns_by_tld.get(tld, set()) if ns != primary and sld(ns) == primary_sld)
+    return (other + same)[:2]
+
 
 # The lexicographically first NS is not always the reachable one. Every name
 # below is an NS record for its TLD in this same root zone, selected after
@@ -313,7 +355,7 @@ SERVICES: list[tuple[str, str, str, str]] = [
     # their history survives.
     ("united", "Skyscanner", "www.skyscanner.com", "airline"),
     ("delta", "WestJet", "www.westjet.com", "airline"),
-    ("american", "Houston, TX hub — IAH airport", "www.flyiah.com", "us/hub"),
+    ("american", "Houston, TX hub — IAH airport", "www.fly2houston.com", "us/hub"),
     ("southwest", "Southwest", "www.southwest.com", "airline"),
     ("jetblue", "JetBlue", "www.jetblue.com", "airline"),
     ("alaska", "Alaska Airlines", "www.alaskaair.com", "airline"),
@@ -614,6 +656,7 @@ SERVICES: list[tuple[str, str, str, str]] = [
     ("govbr", "Government of Brazil", "www.gov.br", "government"),
     ("gobmx", "Government of Mexico", "www.gob.mx", "government"),
     ("govza", "Government of South Africa", "www.gov.za", "government"),
+    ("sars", "South African Revenue Service", "www.sars.gov.za", "government"),
     ("ec", "European Commission", "ec.europa.eu", "government"),
     ("unicef", "UNICEF", "www.unicef.org", "government"),
     ("icrc", "ICRC", "www.icrc.org", "government"),
@@ -626,7 +669,10 @@ SERVICES: list[tuple[str, str, str, str]] = [
     ("unimelb", "University of Melbourne", "www.unimelb.edu.au", "education"),
     ("sydneyu", "University of Sydney", "www.sydney.edu.au", "education"),
     ("uct", "University of Cape Town", "www.uct.ac.za", "education"),
+    # Kept as a certificate canary: www.uonbi.ac.ke presents an incomplete chain
+    # (tls_cert_untrusted), so this target stays in place and is never repointed.
     ("uonbi", "University of Nairobi", "www.uonbi.ac.ke", "education"),
+    ("ku", "Kenyatta University", "www.ku.ac.ke", "education"),
     ("usp", "Universidade de São Paulo", "www.usp.br", "education"),
     ("mcgill", "McGill", "www.mcgill.ca", "education"),
     ("ubc", "UBC", "www.ubc.ca", "education"),
@@ -793,21 +839,27 @@ for tld in sorted(chosen_ns):
     w(f"    qname: {y(tld)}")
     w("    class: country")
     w("    sector: country")
-    w("    country: " + y(tld.upper() if len(tld) == 2 else "XN"))
+    w("    country: " + y(country_code(tld)))
+    fallbacks = fallback_nameservers(tld, ns)
+    if fallbacks:
+        w("    nameservers: [" + ", ".join(y(ns) for ns in fallbacks) + "]")
     w("    tier: 3")
     counts["country"] += 1
 
 # A second observation per selected ccTLD, aimed at a different root-zone NS.
 for tld, ns in SECONDARY_NS:
     w(f"  - id: cctld2-{tld}")
-    w(f"    name: {y(NAMES.get(tld.lower(), tld.upper()) + ' ccTLD secondary')}")
+    w(f"    name: {y(anchor_name(tld, secondary=True))}")
     w(f"    host: {y(ns)}")
     w("    port: 53")
     w("    probe: dns")
     w(f"    qname: {y(tld)}")
     w("    class: country")
     w("    sector: country")
-    w("    country: " + y(tld.upper() if len(tld) == 2 else "XN"))
+    w("    country: " + y(country_code(tld)))
+    fallbacks = fallback_nameservers(tld, ns)
+    if fallbacks:
+        w("    nameservers: [" + ", ".join(y(ns) for ns in fallbacks) + "]")
     w("    tier: 3")
     counts["country"] += 1
 
@@ -872,6 +924,22 @@ SERVICE_PATHS: dict[str, str] = {
     "anz": "/sea",
     "sainsburys": "/Home",
     "zhihu": "/city/en.html",
+    # Bot-wall hosts answer /robots.txt even when the apex is challenged.
+    "booking": "/robots.txt",
+    "reddit": "/robots.txt",
+    "wayfair": "/robots.txt",
+    "ap": "/robots.txt",
+    "vodafone": "/robots.txt",
+    "acer": "/robots.txt",
+}
+
+# Emit operator notes for targets that are deliberately kept despite a known
+# probe result. The same comment is preserved by regeneration.
+SERVICE_COMMENTS: dict[str, list[str]] = {
+    "uonbi": [
+        "# Certificate canary: www.uonbi.ac.ke presents an incomplete chain",
+        "# (tls_cert_untrusted), so this target is kept and must not be repointed.",
+    ],
 }
 
 # Service targets: curated real endpoints.
@@ -880,6 +948,8 @@ for sid, name, host, sector in SERVICES:
     if host in seen_hosts:
         continue
     seen_hosts.add(host)
+    for comment in SERVICE_COMMENTS.get(sid, []):
+        w(f"  {comment}")
     w(f"  - id: svc-{sid}")
     w(f"    name: {y(name)}")
     w(f"    host: {y(host)}")

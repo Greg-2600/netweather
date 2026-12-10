@@ -12,16 +12,18 @@ import "github.com/Greg-2600/netweather/internal/schedule"
 // HTTP list and are set by generated entries such as the ccTLD anchors, so an
 // existing entry keeps its meaning without repeating defaults.
 type Entry struct {
-	ID     string
-	Name   string
-	Host   string
-	URL    string
-	Class  string
-	Sector string
-	Tier   schedule.Tier
-	Port   int
-	Probe  string
-	Query  string
+	ID          string
+	Name        string
+	Host        string
+	URL         string
+	Class       string
+	Sector      string
+	Country     string
+	Tier        schedule.Tier
+	Port        int
+	Probe       string
+	Query       string
+	Nameservers []string
 }
 
 // Default is the shipped starter list. It covers the sectors the product is

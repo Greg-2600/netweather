@@ -37,10 +37,17 @@ type Target struct {
 	Country string
 	State   State
 	Since   time.Time
+	// LastUp is when the target was last observed up. Zero means no up
+	// observation is on record; the UI says so instead of guessing.
+	LastUp time.Time
 	// Last observation, for the tile's corner badge.
 	Stage      string
 	ErrorClass string
 	HTTPStatus int
+	// Detail is the newest probe sentence, for example
+	// "challenge: header:x-amzn-waf-action". The tile uses it to name a bot
+	// challenge. The stored state stays blocked, so this is not an outage.
+	Detail string
 	// Metadata shown in the target drawer.
 	Port          int
 	Probe         string
@@ -73,11 +80,22 @@ type Target struct {
 	DNSConfidence string
 	DNSDetail     string
 	DNSAt         time.Time
+	// HasLogo reports a cached, verified favicon. The tile then uses /logo/{id}
+	// instead of the generated /icon/{id}.svg fallback.
+	HasLogo bool
 }
 
 // Source returns the current board. It must be safe for concurrent use.
 type Source interface {
 	Snapshot(ctx context.Context) ([]Target, error)
+}
+
+// Lookup is an optional Source capability for callers that need one target, not
+// the fleet. The icon and logo routes use it so a page of N tiles costs N point
+// reads instead of N full-fleet snapshots. Sources without it keep working
+// through the Snapshot fallback.
+type Lookup interface {
+	LookupTarget(ctx context.Context, id string) (Target, bool, error)
 }
 
 // Watcher notifies subscribers that the board changed. The channel is a signal,
@@ -118,6 +136,14 @@ func (m *Memory) Snapshot(context.Context) ([]Target, error) {
 		out = append(out, m.byID[id])
 	}
 	return out, nil
+}
+
+// LookupTarget returns one target by id without copying the whole fleet.
+func (m *Memory) LookupTarget(_ context.Context, id string) (Target, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	t, ok := m.byID[id]
+	return t, ok, nil
 }
 
 // Set changes one target's state and notifies watchers. It reports whether the

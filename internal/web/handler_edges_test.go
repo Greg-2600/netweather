@@ -126,27 +126,6 @@ func TestLogoutRejectsGetAndMissingCSRF(t *testing.T) {
 	}
 }
 
-func TestPauseRejectsMethodAndMissingControl(t *testing.T) {
-	t.Parallel()
-
-	ts := newServer(t, "", fixture())
-	client, _ := newClient(t)
-
-	resp, page := getWithAccept(t, client, ts.URL+"/pause", "") //nolint:bodyclose // body() closes it
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("GET /pause status = %d, want 405; body=%q", resp.StatusCode, page)
-	}
-
-	resp, err := client.PostForm(ts.URL+"/pause", url.Values{}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
-	}
-	page = body(t, resp)
-	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(page, "probe control is not configured") {
-		t.Fatalf("POST /pause without control = %d %q, want 503", resp.StatusCode, page)
-	}
-}
-
 func TestPageSourceReadFailures(t *testing.T) {
 	t.Parallel()
 

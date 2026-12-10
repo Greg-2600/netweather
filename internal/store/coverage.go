@@ -211,7 +211,7 @@ const coverageSelect = `
 	SELECT COUNT(*),
 	       COALESCE(SUM(CASE WHEN ts.state IN ('up','up_reachability','degraded','down')
 	                         THEN 1 ELSE 0 END), 0),
-	       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable' THEN 1 ELSE 0 END), 0)
+	       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable' THEN 1 ELSE 0 END), 0)
 	FROM target t
 	LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 	WHERE t.enabled = 1`
@@ -255,7 +255,7 @@ func (s *Store) coverageByClass(ctx context.Context, vantageID string) ([]Covera
 		SELECT t.class, COUNT(*),
 		       COALESCE(SUM(CASE WHEN ts.state IN ('up','up_reachability','degraded','down')
 		                         THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable' THEN 1 ELSE 0 END), 0)
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable' THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 		WHERE t.enabled = 1
@@ -268,7 +268,7 @@ func (s *Store) coverageBySector(ctx context.Context, vantageID string) ([]Cover
 		SELECT COALESCE(t.sector, ''), COUNT(*),
 		       COALESCE(SUM(CASE WHEN ts.state IN ('up','up_reachability','degraded','down')
 		                         THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable' THEN 1 ELSE 0 END), 0)
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable' THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 		WHERE t.enabled = 1
@@ -281,7 +281,7 @@ func (s *Store) coverageByCountry(ctx context.Context, vantageID string) ([]Cove
 		SELECT COALESCE(t.country, ''), COUNT(*),
 		       COALESCE(SUM(CASE WHEN ts.state IN ('up','up_reachability','degraded','down')
 		                         THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable' THEN 1 ELSE 0 END), 0)
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable' THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 		WHERE t.enabled = 1 AND t.country IS NOT NULL AND t.country <> ''
@@ -294,7 +294,7 @@ func (s *Store) coverageByASN(ctx context.Context, vantageID string) ([]Coverage
 		SELECT CAST(t.asn AS TEXT), COUNT(*),
 		       COALESCE(SUM(CASE WHEN ts.state IN ('up','up_reachability','degraded','down')
 		                         THEN 1 ELSE 0 END), 0),
-		       COALESCE(SUM(CASE WHEN t.measurability = 'unmeasurable' THEN 1 ELSE 0 END), 0)
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable' THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
 		WHERE t.enabled = 1 AND t.asn IS NOT NULL AND t.asn > 0

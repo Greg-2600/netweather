@@ -25,6 +25,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
 | `GET /api/v1/control`, `POST /api/v1/pause`, `POST /api/v1/resume` | **implemented** - the probe kill switch |
 | `GET /api/v1/targets/{id}/probes` | **implemented** - recent raw observations for one target |
+| `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
@@ -34,6 +35,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /metrics` | **implemented** - aggregate Prometheus text; off unless `NETWEATHER_METRICS=true`; bearer auth when a token is set |
 | `GET /events` | **implemented** - the UI's SSE stream; session cookie auth, not bearer. One `snapshot` on connect, then `state` deltas. The API-facing counterpart is `GET /api/v1/events` (§6.17) |
+| `GET /flag/{cc}.svg` | **implemented**: public bundled country flag artwork, served like `/static` with its own sandboxed policy; not part of `/api/v1` |
 | Everything else in §7 | **implemented** — the section is kept as the action/index surface, not a backlog |
 
 `GET /api/v1/meta` returns the list of implemented capabilities, so a client can discover the truth at runtime instead of trusting this table.
@@ -495,7 +497,16 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
 {
   "data": [
     {"id": "svc-delta", "name": "Delta", "host": "www.delta.com", "class": "service",
-     "sector": "airline", "country": "US", "state": "down", "since": "2026-11-17T12:01:00Z"}
+     "sector": "airline", "country": "US", "state": "down", "since": "2026-11-17T12:01:00Z",
+     "measurability": "ok",
+     "vantages": [
+       {"id": "local", "role": "primary", "state": "down", "measurability": "ok",
+        "since": "2026-11-17T12:01:00Z"},
+       {"id": "tor-us", "role": "corroboration", "state": "blocked",
+        "measurability": "unmeasurable",
+        "measurability_reason": "blocked share 0.96 from tor-us over 7d",
+        "since": "2026-11-17T11:58:00Z"}
+     ]}
   ],
   "meta": {"request_id": "…", "count": 1}
 }
@@ -504,6 +515,8 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
 - An unknown `state` is `400 invalid_argument`: it is an enum.
 - Unknown `class`, `sector`, or `country` values are data and simply match nothing.
 - No pagination in v1. The list is capped at 2000 targets and returned whole; the board has the same bound.
+- Each `vantages` row carries `measurability`, and `measurability_reason` when it is not empty. A missing row or an empty flag reads as `ok`.
+- The top level `measurability` is the query vantage's value, which is the server's configured view and defaults to `local`. It is not a global flag; it comes from that vantage's `target_state` row, which is the only stored copy since migration `0030`.
 
 ### 6.9.1 `POST /api/v1/targets/{id}/disable` - stable
 
@@ -638,8 +651,11 @@ Auth: bearer. One target with its current state and metadata.
     "status_url": "https://status.chase.com/",
     "vantages": [
       {"id": "local", "kind": "direct", "role": "primary", "state": "down",
+       "measurability": "ok",
        "since": "2026-11-17T12:00:00Z", "last_probe": "2026-11-17T12:04:00Z"},
       {"id": "tor-1", "kind": "socks5", "role": "corroboration", "state": "up",
+       "measurability": "unmeasurable",
+       "measurability_reason": "blocked share 0.96 from tor-1 over 7d",
        "since": "2026-11-17T11:58:00Z", "last_probe": "2026-11-17T12:03:00Z"}
     ],
     "sources": [
@@ -653,8 +669,8 @@ Auth: bearer. One target with its current state and metadata.
 
 - `404` for an unknown or disabled target.
 - `since` is absent for a target that has never been probed; the state is then `unknown`.
-- `measurability` is `ok`, or `unmeasurable` when the target has been `BLOCKED` more than 80% of the time over the last seven days (`DESIGN.md` §3.2). An `unmeasurable` target keeps its last state but is excluded from health and coverage.
-- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). The block is absent when no vantage reader is configured.
+- `measurability` is the query vantage's value: `ok`, or `unmeasurable` when the target has been `BLOCKED` more than 80% of the time over the last seven days (`DESIGN.md` §3.2). The query vantage is the server's configured view and defaults to `local`, so this is not a global flag. An `unmeasurable` target keeps its last state but is excluded from health and coverage. It comes from that vantage's `target_state` row, which is the only stored copy since migration `0030`.
+- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). Each row carries `measurability`, and `measurability_reason` when it is not empty; a missing row or an empty flag reads as `ok`. The block is absent when no vantage reader is configured.
 - Certificate fields come from the last TLS observation and are absent when the last probe was not TLS. They describe the leaf certificate.
 - `cert_chain_len` and `cert_intermediate_spki` are the *learned* chain shape from the pin baseline (migration `0015`), not the last observation. A chain-shape change is informational and never changes `state`.
 - `cert_leaf_fingerprint` is the learned leaf fingerprint (migration `0016`). It is absent until a TLS probe has been seen; a rotation is informational.
@@ -721,7 +737,7 @@ When `NETWEATHER_REDACT_EGRESS=true`, the `egress-ip` value's literal address is
 }
 ```
 
-- Checks are `disk`, `resolver`, `resolver-identity`, `egress`, `egress-ip`, `port53`, `mtu`, `clock`, and `clock-sync`. `resolver-identity` records the `/etc/resolv.conf` nameserver set and resets the DNS baselines on a change. `clock` warns above 2s skew; `clock-sync` is the 10s threshold that gates incident correlation. `port53` proves both UDP/53 and TCP/53 to a public resolver, because a blocked egress port would turn every DNS anchor red while the internet is fine. `mtu` reports the smallest MTU among up, non-loopback interfaces and warns below a 1400-byte floor; it measures the local interface, not the path, because a path measurement needs a DF-bit probe and raw sockets. `egress-ip` records the public address as `ip,AS<n>,<country>` and maintenance logs `vantage_changed` when the tuple moves between successful observations.
+- Checks are `disk`, `resolver`, `resolver-identity`, `egress`, `egress-ip`, `port53`, `mtu`, `clock`, and `clock-sync`. `resolver-identity` records the `/etc/resolv.conf` nameserver set and resets the DNS baselines on a change. `clock` warns above 2s skew; `clock-sync` is the 10s threshold that gates incident correlation. `port53` proves both UDP/53 and TCP/53 to a public resolver, because a blocked egress port would turn every DNS anchor red while the internet is fine. `mtu` reports the smallest MTU among up, non-loopback interfaces and warns below a 1400-byte floor; it measures the local interface, not the path, because a path measurement needs a DF-bit probe and raw sockets. `egress-ip` records the public address as `ip,AS<n>,<country>` when enrichment succeeds and the bare address when it does not. Maintenance compares the address always and the ASN and country only when both observations carry them, so the same address in the two forms is not a change and a missing enrichment does not reset baselines.
 - `ok: false` means the monitor's own path failed, which is why this endpoint is separate from the board: a broken monitor must not look like a broken internet.
 - One row per check; the endpoint reports the latest run, not a history.
 - Self-checks run at startup and with maintenance every ten minutes, so a failed check is already in the logs before anyone opens this page.
@@ -953,6 +969,15 @@ This section used to list promises. Every read endpoint, both event streams, and
 
 Nothing remains on the read surface. Every read endpoint in this document is implemented; the section is kept so cross-references do not silently break.
 
+The server-rendered UI also serves two session-cookie asset routes. They are not part of `/api/v1` and are not available with a bearer token:
+
+| Path | Response |
+|---|---|
+| `GET /icon/{id}.svg` | **implemented**: generated fallback icon for one target; `image/svg+xml`, `Cache-Control: private, max-age=86400` |
+| `GET /logo/{id}` | **implemented**: cached favicon for one target; verified image type, `Cache-Control: private, max-age=86400`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'`. Without a cached image it answers with the generated icon SVG. An unknown id or a traversal attempt is `404` |
+
+`/logo/{id}` returns only bytes this instance fetched and verified from the target's own origin. It never proxies a live request, never sends the viewer's cookies to the target, and falls back to the generated icon rather than an error when the cache is empty.
+
 ### 7.2 Live updates
 
 `GET /api/v1/events` is **implemented**; the contract is in 6.17. The UI path `/events` uses the same event shape with a session cookie instead of a bearer token.
@@ -1015,17 +1040,39 @@ The binary is also scriptable, and its contract matters as much as HTTP:
 | `netweather version` | 0 | one line |
 | `netweather healthcheck` | 0 healthy, 1 unhealthy | silent |
 | `netweather serve` | 0 clean shutdown, 1 startup or runtime failure | logs to stdout |
-| `netweather seed [--country-anchors] [--diff]` | 0 applied, 1 rejected | summary; `--country-anchors` fetches the IANA root zone and adds one DNS target per ccTLD; `--diff` prints additions and changes and writes no targets |
+| `netweather seed [--country-anchors] [--diff] [--check]` | 0 applied, 1 rejected | summary; `--country-anchors` fetches the IANA root zone and adds one DNS target per ccTLD; `--diff` prints additions and changes and writes no targets; `--check` probes new or changed targets and refuses the seed if one fails |
 | `netweather export` | 0 success, 1 error | data to stdout, logs to stderr |
 | `netweather disable <host-or-id>` | 0 success, 1 error | one line, or an envelope with `-json` |
 | `netweather debug enable\|status\|disable` | 0 success, 1 error | one line per scope |
 | `netweather debug bundle -o FILE` | 0 success, 1 error | one summary line, or an envelope with `-json` |
 | `netweather doctor` | 0 all fatal checks pass, 1 a fatal check failed | capability table |
 | `netweather backup -o FILE` | 0 success, 1 error | one line with the destination and size; refuses an existing file and writes the copy 0600 |
+| `netweather agent [flags]` | 0 after `--once`, otherwise runs until stopped; 1 flag or config error | no stdout; step errors on stderr |
 
-Commands that exist in the binary today: `serve`, `version`, `healthcheck`, `seed`, `export`, `debug`, `disable`, `doctor`, `backup`. Pause/resume remain HTTP-only (`POST /api/v1/pause`, `POST /api/v1/resume`).
+Commands that exist in the binary today: `serve`, `version`, `healthcheck`, `seed`, `export`, `debug`, `disable`, `doctor`, `backup`, `agent`. Pause/resume remain HTTP-only (`POST /api/v1/pause`, `POST /api/v1/resume`).
 
 `netweather doctor` reports which instruments work on this host: data-directory writability, resolver, TCP egress, TLS, HTTP, NTP offset, and whether raw ICMP/traceroute sockets can be opened. Missing optional capabilities are a warning, not a startup failure (`DESIGN.md` §5.5).
+
+### Remote vantage agents
+
+`netweather agent` runs the same instruments and classifier as the server from a second location and posts each pass to the primary's `POST /api/v1/vantages/{id}/reports`. The reports are corroboration: only the primary vantage may declare `DOWN` (`DESIGN.md` §7.1).
+
+On the primary, list each agent id in `NETWEATHER_REMOTE_VANTAGES` (comma-separated). The primary registers those ids at startup; a report under an unregistered id is rejected rather than creating a vantage. On the agent host, the flags and their environment fallbacks are:
+
+| Flag | Environment variable | Meaning |
+|---|---|---|
+| `--server` | `NETWEATHER_SERVER_URL` | primary base URL (required) |
+| `--vantage` | `NETWEATHER_VANTAGE` | id to report under; must be registered on the primary (required) |
+| `--token` | `NETWEATHER_AGENT_TOKEN` | bearer token accepted by the primary's auth |
+| `--signing-secret` | `NETWEATHER_AGENT_SIGNING_SECRET` | HMAC-SHA256 secret for the batch signature |
+| `--client-cert`, `--client-key` | `NETWEATHER_AGENT_CLIENT_CERT`, `NETWEATHER_AGENT_CLIENT_KEY` | optional client certificate pair for the agent's HTTPS requests |
+| `--config` | `NETWEATHER_CONFIG` | target file; without one the agent has no targets |
+| `--interval` | — | reporting cadence, default `30s` |
+| `--once` | — | probe every target once, then exit |
+
+The agent POSTs `{"probes":[…]}` to `<server>/api/v1/vantages/<vantage>/reports` on each tick. The batch must be non-empty and at most 4 MiB; a probe's `vantage_id` must be empty or equal to the id in the path, and every probe needs a `target_id`. A successful POST answers `200` with `data.vantage` and `data.recorded`. A step error is written to stderr and the loop continues, so a bad target does not stop the agent.
+
+When `--signing-secret` is set, the agent signs the raw request body as hex HMAC-SHA256 in `X-Netweather-Signature`; the primary must set `NETWEATHER_VANTAGE_SIGNING_SECRET` to the same value or it rejects the batch. `--client-cert`/`--client-key` load the pair for the agent's HTTPS client; on the primary, `NETWEATHER_VANTAGE_CLIENT_CA` makes the ingest handler require a presented client certificate when the request arrives over TLS. `--once` skips cold-start jitter so every configured target is due on the first pass; use it for a smoke test before leaving the agent running.
 
 Rules:
 

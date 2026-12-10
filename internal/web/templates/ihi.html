@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -22,14 +23,15 @@
     <span class="muted small" data-testid="version">{{.Version}}</span>
   </header>
 
-  <main>
-    <h1 class="page-title">Internet Health Index</h1>
+  <main id="main">
+    <h1 class="page-title">Internet health index</h1>
+    <p class="muted" data-testid="ihi-explainer">{{template "ihi-explainer"}}</p>
 
     {{if .Note}}
     <p class="muted" data-testid="ihi-note">{{.Note}}</p>
     {{else}}
     <p class="ihi-score" data-testid="ihi-score" data-score="{{.Health.Score}}">
-      IHI <b>{{.Health.Score}}</b>
+      Health index <b>{{.Health.Score}}</b>
       <span class="muted small">of 100, higher is healthier</span>
     </p>
     {{if not .Health.OK}}
@@ -39,7 +41,7 @@
     {{if .Health.Parts}}
     <h2 class="section-title">Components</h2>
     <table class="probes" data-testid="ihi-parts">
-      <thead><tr><th>Component</th><th>Score</th><th>Weight</th><th>Evidence</th></tr></thead>
+      <thead><tr><th scope="col">Component</th><th scope="col">Score</th><th scope="col">Weight</th><th scope="col">Evidence</th></tr></thead>
       <tbody>
         {{range .Health.Parts}}
         <tr data-testid="ihi-part">
@@ -62,7 +64,7 @@
     {{if .Health.Dropped}}
     <h2 class="section-title">Left out</h2>
     <table class="probes" data-testid="ihi-dropped">
-      <thead><tr><th>Component</th><th>Why</th></tr></thead>
+      <thead><tr><th scope="col">Component</th><th scope="col">Why</th></tr></thead>
       <tbody>
         {{range .Health.Dropped}}
         <tr data-testid="ihi-dropped-row">

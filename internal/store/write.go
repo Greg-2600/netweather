@@ -57,21 +57,25 @@ type Target struct {
 	IntervalS int
 	// Enrichment, learned after the target exists. It is not part of the
 	// config contract, so UpsertTarget never overwrites it.
-	ASN           int
-	Prefix        string
-	CDN           string
-	ASCountry     string
-	ASName        string
-	IXNames       string
-	Measurability string
+	ASN       int
+	Prefix    string
+	CDN       string
+	ASCountry string
+	ASName    string
+	IXNames   string
 }
 
-// EnsureVantage inserts a vantage or updates its labels.
+// EnsureVantage inserts a vantage or updates its labels. Ensuring an id again
+// re-enables it, so a configured vantage comes back after an earlier run
+// disabled it as stale.
 func (s *Store) EnsureVantage(ctx context.Context, id, kind, role string) error {
 	_, err := s.writer.ExecContext(ctx, `
 		INSERT INTO vantage (id, kind, role, enabled, created_at)
 		VALUES (?, ?, ?, 1, ?)
-		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, role = excluded.role`,
+		ON CONFLICT (id) DO UPDATE SET
+			kind = excluded.kind,
+			role = excluded.role,
+			enabled = 1`,
 		id, kind, role, time.Now().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("store: vantage %q: %w", id, err)
@@ -80,7 +84,7 @@ func (s *Store) EnsureVantage(ctx context.Context, id, kind, role string) error 
 }
 
 // UpsertTarget inserts or updates a target, preserving its learned enrichment
-// columns (ASN, CDN, measurability) on update (SCHEMA.md §4.1).
+// columns (ASN, CDN) on update (SCHEMA.md §4.1).
 func (s *Store) UpsertTarget(ctx context.Context, t Target) error {
 	now := time.Now().UnixMilli()
 	_, err := s.writer.ExecContext(ctx, `
@@ -191,7 +195,10 @@ func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
 	}
-	probeID, _ := res.LastInsertId()
+	probeID, err := res.LastInsertId()
+	if err != nil {
+		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
+	}
 
 	up, degraded, down, blocked, unknown := counters(p.State)
 	if _, err := tx.ExecContext(ctx, `
@@ -266,6 +273,22 @@ func applyFlapConfidence(ctx context.Context, tx *sql.Tx, p Probe, ts, probeID i
 	return nil
 }
 
+// isUpObservation is true for a probe that reached the target: a full up, or
+// an up by reachability only. It is the raw observation, not the confirmed
+// state, so a single good probe during an outage still counts as "seen up".
+func isUpObservation(st state.State) bool {
+	return st == state.Up || st == state.UpReachability
+}
+
+// lastUpOnInsert is the first last_up_at for a new target_state row: the probe
+// time when it was up, otherwise NULL (no up observation on record).
+func lastUpOnInsert(st state.State, ts int64) any {
+	if isUpObservation(st) {
+		return ts
+	}
+	return nil
+}
+
 func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail string) (*Transition, error) {
 	var (
 		class       string
@@ -293,25 +316,26 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 	// inserted just above, so it is the newest row.
 	recentFails := 0
 	blockedStreak := 0
-	recent, errRecent := recentObservations(ctx, tx, p.TargetID, p.VantageID)
-	if errRecent == nil {
-		for i, row := range recent {
-			if row.state == state.Down {
-				if i < 3 {
-					recentFails++
-				}
+	recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
+	if recentErr != nil {
+		return nil, recentErr
+	}
+	for i, row := range recent {
+		if row.state == state.Down {
+			if i < 3 {
+				recentFails++
 			}
 		}
-		if p.State == state.Blocked && len(recent) > 0 {
-			sig := recent[0].signature
-			blockedStreak = 1
-			for _, row := range recent[1:] {
-				if row.state == state.Blocked && row.signature == sig {
-					blockedStreak++
-					continue
-				}
-				break
+	}
+	if p.State == state.Blocked && len(recent) > 0 {
+		sig := recent[0].signature
+		blockedStreak = 1
+		for _, row := range recent[1:] {
+			if row.state == state.Blocked && row.signature == sig {
+				blockedStreak++
+				continue
 			}
+			break
 		}
 	}
 
@@ -340,9 +364,10 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO target_state (
 				target_id, vantage_id, state, since, fail_streak, ok_streak,
-				last_probe_at, last_error
-			) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))`,
-			p.TargetID, p.VantageID, next, ts, decision.FailStreak, decision.OKStreak, ts, lastError)
+				last_probe_at, last_error, last_up_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)`,
+			p.TargetID, p.VantageID, next, ts, decision.FailStreak, decision.OKStreak, ts, lastError,
+			lastUpOnInsert(p.State, ts))
 		if err != nil {
 			return nil, fmt.Errorf("store: initial state %s: %w", p.TargetID, err)
 		}
@@ -366,9 +391,14 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE target_state SET
 			state = ?, since = ?, prev_state = COALESCE(?, prev_state),
-			fail_streak = ?, ok_streak = ?, last_probe_at = ?, last_error = NULLIF(?, '')
+			fail_streak = ?, ok_streak = ?, last_probe_at = ?, last_error = NULLIF(?, ''),
+			last_up_at = CASE
+				WHEN ? THEN MAX(COALESCE(last_up_at, 0), ?)
+				ELSE last_up_at
+			END
 		WHERE target_id = ? AND vantage_id = ?`,
 		next, since, prevForRow, decision.FailStreak, decision.OKStreak, ts, lastError,
+		isUpObservation(p.State), ts,
 		p.TargetID, p.VantageID); err != nil {
 		return nil, fmt.Errorf("store: update state %s: %w", p.TargetID, err)
 	}
@@ -416,16 +446,26 @@ type observation struct {
 	signature string
 }
 
+// recentObservationsQuery reads the newest probes for one target and vantage.
+//
+// The index is pinned: without it SQLite prefers probe_vantage_ts for the
+// vantage_id predicate and then has to walk that vantage's retained history to
+// find five rows for this target. Ordering by ts rather than insertion id lets
+// probe_target_ts satisfy the order, so the LIMIT stops after the target's own
+// newest rows instead of scanning and sorting its whole 72-hour window. A late
+// backfill is still judged against the day its timestamps belong to.
+const recentObservationsQuery = `
+		SELECT state, COALESCE(error_class, ''), COALESCE(detail, '')
+		FROM probe INDEXED BY probe_target_ts
+		WHERE target_id = ? AND vantage_id = ?
+		ORDER BY ts DESC, id DESC
+		LIMIT 5`
+
 // recentObservations returns the newest probes for one target and vantage,
 // newest first. Five are enough for the widest rule ("two of three") plus the
 // BLOCKED signature walk.
 func recentObservations(ctx context.Context, tx *sql.Tx, targetID, vantageID string) ([]observation, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT state, COALESCE(error_class, ''), COALESCE(detail, '')
-		FROM probe
-		WHERE target_id = ? AND vantage_id = ?
-		ORDER BY id DESC
-		LIMIT 5`, targetID, vantageID)
+	rows, err := tx.QueryContext(ctx, recentObservationsQuery, targetID, vantageID)
 	if err != nil {
 		return nil, fmt.Errorf("store: recent observations: %w", err)
 	}

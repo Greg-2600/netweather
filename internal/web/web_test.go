@@ -752,7 +752,7 @@ func TestBoardTileBadgeShowsTheStage(t *testing.T) {
 	m := board.NewMemory(
 		board.Target{
 			ID: "1", Name: "Chase", Host: "chase.com", State: board.StateDown,
-			Stage: "tls", ErrorClass: "tls_cert_expired",
+			Stage: "tls", ErrorClass: "tls_cert_expired", LastUp: time.Now().Add(-time.Hour),
 		},
 		board.Target{
 			ID: "2", Name: "United", Host: "united.com", State: board.StateBlocked,
@@ -777,6 +777,72 @@ func TestBoardTileBadgeShowsTheStage(t *testing.T) {
 			t.Errorf("board missing badge %q", want)
 		}
 	}
+}
+
+func TestBoardQuarantinesNeverUpTargets(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	m := board.NewMemory(
+		board.Target{
+			ID: "1", Name: "Failing", Host: "failing.example", State: board.StateDown,
+			Stage: "http", ErrorClass: "http_timeout",
+		},
+		board.Target{
+			ID: "2", Name: "Recovered", Host: "recovered.example", State: board.StateDown,
+			Stage: "http", ErrorClass: "http_timeout", LastUp: now.Add(-time.Hour),
+		},
+		board.Target{
+			ID: "3", Name: "Fresh", Host: "fresh.example", State: board.StateUnknown,
+		},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	for _, want := range []string{
+		`data-testid="count-quarantined"`,
+		`data-testid="count-down"`,
+		`data-testid="tile-badge"`,
+		`>NEVER UP<`,
+		`data-target="failing.example"`,
+		`data-quarantine="true"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("board missing %q", want)
+		}
+	}
+	if got := countChip(page, "down"); got != 1 {
+		t.Errorf("down count = %d, want only the recovered target", got)
+	}
+	if got := countChip(page, "quarantined"); got != 1 {
+		t.Errorf("quarantined count = %d, want 1", got)
+	}
+	if got := strings.Count(page, `data-quarantine="true"`); got != 1 {
+		t.Errorf("quarantine markers = %d, want 1", got)
+	}
+	if strings.Contains(page, `data-target="recovered.example" data-quarantine`) {
+		t.Error("a target with an up observation was quarantined")
+	}
+}
+
+func countChip(page, state string) int {
+	re := regexp.MustCompile(`(?s)data-testid="count-` + state + `".*?<b>(\d+)</b>`)
+	m := re.FindStringSubmatch(page)
+	if len(m) != 2 {
+		return -1
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 func TestBoardFocusHidesHealthyTargets(t *testing.T) {
@@ -1385,7 +1451,7 @@ func TestWorldGroupsByCountry(t *testing.T) {
 		`href="/?group=country&amp;country=US"`,
 		"Down</span>", // the US bucket's worst state is named on the tile
 		// The flag is decorative; the code is the text that always renders.
-		`data-testid="country-flag"`, "🇺🇸",
+		`data-testid="country-flag"`, `src="/flag/us.svg"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("world page missing %q", want)
@@ -2257,7 +2323,7 @@ func TestCoveragePageUnavailableWithoutSource(t *testing.T) {
 	}
 }
 
-func TestPauseButtonControlsProbing(t *testing.T) {
+func TestNoPauseControlInTheBrowserUI(t *testing.T) {
 	t.Parallel()
 
 	control := &fakeControl{}
@@ -2270,74 +2336,51 @@ func TestPauseButtonControlsProbing(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := body(t, resp)
-	if !strings.Contains(page, `data-testid="probe-toggle"`) || !strings.Contains(page, "Pause probing") {
-		t.Fatalf("pause control missing:\n%s", page)
+	for _, gone := range []string{`data-testid="probe-toggle"`, "Pause probing", "Resume probing", `action="/pause"`, `action="/resume"`} {
+		if strings.Contains(page, gone) {
+			t.Errorf("page still contains %q", gone)
+		}
 	}
 	if strings.Contains(page, `data-testid="paused-banner"`) {
 		t.Fatal("paused banner shown while running")
 	}
 
+	// The browser surface no longer has pause or resume routes.
 	csrf := csrfFrom(t, page)
-	resp, err = client.PostForm(ts.URL+"/pause", url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
+	for _, path := range []string{"/pause", "/resume"} {
+		resp, err = client.PostForm(ts.URL+path, url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = body(t, resp)
+		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s status = %d, want 404 or 405", path, resp.StatusCode)
+		}
 	}
-	page = body(t, resp)
-	if !control.Paused() {
-		t.Fatal("control was not paused")
-	}
-	if !strings.Contains(page, `data-testid="paused-banner"`) || !strings.Contains(page, "Resume probing") {
-		t.Fatalf("paused state not rendered:\n%s", page)
-	}
-
-	resp, err = client.PostForm(ts.URL+"/resume", url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
-	}
-	page = body(t, resp)
 	if control.Paused() {
-		t.Fatal("control was not resumed")
-	}
-	if strings.Contains(page, `data-testid="paused-banner"`) {
-		t.Fatal("banner survived resume")
+		t.Fatal("a browser request paused probing")
 	}
 }
 
-func TestPauseRequiresCSRF(t *testing.T) {
+func TestPausedBannerStillShowsWhenTheAPIPaused(t *testing.T) {
 	t.Parallel()
 
 	control := &fakeControl{}
+	control.Pause()
 	ts := newServerWithControl(t, testToken, fixture(), control)
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.PostForm(ts.URL+"/pause", url.Values{}) //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = body(t, resp)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	page := body(t, resp)
+	if !strings.Contains(page, `data-testid="paused-banner"`) {
+		t.Fatalf("paused banner missing:\n%s", page)
 	}
-	if control.Paused() {
-		t.Fatal("a CSRF-less request paused probing")
-	}
-}
-
-func TestPauseRequiresSession(t *testing.T) {
-	t.Parallel()
-
-	ts := newServerWithControl(t, testToken, fixture(), &fakeControl{})
-	_, jar := newClient(t)
-	client := noRedirectClient(jar)
-
-	resp, err := client.PostForm(ts.URL+"/pause", url.Values{}) //nolint:bodyclose // body() closes it
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = body(t, resp)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("status = %d, want a redirect to login", resp.StatusCode)
+	if strings.Contains(page, "Resume probing") {
+		t.Fatal("the UI must not offer a resume button")
 	}
 }
 
@@ -4192,10 +4235,87 @@ func TestBoardShowsSpentEgressBudget(t *testing.T) {
 	if !strings.Contains(page, `data-testid="budget-banner"`) {
 		t.Fatalf("a spent budget was silent:\n%s", page)
 	}
-	for _, want := range []string{"Daily egress budget spent", "2.0 GB", "00:00 UTC"} {
+	for _, want := range []string{"Daily probe budget reached", "2.0 GB", "00:00 UTC"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("budget banner missing %q", want)
 		}
+	}
+}
+
+func TestSpentBudgetReplacesTheStaleBadge(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{ID: "up", Name: "Chase", Host: "chase.com", State: board.StateUp},
+		board.Target{ID: "down", Name: "United", Host: "united.com", State: board.StateDown},
+		board.Target{
+			ID: "sf", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			State: board.StateBlocked, HTTPStatus: 202,
+			Detail: "challenge: header:x-amzn-waf-action",
+			Since:  time.Date(2026, 12, 1, 23, 12, 32, 0, time.UTC),
+		},
+		board.Target{
+			ID: "wall", Name: "Plain wall", Host: "wall.example",
+			State: board.StateBlocked, HTTPStatus: 403, Detail: "forbidden (403)",
+		},
+		board.Target{ID: "xn", Name: "IDN", Host: "xn.example", Country: "XN", State: board.StateUp},
+		board.Target{ID: "de", Name: "German", Host: "de.example", Country: "DE", State: board.StateUp},
+	)
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    m,
+		Watcher:   m,
+		Budget:    fakeBudget{used: 2048 << 20, allowance: 2048 << 20, exhausted: true},
+		Verdict:   &fakeVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe in 12h0m0s (reference cadence 30s)"}},
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if strings.Count(page, `data-testid="budget-banner"`) != 1 {
+		t.Fatalf("budget banner count = %d, want 1", strings.Count(page, `data-testid="budget-banner"`))
+	}
+	for _, want := range []string{"Daily probe budget reached, probing resumes at 00:00 UTC", "2.0 GB of 2.0 GB"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("budget banner missing %q", want)
+		}
+	}
+	if strings.Contains(page, `data-testid="stale-banner"`) || strings.Contains(page, `data-verdict="STALE"`) {
+		t.Fatal("a spent budget still presented STALE")
+	}
+	if !strings.Contains(page, ">Down<") {
+		t.Fatal("a real outage was hidden while the budget is spent")
+	}
+	if !strings.Contains(page, ">Bot challenge<") || !strings.Contains(page, "x-amzn-waf-action") {
+		t.Fatal("the AWS WAF challenge was not labeled as a bot challenge")
+	}
+	if !strings.Contains(page, "2026-12-01") {
+		t.Fatal("the challenge tooltip omitted the date the state started")
+	}
+	if !strings.Contains(page, ">Blocked<") {
+		t.Fatal("a non-challenge block was relabeled")
+	}
+	if strings.Contains(page, `src="/flag/xn.svg"`) || strings.Contains(page, `src="/flag/.svg"`) {
+		t.Fatal("a missing country rendered a flag image")
+	}
+	if !strings.Contains(page, `data-testid="flag-missing"`) || !strings.Contains(page, `title="No flag for XN"`) {
+		t.Fatal("XN did not fall back to the code without an image")
+	}
+	if !strings.Contains(page, `src="/flag/de.svg"`) || !strings.Contains(page, `class="favicon-inline"`) {
+		t.Fatal("a known country flag or a group favicon was not rendered")
 	}
 }
 
@@ -4376,11 +4496,20 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page := body(t, resp)
 
-	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "IHI 82") {
+	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "Health index 82") {
 		t.Fatalf("board chip missing:\n%s", page)
 	}
-	if !strings.Contains(page, `href="#atlas-ihi"`) {
-		t.Error("the chip does not link to the components")
+	if strings.Contains(page, ">IHI ") || strings.Contains(page, ">IHI -</a>") {
+		t.Error("the chip label is still the bare IHI acronym")
+	}
+	if !strings.Contains(page, `href="#atlas-ihi"`) || !strings.Contains(page, `id="atlas-ihi"`) {
+		t.Error("the chip does not link to the health index section")
+	}
+	if !strings.Contains(page, `data-testid="atlas-ihi-explainer"`) ||
+		!strings.Contains(page, "Higher is healthier") ||
+		!strings.Contains(page, "external outages") ||
+		!strings.Contains(page, "does not open an incident") {
+		t.Error("the atlas does not explain what the health index measures")
 	}
 
 	// The page carries the number, the weights, the evidence time, and what
@@ -4391,7 +4520,8 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page = body(t, resp)
 	for _, want := range []string{
-		`data-testid="ihi-score"`, "IHI <b>82</b>",
+		`data-testid="ihi-score"`, "Health index <b>82</b>",
+		`data-testid="ihi-explainer"`, "Higher is healthier", "external outages",
 		`data-testid="ihi-parts"`, "Own health", "90", "70%", "12:00 UTC",
 		`data-testid="ihi-dropped"`, "BGP stability", "stale",
 	} {
@@ -4701,12 +4831,18 @@ func (f *fakeVantageStates) TargetVantages(context.Context, string) ([]store.Van
 
 func newServerWithVantages(t *testing.T, token string, m *board.Memory, v web.VantageStates) *httptest.Server {
 	t.Helper()
+	return newServerWithVantagesAt(t, token, m, v, "local")
+}
+
+func newServerWithVantagesAt(t *testing.T, token string, m *board.Memory, v web.VantageStates, vantage string) *httptest.Server {
+	t.Helper()
 
 	h, err := web.New(web.Deps{
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Source:    m,
 		Watcher:   m,
 		Vantages:  v,
+		Vantage:   vantage,
 		Token:     token,
 		Version:   "test",
 		StartedAt: time.Now(),
@@ -4791,6 +4927,114 @@ func TestTargetDrawerShowsAgreeingVantagesQuietly(t *testing.T) {
 	page := body(t, resp)
 	if strings.Contains(page, "regional path problem") {
 		t.Fatal("agreeing vantages were called regional")
+	}
+}
+
+func TestTargetDrawerShowsMeasurabilityPerVantage(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	reason := `<script>alert("wall")</script>`
+	states := &fakeVantageStates{rows: []store.VantageState{
+		// A missing or empty flag on the primary reads as ok.
+		{ID: "local", Kind: "direct", Role: "primary", State: "down", Since: at},
+		{
+			ID: "tor-us", Kind: "socks5", Role: "corroboration", State: "blocked",
+			Since: at, Measurability: "unmeasurable", MeasurabilityReason: reason,
+		},
+	}}
+	ts := newServerWithVantages(t, testToken, fixture(), states)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if !strings.Contains(page, "<th scope=\"col\">Measurability</th>") {
+		t.Fatalf("the vantages table has no measurability column:\n%s", page)
+	}
+	localStart := strings.Index(page, `data-vantage="local"`)
+	torStart := strings.Index(page, `data-vantage="tor-us"`)
+	if localStart < 0 || torStart < 0 {
+		t.Fatalf("vantage rows missing:\n%s", page)
+	}
+	localEnd := strings.Index(page[localStart:], "</tr>")
+	if localEnd < 0 {
+		t.Fatalf("primary row did not close:\n%s", page)
+	}
+	localRow := page[localStart : localStart+localEnd]
+	if !strings.Contains(localRow, `data-measurability="ok"`) {
+		t.Errorf("primary row did not read as ok:\n%s", localRow)
+	}
+	if strings.Contains(localRow, "unmeasurable") {
+		t.Errorf("primary row inherited another vantage's calibration:\n%s", localRow)
+	}
+
+	torEnd := strings.Index(page[torStart:], "</tr>")
+	if torEnd < 0 {
+		t.Fatalf("tor row did not close:\n%s", page)
+	}
+	torRow := page[torStart : torStart+torEnd]
+	if !strings.Contains(torRow, `data-measurability="unmeasurable"`) {
+		t.Errorf("tor row did not carry its calibration:\n%s", torRow)
+	}
+	if !strings.Contains(torRow, "&lt;script&gt;") || strings.Contains(torRow, reason) {
+		t.Errorf("the reason was not HTML escaped:\n%s", torRow)
+	}
+
+	// A corroborating badge cannot replace the primary state heading.
+	if !strings.Contains(page, `data-testid="target-state">Down`) {
+		t.Errorf("the primary state heading changed:\n%s", page)
+	}
+}
+
+func TestBoardQuietSectionNamesTheViewVantage(t *testing.T) {
+	t.Parallel()
+
+	wall := func(measurability string) *board.Memory {
+		return board.NewMemory(board.Target{
+			ID: "1", Name: "Wall", Host: "wall.example", Sector: "banking",
+			State: board.StateBlocked, Measurability: measurability,
+		})
+	}
+
+	// The local view keeps a target that only Tor cannot measure.
+	local := newServerWithVantagesAt(t, testToken, wall("ok"), nil, "local")
+	client, _ := newClient(t)
+	login(t, local, client, testToken)
+	resp, err := client.Get(local.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if strings.Contains(page, `data-sector="unmeasurable"`) {
+		t.Fatalf("the local view moved a measureable target into the quiet section:\n%s", page)
+	}
+	if !strings.Contains(page, `data-sector="banking"`) {
+		t.Fatalf("the local view lost the target's normal group:\n%s", page)
+	}
+
+	// The Tor view names itself in the quiet section instead of reading as a
+	// global give up.
+	tor := newServerWithVantagesAt(t, testToken, wall("unmeasurable"), nil, "tor-us")
+	client, _ = newClient(t)
+	login(t, tor, client, testToken)
+	resp, err = client.Get(tor.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if !strings.Contains(page, `data-sector="unmeasurable"`) {
+		t.Fatalf("the Tor view did not use its own calibration:\n%s", page)
+	}
+	if !strings.Contains(page, "Unmeasurable on tor-us") {
+		t.Fatalf("the quiet section did not name the view vantage:\n%s", page)
+	}
+	if strings.Contains(page, "Unmeasurable on local") {
+		t.Fatalf("the quiet section named another vantage:\n%s", page)
 	}
 }
 

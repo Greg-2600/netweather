@@ -186,6 +186,32 @@ func TestCompressibleType(t *testing.T) {
 	}
 }
 
+// TestCompressionPooledWritersStayIndependent exercises sequential responses
+// through the shared pool. A writer that was not Reset would carry the previous
+// gzip stream (or its closed state) into the next response.
+func TestCompressionPooledWritersStayIndependent(t *testing.T) {
+	t.Parallel()
+
+	for i := range 8 {
+		body := `{"data":"` + strings.Repeat(string(rune('a'+i)), 4096) + `"}`
+		rec := serveCompressed(t, "application/json", body, "gzip")
+		if rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("response %d was not compressed", i)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("response %d gzip reader: %v", i, err)
+		}
+		got, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("response %d decompress: %v", i, err)
+		}
+		if string(got) != body {
+			t.Fatalf("response %d round-trip mismatch", i)
+		}
+	}
+}
+
 func TestCompressionOverARealServerKeepsJSONReadable(t *testing.T) {
 	t.Parallel()
 

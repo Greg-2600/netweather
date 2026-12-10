@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/ihi"
+	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/store"
 	"github.com/Greg-2600/netweather/internal/web"
 	"golang.org/x/net/html"
@@ -23,10 +25,65 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	loginPage := accessibilityPage(t, client, ts.URL+"/login")
 	login(t, ts, client, testToken)
 	boardPage := accessibilityPage(t, client, ts.URL+"/board")
+	atlasPage := accessibilityPage(t, client, ts.URL+"/atlas")
+	targetPage := accessibilityPage(t, client, ts.URL+"/targets/2")
+	mapPage := accessibilityPage(t, client, ts.URL+"/map")
+	hubsPage := accessibilityPage(t, client, ts.URL+"/hubs")
+	worldPage := accessibilityPage(t, client, ts.URL+"/world")
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	covTS := newServerWithCoverage(t, fixture(), &fakeCoverage{cov: store.Coverage{
+		Totals:  store.CoverageTotals{Total: 10, Measurable: 8},
+		Sectors: []store.CoverageBucket{{Kind: "sector", Value: "airline", Total: 2, Measurable: 2}},
+		BlindSpots: []store.CoverageBucket{{
+			Kind: "country", Value: "NL", Total: 2, Measurable: 1,
+		}},
+	}})
+	covClient, _ := newClient(t)
+	coveragePage := accessibilityPage(t, covClient, covTS.URL+"/coverage")
+
+	corr := &fakeCorridorStatus{statuses: []store.CorridorStatus{{
+		Corridor: store.Corridor{ID: "nyc-lon", From: "NYC", To: "LON"},
+		Latest:   &store.CorridorSample{CorridorID: "nyc-lon", TS: at, RTTMS: 83, OK: true},
+	}}}
+	corrTS := newServerWithCorridors(t, testToken, fixture(), corr, corr)
+	corrClient, _ := newClient(t)
+	login(t, corrTS, corrClient, testToken)
+	corridorsPage := accessibilityPage(t, corrClient, corrTS.URL+"/corridors")
+
+	feedsTS := newServerWithFeeds(t, testToken, fixture(), &fakeFeedHealth{
+		states: []store.FeedState{{Feed: "statuspage", LastOKAt: at}},
+		events: []store.ExternalEvent{{
+			Feed: "statuspage", ExternalID: "status.twilio.com:inc-1", Kind: "statuspage",
+			Severity: 0.8, StartedAt: at, ObservedAt: at,
+		}},
+	})
+	feedsClient, _ := newClient(t)
+	login(t, feedsTS, feedsClient, testToken)
+	feedsPage := accessibilityPage(t, feedsClient, feedsTS.URL+"/feeds")
+
+	healthTS := newServerWithHealth(t, testToken, fixture(), &fakeHealth{index: ihi.Index{
+		Score: 82,
+		Parts: []ihi.Part{{Name: "Own health", Score: 90, Weight: 0.7, At: at}},
+	}})
+	healthClient, _ := newClient(t)
+	login(t, healthTS, healthClient, testToken)
+	ihiPage := accessibilityPage(t, healthClient, healthTS.URL+"/ihi")
+
+	diagTS := newServerWithLogs(t, testToken, fixture(), &fakeLogs{
+		diag: logging.Diagnostics{Level: "INFO", RingRecords: 1, RingCapacity: 10},
+		records: []logging.Record{{
+			Time: at, Level: slog.LevelInfo, LevelName: "INFO", Message: "line",
+		}},
+	})
+	diagClient, _ := newClient(t)
+	login(t, diagTS, diagClient, testToken)
+	diagnosticsPage := accessibilityPage(t, diagClient, diagTS.URL+"/diagnostics")
 
 	incTS := newServerWithAccessibilityIncident(t)
 	incClient, _ := newClient(t)
 	login(t, incTS, incClient, testToken)
+	incidentsPage := accessibilityPage(t, incClient, incTS.URL+"/incidents")
 	incidentPage := accessibilityPage(t, incClient, incTS.URL+"/incidents/inc-open")
 
 	cases := []struct {
@@ -34,7 +91,18 @@ func TestAccessibilityRulesPass(t *testing.T) {
 		page string
 	}{
 		{name: "board", page: boardPage},
+		{name: "atlas", page: atlasPage},
 		{name: "login", page: loginPage},
+		{name: "target detail", page: targetPage},
+		{name: "map", page: mapPage},
+		{name: "hubs", page: hubsPage},
+		{name: "world", page: worldPage},
+		{name: "corridors", page: corridorsPage},
+		{name: "coverage", page: coveragePage},
+		{name: "feeds", page: feedsPage},
+		{name: "ihi", page: ihiPage},
+		{name: "diagnostics", page: diagnosticsPage},
+		{name: "incidents list", page: incidentsPage},
 		{name: "incident detail", page: incidentPage},
 	}
 	for _, tc := range cases {
@@ -136,8 +204,10 @@ func checkAccessibilityRules(t *testing.T, root *html.Node) {
 			first.Data, htmlAttr(first, "href"), nodeText(first), mainID)
 	}
 	for _, header := range headers {
-		if htmlAttr(header, "scope") != "col" {
-			t.Errorf("column header %q has no scope=col", nodeText(header))
+		switch htmlAttr(header, "scope") {
+		case "col", "row":
+		default:
+			t.Errorf("table header %q has no scope", nodeText(header))
 		}
 	}
 	for _, stamp := range times {

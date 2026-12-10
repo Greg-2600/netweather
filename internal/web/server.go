@@ -111,10 +111,20 @@ func New(deps Deps) (http.Handler, error) {
 		mux.HandleFunc(path, legacyPage(http.HandlerFunc(handler)))
 	}
 	mux.HandleFunc("/icon/", s.requireSession(http.HandlerFunc(s.handleIcon)).ServeHTTP)
-	mux.HandleFunc("/pause", s.requireSession(http.HandlerFunc(s.handlePause)).ServeHTTP)
-	mux.HandleFunc("/resume", s.requireSession(http.HandlerFunc(s.handleResume)).ServeHTTP)
+	mux.HandleFunc("/logo/", s.requireSession(http.HandlerFunc(s.handleLogo)).ServeHTTP)
 	mux.Handle("/", s.requireSession(http.HandlerFunc(s.handleAtlas)))
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(mux))), nil
+	// /flag/ is public static artwork, like /static: it carries no target or
+	// operator data, so it does not need the session. Dispatch it before mux
+	// path cleaning so a traversal string reaches the strict validator and gets
+	// the same 404 as an unknown code instead of a redirect.
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/flag" || strings.HasPrefix(r.URL.Path, "/flag/") {
+			handleFlag(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(rejectUnsafeLogoPath(root)))), nil
 }
 
 // --- login -----------------------------------------------------------------
@@ -286,54 +296,33 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// --- probe control ---------------------------------------------------------
-
-func (s *server) handlePause(w http.ResponseWriter, r *http.Request)  { s.setPaused(w, r, true) }
-func (s *server) handleResume(w http.ResponseWriter, r *http.Request) { s.setPaused(w, r, false) }
-
-func (s *server) setPaused(w http.ResponseWriter, r *http.Request, paused bool) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.deps.Control == nil {
-		http.Error(w, "probe control is not configured", http.StatusServiceUnavailable)
-		return
-	}
-	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
-	if paused {
-		s.deps.Control.Pause()
-	} else {
-		s.deps.Control.Resume()
-	}
-
-	s.deps.Logger.Info("probe control",
-		"event", "probe_control", "component", "http",
-		"request_id", requestIDFrom(r), "paused", paused)
-
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
 // --- board -----------------------------------------------------------------
 
 type tileView struct {
-	ID                   string
-	Name                 string
-	Host                 string
-	Sector               string
-	State                string
-	Text                 string
-	Glyph                string
-	Class                string
-	Since                string
-	Aria                 string
+	ID     string
+	Name   string
+	Host   string
+	Sector string
+	State  string
+	Text   string
+	Glyph  string
+	Class  string
+	Since  string
+	// LastUp is the "last seen up" timer, set only for a down target.
+	LastUp ageView
+	Aria   string
+	// Flag is the bundled flag-icons code for the target's learned country, or
+	// empty when no flag is embedded. Country is the code as text, including
+	// XN and any other code with no artwork, so a missing flag is never a
+	// broken image. An empty country renders neither.
+	Flag    string
+	Country string
+	// StateTitle explains a label that is more specific than the stored state,
+	// such as a bot challenge that is still stored as blocked.
+	StateTitle           string
 	Badge                string
 	BadgeTitle           string
+	Quarantined          bool
 	Icon                 string
 	Port                 int
 	Probe                string
@@ -388,7 +377,6 @@ type boardView struct {
 	Groups  []groupView
 	Counts  []countView
 	Paused  bool
-	Control bool
 	// Group is the current grouping key, and GroupOptions is the toggle. The
 	// board is about "airlines are down" only when the reader chose that lens.
 	Group        string
@@ -432,6 +420,9 @@ type boardView struct {
 	// not configured. It is always shown while Tor is on, because a paused
 	// corroboration source explains why regional evidence went quiet.
 	TorBudget string
+	// TorFooter is the footer disclosure of the Tor exit countries in use. It
+	// is always present so the footer can state "not active" honestly.
+	TorFooter torFooterView
 	// ColdStartNote is set when most of the fleet has not been probed yet, so
 	// a fresh install does not read as a quiet or broken monitor. It states
 	// what is happening rather than implying health.
@@ -588,11 +579,37 @@ type groupView struct {
 	// styled quietly: it is a visibility fact, not a failure (DESIGN.md §10.2).
 	Muted   bool
 	Targets []tileView
+	// Flag is the bundled flag-icons code for a group built by country. Empty
+	// for every other grouping and for a code with no embedded flag.
+	// Country is that code as text when the group is a country bucket that
+	// has no artwork (XN, or any unknown code). Empty for other groupings
+	// and for the "country unknown" bucket.
+	Flag    string
+	Country string
+	// Preview is a few member favicons so a collapsed group still shows marks.
+	Preview []previewIcon
+	// UpCount is how many members are up (including up by reachability). It is
+	// counted before paging, so a collapsed header can say how many are fine.
+	UpCount int
+	// CollapseUp is set for a group that has a problem and more than
+	// upCollapseThreshold up members: the up tiles then sit behind a nested
+	// details element while every other state stays visible.
+	CollapseUp bool
+	// LongestDown is the longest down duration among the group's members, for
+	// the header. It is the zero value when nothing is down.
+	LongestDown ageView
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
 	MoreHref string
 	AllHref  string
+}
+
+// previewIcon is one favicon in a group header. Src is always a same-origin
+// path: a cached logo or the generated mark.
+type previewIcon struct {
+	Src  string
+	Name string
 }
 
 // toggleOption is one entry in a board toggle (grouping or density).
@@ -772,50 +789,128 @@ func normaliseGroupMode(mode string) string {
 	return "sector"
 }
 
+// upCollapseThreshold is the largest number of up targets a group with a
+// problem shows inline. Above it, the up tiles collapse behind a summary so the
+// down, degraded and other attention states stay on screen.
+const upCollapseThreshold = 5
+
+func isUpState(st board.State) bool {
+	return st == board.StateUp || st == board.StateUpReachability
+}
+
+// AttentionTargets are the tiles that stay visible. For a group that does not
+// collapse its up tiles it is every tile.
+func (g groupView) AttentionTargets() []tileView {
+	if !g.CollapseUp {
+		return g.Targets
+	}
+	out := make([]tileView, 0, len(g.Targets))
+	for _, t := range g.Targets {
+		if !isUpTile(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// UpTargets are the up tiles that sit behind the nested disclosure. It is
+// empty unless CollapseUp is set.
+func (g groupView) UpTargets() []tileView {
+	if !g.CollapseUp {
+		return nil
+	}
+	out := make([]tileView, 0, len(g.Targets))
+	for _, t := range g.Targets {
+		if isUpTile(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func isUpTile(t tileView) bool {
+	return t.State == string(board.StateUp) || t.State == string(board.StateUpReachability)
+}
+
 // groupBy groups severity-ordered targets by mode, preserving the incoming
 // order inside each group and putting the group with the worst state first.
+// It takes indexes 0..len(targets) so callers that already hold an ordered
+// index list can use groupByIndexes without rebuilding one.
 func groupBy(targets []board.Target, mode string) []groupView {
+	indexes := make([]int, len(targets))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	return groupByIndexes(targets, indexes, mode)
+}
+
+// groupByIndexes groups the selected targets, in the order the indexes arrive.
+// Keeping indexes instead of copying each board.Target lets the board reuse the
+// fleet snapshot it already holds.
+func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupView {
 	mode = normaliseGroupMode(mode)
 
 	order := make([]string, 0, 8)
 	labels := make(map[string]string, 8)
-	byName := make(map[string][]board.Target)
+	// Group indexes, not targets. A board.Target is large because it carries
+	// every drawer field, and a fleet of a thousand targets repeated a few
+	// hundred times through slice growth was the largest per-render allocation.
+	byName := make(map[string][]int)
 
-	for _, t := range targets {
+	for _, i := range indexes {
+		t := targets[i]
 		name, label := groupKey(t, mode)
 		if _, ok := byName[name]; !ok {
 			order = append(order, name)
 			labels[name] = label
 		}
-		byName[name] = append(byName[name], t)
+		byName[name] = append(byName[name], i)
 	}
 
 	groups := make([]groupView, 0, len(order))
 	for _, name := range order {
-		members := board.Order(byName[name])
-		worst := members[0].State // members are already severity-ordered
+		// The board orders the index list before grouping, and indexes
+		// preserve that order inside each group. Copying every group through
+		// board.Order again only to sort it back into the same order is pure
+		// allocation.
+		members := byName[name]
+		worst := targets[members[0]].State // members are already severity-ordered
 
 		healthy := true
-		for _, t := range members {
-			if t.State != board.StateUp && t.State != board.StateUpReachability {
+		for _, i := range members {
+			if t := targets[i]; t.State != board.StateUp && t.State != board.StateUpReachability {
 				healthy = false
 				break
 			}
 		}
 
 		group := groupView{
-			Name:     name,
-			Label:    labels[name],
-			Count:    len(members),
-			Worst:    worst.Text(),
-			WorstCls: worst.CSSClass(),
-			Glyph:    worst.Glyph(),
-			Healthy:  healthy,
-			Targets:  make([]tileView, 0, len(members)),
+			Name:        name,
+			Label:       labels[name],
+			Count:       len(members),
+			Worst:       worst.Text(),
+			WorstCls:    worst.CSSClass(),
+			Glyph:       worst.Glyph(),
+			Healthy:     healthy,
+			Targets:     make([]tileView, 0, len(members)),
+			LongestDown: longestDown(targets, members, time.Now().UTC()),
 		}
-		for _, t := range members {
-			group.Targets = append(group.Targets, toTile(t))
+		if mode == "country" && name != "none" {
+			group.Country = strings.ToUpper(name)
+			group.Flag = flagCode(name)
 		}
+		for _, i := range members {
+			t := targets[i]
+			if isUpState(t.State) {
+				group.UpCount++
+			}
+			tile := toTile(t)
+			group.Targets = append(group.Targets, tile)
+			if tile.Icon != "" && len(group.Preview) < 4 {
+				group.Preview = append(group.Preview, previewIcon{Src: tile.Icon, Name: tile.Name})
+			}
+		}
+		group.CollapseUp = !healthy && group.UpCount > upCollapseThreshold
 		groups = append(groups, group)
 	}
 
@@ -835,17 +930,18 @@ func groupBy(targets []board.Target, mode string) []groupView {
 // unmeasurableGroup is the quiet bucket at the bottom of the board. It is
 // marked healthy so the template leaves it collapsed: a target the monitor
 // cannot see is not an outage to expand.
-func unmeasurableGroup(targets []board.Target) groupView {
-	members := board.Order(targets)
+func unmeasurableGroup(targets []board.Target, indexes []int, vantage string) groupView {
+	members := append([]int(nil), indexes...)
+	board.OrderIndexes(targets, members)
 	state := board.StateUnmeasurable
 	group := groupView{
-		Name: "unmeasurable", Label: "Unmeasurable", Count: len(members),
+		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
 		Worst: state.Text(), WorstCls: state.CSSClass(), Glyph: state.Glyph(),
 		Healthy: true, Muted: true,
 		Targets: make([]tileView, 0, len(members)),
 	}
-	for _, t := range members {
-		group.Targets = append(group.Targets, toTile(t))
+	for _, i := range members {
+		group.Targets = append(group.Targets, toTile(targets[i]))
 	}
 	return group
 }
@@ -922,12 +1018,17 @@ func worstRank(g groupView) int {
 // / and /atlas share this builder so the combined page cannot drift from the
 // board's grouping, advisories, or state summary.
 func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardView, error) {
+	vantage := s.deps.Vantage
+	if vantage == "" {
+		vantage = "local"
+	}
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
 		return boardView{}, err
 	}
 	// Failures first: the grid answers "what is down?", not "what is alphabetical".
-	targets = board.Order(targets)
+	// Order indexes below, after filtering, so the shared fleet snapshot is
+	// never copied just to sort or partition it.
 
 	// Counts describe the whole fleet even in focus mode: the summary must not
 	// claim there are no healthy targets just because they are hidden. A target
@@ -935,9 +1036,14 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// last confirmed state is BLOCKED, so the summary agrees with the quiet
 	// section it is rendered in (DESIGN.md §3.2).
 	counts := make(map[board.State]int)
+	quarantined := 0
 	for _, t := range targets {
 		if t.Measurability == "unmeasurable" {
 			counts[board.StateUnmeasurable]++
+			continue
+		}
+		if neverUp(t) {
+			quarantined++
 			continue
 		}
 		counts[t.State]++
@@ -990,23 +1096,25 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 
 	// Unmeasurable targets are a visibility fact, not a failure: give them their
 	// own quiet section at the bottom instead of letting them sit among a
-	// sector's problems (DESIGN.md §10.2).
-	measurable := make([]board.Target, 0, len(targets))
-	var unmeasurable []board.Target
-	for _, t := range targets {
+	// sector's problems (DESIGN.md §10.2). Keep indexes so neither partition
+	// copies the large target structs.
+	measurable := make([]int, 0, len(targets))
+	var unmeasurable []int
+	for i, t := range targets {
 		// The confirmed state says what the last probe saw; measurability says
 		// whether the target can be measured at all. A permanently bot-walled
 		// target is collapsed even while its last state is BLOCKED
 		// (DESIGN.md §3.2).
 		if t.State == board.StateUnmeasurable || t.Measurability == "unmeasurable" {
-			unmeasurable = append(unmeasurable, t)
+			unmeasurable = append(unmeasurable, i)
 			continue
 		}
-		measurable = append(measurable, t)
+		measurable = append(measurable, i)
 	}
-	groups := groupBy(measurable, params.Group)
+	board.OrderIndexes(targets, measurable)
+	groups := groupByIndexes(targets, measurable, params.Group)
 	if len(unmeasurable) > 0 {
-		groups = append(groups, unmeasurableGroup(unmeasurable))
+		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
 
 	// Comfortable tiles are large, so each group shows one page at a time
@@ -1018,7 +1126,6 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	view := boardView{
 		Version:        s.deps.Version,
 		Groups:         groups,
-		Control:        s.deps.Control != nil,
 		Focus:          focus,
 		Group:          params.Group,
 		GroupOptions:   groupOptions(params.Group, params),
@@ -1086,6 +1193,12 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 			})
 		}
 	}
+	if quarantined > 0 {
+		view.Counts = append(view.Counts, countView{
+			State: "quarantined", Label: "Quarantined", Glyph: "⊘",
+			Class: "state-quarantined", Count: quarantined,
+		})
+	}
 
 	// A dead feed is a failure mode, not a blank space (DESIGN.md P5). The strip
 	// says "stale" and "never succeeded" explicitly; a missing source says so
@@ -1135,7 +1248,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// the board: stale tiles with no explanation read as a broken monitor.
 	if s.deps.Budget != nil && s.deps.Budget.Exhausted() {
 		view.BudgetNote = fmt.Sprintf(
-			"Daily egress budget spent (%s of %s). Probing stops until 00:00 UTC; the tiles show the last measurements, not fresh ones.",
+			"Daily probe budget reached, probing resumes at 00:00 UTC (%s of %s).",
 			humanBytes(s.deps.Budget.Used()), humanBytes(s.deps.Budget.Allowance()))
 	}
 
@@ -1152,6 +1265,8 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 				humanBytes(used), humanBytes(allowance))
 		}
 	}
+
+	view.TorFooter = s.torFooter(ctx)
 
 	// A coverage collapse is an advisory, not a tile colour: a mass bot-wall
 	// rollout must not read as a mass outage (DESIGN.md §7.2). The newest one
@@ -1207,6 +1322,13 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	// are already on the page, so it is computed after they are read.
 	if s.deps.Verdict != nil {
 		view.Verdict = s.deps.Verdict.Build(ctx)
+	}
+	// A spent daily budget stops the direct vantage on purpose: Agent.Step
+	// returns while the budget is suspended, until 00:00 UTC. The age rule
+	// would call that silence STALE. The budget banner is the status, and the
+	// tiles keep their last confirmed states, including real outages.
+	if view.BudgetNote != "" && view.Verdict.Verdict == verdict.Stale {
+		view.Verdict = verdict.Result{}
 	}
 
 	// The overview line (DESIGN.md §10.1): judged health, its learned band, and
@@ -1344,15 +1466,84 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	_ = s.tmpl.ExecuteTemplate(w, "board.html", view)
 }
 
-func toTile(t board.Target) tileView {
-	since := ""
-	if !t.Since.IsZero() {
-		since = t.Since.UTC().Format("15:04 MST")
+func tileIcon(t board.Target) string {
+	if t.HasLogo {
+		return logoURL(t.ID)
 	}
+	return iconURL(t.ID)
+}
 
-	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, t.State.Text())
+// formatSince prints the time the state started. A state from an earlier UTC
+// day includes the date, so "23:12" is not read as something that happened today.
+func formatSince(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t = t.UTC()
+	now = now.UTC()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04 MST")
+	}
+	return t.Format("2006-01-02 15:04 MST")
+}
+
+// isBotChallenge reports a classifier challenge sentence. The stored state
+// stays blocked; only the label changes.
+func isBotChallenge(detail string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(detail)), "challenge:")
+}
+
+// displayState is the tile label. A bot challenge is not shown as a bare
+// "Blocked", and every other state keeps its usual text.
+func displayState(t board.Target) string {
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		return "Bot challenge"
+	}
+	return t.State.Text()
+}
+
+// stateTitle is the tooltip for a bot-challenge label. Other states have no
+// extra title; the badge title already names their stage.
+func stateTitle(t board.Target) string {
+	if !isBotChallenge(t.Detail) && !isBotChallenge(t.ErrorClass) {
+		return ""
+	}
+	detail := strings.TrimSpace(t.Detail)
+	if detail == "" {
+		detail = strings.TrimSpace(t.ErrorClass)
+	}
+	when := ""
+	if !t.Since.IsZero() {
+		when = " since " + t.Since.UTC().Format("2006-01-02 15:04 MST")
+	}
+	return "Bot challenge" + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
+}
+
+func toTile(t board.Target) tileView {
+	now := time.Now().UTC()
+	since := formatSince(t.Since, now)
+	label := displayState(t)
+
+	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, label)
 	if since != "" {
 		aria += ", since " + since
+	}
+	lastUp := lastUpAge(t, time.Now().UTC())
+	if lastUp.Show {
+		if lastUp.Known {
+			aria += ", last seen up " + lastUp.Ago + " ago"
+		} else {
+			aria += ", no up observation on record"
+		}
+	}
+
+	country := displayCode(t)
+	if country != "" {
+		label := "country "
+		if t.Sector == "us/hub" {
+			label = "state "
+		}
+		aria += ", " + label + country
 	}
 
 	badge, badgeTitle := badgeFor(t)
@@ -1362,9 +1553,10 @@ func toTile(t board.Target) tileView {
 
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
-		State: string(t.State), Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, Aria: aria,
-		Badge: badge, BadgeTitle: badgeTitle, Icon: iconURL(t.ID),
+		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
+		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
+		Flag: displayFlag(t), Country: country,
+		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
 		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
 		ASCountry: t.ASCountry, ASName: t.ASName, IXNames: t.IXNames,
@@ -1466,9 +1658,23 @@ func dnsLabel(verdict, confidence, detail, at string) string {
 	return label
 }
 
+// neverUp reports a DOWN target that has been probed but has no up observation
+// on record. Such a target is quarantined from the DOWN total and marked on its
+// tile, so a permanently broken target cannot inflate the outage count
+// (ROADMAP §7.9). A target that has not been probed yet is UNKNOWN, not
+// quarantined.
+func neverUp(t board.Target) bool {
+	return t.State == board.StateDown && t.LastUp.IsZero() && t.Stage != ""
+}
+
 // badgeFor is the corner marker from DESIGN.md §10.2: the stage or status that
-// produced the current state, so a tile says "TLS" or "403" at a glance.
+// produced the current state, so a tile says "TLS" or "403" at a glance. A
+// never-up target shows the quarantine marker instead, because that is the
+// fact a reader needs before treating the red tile as a new outage.
 func badgeFor(t board.Target) (string, string) {
+	if neverUp(t) {
+		return "NEVER UP", "no up observation on record; excluded from the DOWN total"
+	}
 	if t.ErrorClass != "" {
 		switch {
 		case strings.HasPrefix(t.ErrorClass, "dns_"):
@@ -1731,16 +1937,18 @@ type sourceView struct {
 
 // vantageStateView is one vantage's row in the drawer.
 type vantageStateView struct {
-	ID        string
-	Kind      string
-	Role      string
-	Country   string
-	Continent string
-	State     string
-	Text      string
-	Glyph     string
-	Since     string
-	Primary   bool
+	ID                  string
+	Kind                string
+	Role                string
+	Country             string
+	Continent           string
+	State               string
+	Text                string
+	Glyph               string
+	Since               string
+	Primary             bool
+	Measurability       string
+	MeasurabilityReason string
 }
 
 // targetCorroborationView is one feed event near the target's scope.
@@ -1910,12 +2118,18 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 				primaryDown, otherUp := false, false
 				for _, row := range rows {
 					st := state.State(row.State)
+					measurability := row.Measurability
+					if measurability == "" {
+						measurability = "ok"
+					}
 					view.Vantages = append(view.Vantages, vantageStateView{
 						ID: row.ID, Kind: row.Kind, Role: row.Role,
 						Country:   vantagegeo.Country(row.ID),
 						Continent: vantagegeo.FromVantage(row.ID),
 						State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
 						Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
+						Measurability:       measurability,
+						MeasurabilityReason: row.MeasurabilityReason,
 					})
 					if row.Role == "primary" && st == state.Down {
 						primaryDown = true
@@ -2193,7 +2407,7 @@ type incidentDetailView struct {
 	ClosedReason      string
 	Timeline          []incidentTimelineView
 	Attribution       []attributionView
-	Targets           []string
+	Targets           []incidentTargetView
 	Corroboration     []corroborationView
 	CorroborationNote string
 	Annotation        string
@@ -2204,6 +2418,39 @@ type incidentDetailView struct {
 	// keeps an old incident readable after the raw 72-hour window is pruned.
 	Archive     []probeView
 	ArchiveNote string
+}
+
+// incidentTargetView is one affected target on the incident page. LastUp is set
+// only while the target is currently down.
+type incidentTargetView struct {
+	ID     string
+	Label  string
+	LastUp ageView
+}
+
+// incidentTargets labels the incident's target ids and adds the "last seen up"
+// timer for those that are down right now. An unreadable board just means no
+// timers: the ids are still listed.
+func (s *server) incidentTargets(ctx context.Context, ids []string) []incidentTargetView {
+	byID := make(map[string]board.Target)
+	if s.deps.Source != nil {
+		if snapshot, err := s.deps.Source.Snapshot(ctx); err == nil {
+			for _, t := range snapshot {
+				byID[t.ID] = t
+			}
+		}
+	}
+	now := time.Now().UTC()
+	out := make([]incidentTargetView, 0, len(ids))
+	for _, id := range ids {
+		row := incidentTargetView{ID: id, Label: id}
+		if t, ok := byID[id]; ok {
+			row.Label = t.Name + " (" + t.Host + ")"
+			row.LastUp = lastUpAge(t, now)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 type incidentTimelineView struct {
@@ -2335,7 +2582,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		ID:       inc.ID, Headline: inc.Headline, Scope: inc.Scope, ScopeValue: inc.ScopeValue,
 		OpenedAt:   inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
 		Confidence: inc.Confidence, Closed: !inc.ClosedAt.IsZero(),
-		Targets: targets,
+		Targets: s.incidentTargets(r.Context(), targets),
 	}
 	view.Timeline = append(view.Timeline, incidentTimelineView{
 		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
@@ -2449,6 +2696,7 @@ func (s *server) handleIncidentAnnotate(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "annotation is not configured", http.StatusServiceUnavailable)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxActionBody)
 	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -2795,6 +3043,36 @@ type worldView struct {
 	LevelNote string
 }
 
+// AttentionCountries are the country tiles that stay visible: any country with
+// a target that is not up.
+func (v worldView) AttentionCountries() []countryView {
+	out := make([]countryView, 0, len(v.Countries))
+	for _, c := range v.Countries {
+		if !c.Healthy {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// UpCountries are the countries whose targets are all up.
+func (v worldView) UpCountries() []countryView {
+	out := make([]countryView, 0, len(v.Countries))
+	for _, c := range v.Countries {
+		if c.Healthy {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CollapseUpCountries is set when more than upCollapseThreshold countries are
+// entirely up, so they sit behind a disclosure and attention countries stay in
+// view.
+func (v worldView) CollapseUpCountries() bool {
+	return len(v.UpCountries()) > upCollapseThreshold
+}
+
 // countryView is one country tile. State is carried as text and glyph as well
 // as colour, like every other state surface.
 type countryView struct {
@@ -2806,9 +3084,9 @@ type countryView struct {
 	Healthy  bool
 	Counts   []countView
 	Href     string
-	// Flag is the regional-indicator pair for the code. It is decorative: the
-	// code is always rendered as text, so a platform without flag glyphs loses
-	// nothing (DESIGN.md §10.7).
+	// Flag is the bundled flag-icons code, or empty when no flag is embedded.
+	// It is decorative: the code is always rendered as text, so a missing image
+	// loses nothing (DESIGN.md §10.7).
 	Flag string
 	// Feed is the world-view overlay: the highest-severity external event for
 	// this country, labelled with its feed and kind. It is evidence, never a
@@ -2964,23 +3242,6 @@ func corridorLineSegments(from, to [2]float64) []corridorSegment {
 	}
 }
 
-// flagFor maps an ISO-3166-1 alpha-2 code to its regional-indicator pair. An
-// invalid code gets an empty string rather than a guessed flag.
-func flagFor(code string) string {
-	if len(code) != 2 {
-		return ""
-	}
-	code = strings.ToUpper(code)
-	runes := make([]rune, 0, 2)
-	for _, r := range code {
-		if r < 'A' || r > 'Z' {
-			return ""
-		}
-		runes = append(runes, 0x1F1E6+(r-'A'))
-	}
-	return string(runes)
-}
-
 // handleWorld aggregates the board by country. A target with no learned
 // country is counted separately rather than folded into a real code, because
 // "unknown" is not a country.
@@ -2992,21 +3253,23 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		return worldView{}, err
 	}
 
-	byCountry := make(map[string][]board.Target)
+	// Keep indexes into the one shared snapshot. Copying every target into a
+	// country slice repeated a large drawer struct across the whole fleet.
+	byCountry := make(map[string][]int)
 	unplaced := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		code := strings.ToUpper(strings.TrimSpace(t.Country))
 		if code == "" {
 			unplaced++
 			continue
 		}
-		byCountry[code] = append(byCountry[code], t)
+		byCountry[code] = append(byCountry[code], i)
 	}
 
 	// The projection reuses the same name convention as /hubs. A malformed
 	// name is skipped rather than pinned to a guessed city centre.
-	byHub := make(map[string][]board.Target)
-	for _, t := range targets {
+	byHub := make(map[string][]int)
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3014,7 +3277,7 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		if !ok {
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	view := worldView{Version: s.deps.Version, Unplaced: unplaced}
@@ -3063,7 +3326,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		counts := make(map[board.State]int)
 		worst := board.StateUp
 		healthy := true
-		for _, t := range members {
+		for _, i := range members {
+			t := targets[i]
 			counts[t.State]++
 			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
@@ -3080,7 +3344,7 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			WorstCls: worst.CSSClass(),
 			Glyph:    worst.Glyph(),
 			Healthy:  healthy,
-			Flag:     flagFor(code),
+			Flag:     flagCode(code),
 			Href:     "/?group=country&country=" + url.QueryEscape(code),
 		}
 		for _, st := range []board.State{
@@ -3146,8 +3410,8 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			continue
 		}
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3300,13 +3564,15 @@ func hubAnchorID(cityState string) string {
 // the site identity, endpoint, raw signal, and classifier explanation.
 func hubMapTile(t board.Target, cityState, site, title string, now time.Time) *mapTile {
 	d := targetStateDuration(t, now)
-	stateLabel := tileStateLabel(t.State)
+	stateLabel := tileStateLabelFor(t)
 	detail := tileDetail(t)
 	why := tileWhy(t)
 	tile := &mapTile{
-		Label: site, Ticker: compactLabel(site), Target: t.ID,
+		Label: site, Ticker: compactLabel(site), Target: t.ID, Icon: tileIcon(t),
 		State: string(t.State), Group: cityState, Color: tileStateColor(t.State),
 		Detail: detail, Duration: humanDuration(d), DurationS: d.Seconds(),
+		DurationLead: durationLead(t.State),
+		Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 		Kind: tileEntity(t), Endpoint: targetEndpoint(t), Why: why,
 		StateLabel: stateLabel, Tip: title,
 		Weight: tileWeight(t.State, d),
@@ -3336,9 +3602,9 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 		return hubsView{}, err
 	}
 
-	byHub := make(map[string][]board.Target)
+	byHub := make(map[string][]int)
 	other := 0
-	for _, t := range targets {
+	for i, t := range targets {
 		if t.Sector != "us/hub" {
 			continue
 		}
@@ -3347,18 +3613,18 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			other++
 			continue
 		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], t)
+		byHub[city+", "+state] = append(byHub[city+", "+state], i)
 	}
 
 	now := time.Now()
 	view := hubsView{Version: s.deps.Version, Other: other}
 
 	for _, members := range byHub {
-		city, state, _, _ := parseHubName(members[0].Name)
+		city, state, _, _ := parseHubName(targets[members[0]].Name)
 		cityState := city + ", " + state
 		worst := board.StateUp
-		for _, t := range members {
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
+		for _, i := range members {
+			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
 				worst = t.State
 			}
 		}
@@ -3368,20 +3634,24 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			Count:  len(members), Color: tileStateColor(worst),
 			Order: board.SeverityRank(worst),
 			Worst: worst.Text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			StateFlag: stateFlag(state),
 			// The board's sector grouping is the closest existing drill-down:
 			// there is no city column in schema 25, so no fake filter is added.
 			Href: "/?group=sector",
 		}
 
-		sites := append([]board.Target(nil), members...)
+		// Sort indexes, not a second copy of the target structs.
+		sites := append([]int(nil), members...)
 		sort.SliceStable(sites, func(i, j int) bool {
-			ri, rj := board.SeverityRank(sites[i].State), board.SeverityRank(sites[j].State)
+			ti, tj := targets[sites[i]], targets[sites[j]]
+			ri, rj := board.SeverityRank(ti.State), board.SeverityRank(tj.State)
 			if ri != rj {
 				return ri < rj
 			}
-			return sites[i].Name < sites[j].Name
+			return ti.Name < tj.Name
 		})
-		for _, t := range sites {
+		for _, i := range sites {
+			t := targets[i]
 			_, _, site, ok := parseHubName(t.Name)
 			if !ok {
 				site = t.Name
@@ -3834,16 +4104,23 @@ type ihiView struct {
 	Note    string
 }
 
+// ihiViewFromHealth wraps an already-computed index for the /ihi page and the
+// atlas section, so both surfaces show the same number without recomputing it.
+func (s *server) ihiViewFromHealth(health healthView) ihiView {
+	view := ihiView{Version: s.deps.Version, Health: health}
+	if s.deps.Health == nil {
+		view.Note = "The health index is not configured on this instance."
+	}
+	return view
+}
+
 // buildIHIView assembles the index and its component breakdown. The atlas
 // shows the same number and the same explicit "not configured" note.
 func (s *server) buildIHIView(ctx context.Context) ihiView {
-	view := ihiView{Version: s.deps.Version}
 	if s.deps.Health == nil {
-		view.Note = "The health index is not configured on this instance."
-	} else {
-		view.Health = toHealthView(s.deps.Health.Build(ctx))
+		return s.ihiViewFromHealth(healthView{})
 	}
-	return view
+	return s.ihiViewFromHealth(toHealthView(s.deps.Health.Build(ctx)))
 }
 
 // handleIHI is the page behind the board's index chip. It carries the same
@@ -4075,12 +4352,14 @@ func (s *server) buildMapData(ctx context.Context, by string) (mapView, error) {
 		detail := tileDetail(t)
 		kind := tileEntity(t)
 		why := tileWhy(t)
-		stateLabel := tileStateLabel(t.State)
+		stateLabel := tileStateLabelFor(t)
 		endpoint := targetEndpoint(t)
 		tile := &mapTile{
-			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID,
+			Label: t.Name, Ticker: compactLabel(t.Name), Target: t.ID, Icon: tileIcon(t),
 			State: string(t.State), Group: sec.Label, Color: tileStateColor(t.State),
 			Detail: detail, Duration: dur, DurationS: d.Seconds(),
+			DurationLead: durationLead(t.State),
+			Reason:       tilePlainReason(t), StateCls: t.State.CSSClass(), Flag: displayFlag(t),
 			Kind: kind, Endpoint: endpoint, Why: why, StateLabel: stateLabel,
 			Tip:    mapTip(t.Name, kind, stateLabel, detail, dur, why),
 			Weight: weight,
@@ -4807,13 +5086,14 @@ func baselineOf(samples []store.CorridorSample) string {
 // --- events ----------------------------------------------------------------
 
 type stateEvent struct {
-	Target string `json:"target"`
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Text   string `json:"state_text"`
-	Glyph  string `json:"glyph"`
-	Class  string `json:"class"`
-	Since  string `json:"since,omitempty"`
+	Target      string `json:"target"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Text        string `json:"state_text"`
+	Glyph       string `json:"glyph"`
+	Class       string `json:"class"`
+	Since       string `json:"since,omitempty"`
+	Quarantined bool   `json:"quarantined,omitempty"`
 }
 
 // stateEventFor is the one wire shape for a tile's state, used by both the
@@ -4826,7 +5106,7 @@ func stateEventFor(t board.Target) stateEvent {
 	return stateEvent{
 		Target: t.Host, Name: t.Name, State: string(t.State),
 		Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since,
+		Class: t.State.CSSClass(), Since: since, Quarantined: neverUp(t),
 	}
 }
 
@@ -5080,4 +5360,67 @@ func (s *server) stateMap(ctx context.Context) map[string]board.Target {
 		out[t.ID] = t
 	}
 	return out
+}
+
+// torFooterView is the footer disclosure of Tor exits. Only country level
+// facts are carried: no exit address, relay fingerprint or circuit detail.
+type torFooterView struct {
+	// Active is true when this process runs Tor vantages.
+	Active bool
+	// Note is the plain sentence for a state with nothing to list.
+	Note  string
+	Exits []torExitView
+}
+
+// torExitView is one Tor exit country with real counts.
+type torExitView struct {
+	Country string
+	Flag    string
+	Label   string
+	Targets int
+	// Unmeasurable is how many of Targets this exit cannot see. It is omitted
+	// from the footer sentence when zero so a healthy exit stays quiet.
+	Unmeasurable int
+	// Seen is false until a probe has gone through the exit.
+	Seen         bool
+	LastSeen     string // RFC 3339 UTC, for the time element
+	LastSeenText string // "2006-01-02 15:04 UTC", for the title and the text
+}
+
+func (s *server) torFooter(ctx context.Context) torFooterView {
+	notActive := torFooterView{Note: "Tor probing is not active."}
+	if s.deps.TorExits == nil {
+		return notActive
+	}
+	exits, err := s.deps.TorExits.TorExits(ctx)
+	if err != nil {
+		s.deps.Logger.Warn("tor exits failed",
+			"event", "tor_exits_failed", "component", "http", "error", err)
+		return torFooterView{Active: true, Note: "Tor exit data is temporarily unavailable."}
+	}
+	if len(exits) == 0 {
+		return notActive
+	}
+
+	view := torFooterView{Active: true}
+	seen := 0
+	for _, e := range exits {
+		row := torExitView{Country: e.Country, Targets: e.Targets, Unmeasurable: e.Unmeasurable, Flag: flagCode(e.Country)}
+		if e.Country == "" {
+			row.Label = "Exit country not pinned"
+		} else {
+			row.Label = e.Country
+		}
+		if !e.LastSeen.IsZero() && e.Targets > 0 {
+			row.Seen = true
+			row.LastSeen = e.LastSeen.UTC().Format(time.RFC3339)
+			row.LastSeenText = e.LastSeen.UTC().Format("2006-01-02 15:04 MST")
+			seen++
+		}
+		view.Exits = append(view.Exits, row)
+	}
+	if seen == 0 {
+		view.Note = "No Tor exit has been used yet. Exits are listed once a probe has gone through them."
+	}
+	return view
 }

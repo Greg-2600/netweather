@@ -28,6 +28,7 @@ func TestTransportClassification(t *testing.T) {
 		{"tcp timeout", "tcp_timeout", errors.New("timeout"), false, state.Down, classify.High},
 		{"tls expired", "tls_cert_expired", errors.New("expired"), false, state.Down, classify.High},
 		{"tls mismatch", "tls_cert_mismatch", errors.New("mismatch"), false, state.Down, classify.High},
+		{"tls untrusted", "tls_cert_untrusted", errors.New("unknown authority"), false, state.Degraded, classify.Medium},
 		{"tls reset", "tls_reset_after_hello", errors.New("reset"), false, state.Blocked, classify.Low},
 		{"issuer unexpected", "tls_issuer_unexpected", errors.New("issuer"), false, state.Unknown, classify.High},
 		{"icmp timeout anchor", "icmp_timeout", errors.New("timeout"), true, state.Down, classify.Medium},
@@ -247,6 +248,161 @@ func TestChallengeBeatsStatusAndSemantic(t *testing.T) {
 			}
 			if !strings.Contains(strings.ToLower(got.Reason), strings.ToLower(tc.reason)) {
 				t.Fatalf("reason %q does not mention %q", got.Reason, tc.reason)
+			}
+		})
+	}
+}
+
+func TestUntrustedTLSIsDegradedWithReason(t *testing.T) {
+	t.Parallel()
+
+	got := classify.Decide(classify.Expected{}, classify.Response{
+		Err:        errors.New("x509: certificate signed by unknown authority"),
+		ErrorClass: "tls_cert_untrusted",
+	})
+	if got.State != state.Degraded || got.Confidence != classify.Medium {
+		t.Fatalf("got (%s, %s), want (degraded, medium)", got.State, got.Confidence)
+	}
+	const want = "tls_cert_untrusted: the site answered but its certificate chain is not trusted from here"
+	if got.Reason != want {
+		t.Fatalf("reason = %q, want %q", got.Reason, want)
+	}
+}
+
+func TestAWSWAFChallengeSignatures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		status int
+		header http.Header
+		body   string
+		want   state.State
+		conf   classify.Confidence
+	}{
+		{
+			name:   "202 with any non-empty action header",
+			status: 202, header: http.Header{"X-Amzn-Waf-Action": {"allow"}},
+			want: state.Blocked, conf: classify.Medium,
+		},
+		{
+			name:   "202 with challenge action header",
+			status: 202, header: http.Header{"X-Amzn-Waf-Action": {"challenge"}},
+			want: state.Blocked, conf: classify.Medium,
+		},
+		{
+			name:   "202 with awswafintegration body",
+			status: 202, body: `<script src="/awswafintegration.js"></script>`,
+			want: state.Blocked, conf: classify.Medium,
+		},
+		{
+			name:   "202 with aws-waf body",
+			status: 202, body: "blocked by aws-waf",
+			want: state.Blocked, conf: classify.Medium,
+		},
+		{
+			name:   "405 with challenge.js body",
+			status: 405, body: `<script src="/challenge.js"></script>`,
+			want: state.Blocked, conf: classify.Medium,
+		},
+		{
+			name:   "200 with an AWS marker is not a challenge",
+			status: 200, body: `<script src="/awswafintegration.js"></script>`,
+			want: state.UpReachability, conf: classify.Low,
+		},
+		{
+			name:   "202 without a signature is still unexpected",
+			status: 202, body: "accepted",
+			want: state.Degraded, conf: classify.Low,
+		},
+		{
+			name:   "405 without a signature stays a config error",
+			status: 405, body: "method not allowed",
+			want: state.ConfigError, conf: classify.High,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := classify.Decide(classify.Expected{}, classify.Response{
+				Status: tc.status, Header: tc.header, Body: []byte(tc.body),
+			})
+			if got.State != tc.want || got.Confidence != tc.conf {
+				t.Fatalf("got (%s, %s), want (%s, %s) [%s]",
+					got.State, got.Confidence, tc.want, tc.conf, got.Reason)
+			}
+		})
+	}
+}
+
+func TestCloudFrontErrorPageIsBlocked(t *testing.T) {
+	t.Parallel()
+
+	cloudfrontError := http.Header{"X-Cache": {"Error from cloudfront"}}
+	tests := []struct {
+		name   string
+		status int
+		header http.Header
+		want   state.State
+		conf   classify.Confidence
+		reason string
+	}{
+		{
+			name: "503 from cloudfront", status: 503, header: cloudfrontError,
+			want: state.Blocked, conf: classify.Medium,
+			reason: "cloudfront error page (edge refused this client)",
+		},
+		{
+			name: "403 from cloudfront", status: 403, header: cloudfrontError,
+			want: state.Blocked, conf: classify.Medium,
+			reason: "cloudfront error page (edge refused this client)",
+		},
+		{
+			name: "502 from cloudfront", status: 502, header: cloudfrontError,
+			want: state.Blocked, conf: classify.Medium,
+			reason: "cloudfront error page (edge refused this client)",
+		},
+		{
+			name: "504 from cloudfront", status: 504, header: cloudfrontError,
+			want: state.Blocked, conf: classify.Medium,
+			reason: "cloudfront error page (edge refused this client)",
+		},
+		{
+			name: "503 without the cloudfront error header", status: 503,
+			want: state.Down, conf: classify.High,
+		},
+		{
+			name:   "503 with a cloudfront hit is still the origin",
+			status: 503, header: http.Header{"X-Cache": {"Hit from cloudfront"}},
+			want: state.Down, conf: classify.High,
+		},
+		{
+			name:   "500 with the cloudfront header is not the edge error page",
+			status: 500, header: cloudfrontError,
+			want: state.Down, conf: classify.High,
+		},
+		{
+			name:   "200 with the cloudfront header is still a success",
+			status: 200, header: cloudfrontError,
+			want: state.UpReachability, conf: classify.Low,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := classify.Decide(classify.Expected{}, classify.Response{
+				Status: tc.status, Header: tc.header,
+			})
+			if got.State != tc.want || got.Confidence != tc.conf {
+				t.Fatalf("got (%s, %s), want (%s, %s) [%s]",
+					got.State, got.Confidence, tc.want, tc.conf, got.Reason)
+			}
+			if tc.reason != "" && got.Reason != tc.reason {
+				t.Fatalf("reason = %q, want %q", got.Reason, tc.reason)
 			}
 		})
 	}
@@ -603,5 +759,88 @@ func TestPartialContentRequiresTheOptIn(t *testing.T) {
 	// No status contract uses the defaults, which PartialOK can widen.
 	if !(classify.Expected{}).AllowsPartial() {
 		t.Error("the default contract did not allow the opt-in")
+	}
+}
+
+func TestMonitorPathGateMakesTransportFailuresUnmeasurable(t *testing.T) {
+	t.Parallel()
+
+	applies := []string{
+		"http_timeout", "http_reset", "dns_timeout", "dns_error",
+		"tcp_timeout", "tls_handshake", "doh_timeout",
+	}
+	for _, class := range applies {
+		got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if got.State != state.Unmeasurable {
+			t.Errorf("%s = %s, want unmeasurable (%s)", class, got.State, got.Reason)
+		}
+		if got.Confidence != classify.High {
+			t.Errorf("%s confidence = %s, want high", class, got.Confidence)
+		}
+		if !strings.Contains(got.Reason, "monitor path") {
+			t.Errorf("%s reason = %q, want the monitor path named", class, got.Reason)
+		}
+		if !strings.HasPrefix(got.Reason, class+":") {
+			t.Errorf("%s reason = %q, want the class prefix", class, got.Reason)
+		}
+
+		// Without the gate the same class is not unmeasurable because of the
+		// monitor path. Some classes have their own visibility rules.
+		plain := classify.Decide(classify.Expected{}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if plain.Reason == got.Reason {
+			t.Errorf("%s without the gate kept the monitor path reason", class)
+		}
+	}
+
+	// An answer proves the path works, and a certificate error or a refused
+	// connection is target truth. None may be hidden by the monitor path gate.
+	for _, class := range []string{
+		"dns_nxdomain", "dns_servfail", "dns_refused", "dns_nodata",
+		"tls_cert_expired", "tls_cert_invalid", "tls_cert_mismatch",
+		"tls_cert_untrusted", "tcp_refused", "doh_nxdomain", "doh_servfail",
+	} {
+		got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("answer"), ErrorClass: class,
+		})
+		if got.State == state.Unmeasurable {
+			t.Errorf("%s under the monitor path gate = %s, want its own state", class, got.State)
+		}
+		if strings.Contains(got.Reason, "monitor path") {
+			t.Errorf("%s reason = %q, want no monitor path claim", class, got.Reason)
+		}
+	}
+
+	// Any received HTTP status is proof the path worked, even a 500.
+	if got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{Status: 500}); got.State != state.Down {
+		t.Fatalf("status 500 = %s, want down", got.State)
+	}
+	if got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{Status: 200}); got.State != state.UpReachability {
+		t.Fatalf("status 200 = %s, want up_reachability", got.State)
+	}
+}
+
+func TestMonitorPathGateKeepsNarrowerGatesFirst(t *testing.T) {
+	t.Parallel()
+
+	// The port 53 reason wins when that gate already applies.
+	got := classify.Decide(classify.Expected{DNSBlocked: true, MonitorPathBlocked: true}, classify.Response{
+		Err: errors.New("timeout"), ErrorClass: "dns_timeout",
+	})
+	if got.State != state.Unmeasurable || !strings.Contains(got.Reason, "port 53") {
+		t.Fatalf("dns_timeout with both gates = (%s, %q), want the port 53 reason", got.State, got.Reason)
+	}
+
+	// The MTU reason wins for the classes it already covers.
+	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake"} {
+		got := classify.Decide(classify.Expected{MTUBlocked: true, MonitorPathBlocked: true}, classify.Response{
+			Err: errors.New("timeout"), ErrorClass: class,
+		})
+		if got.State != state.Unknown || !strings.Contains(got.Reason, "MTU") {
+			t.Errorf("%s with both gates = (%s, %q), want the MTU reason", class, got.State, got.Reason)
+		}
 	}
 }

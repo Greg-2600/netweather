@@ -1,0 +1,1297 @@
+{
+  "terms": [
+    {
+      "id": "up",
+      "title": "Up",
+      "match": [
+        "up"
+      ],
+      "text": "The latest checks passed. The site answered the way it was expected to."
+    },
+    {
+      "id": "up_reachability",
+      "title": "Up (reachability only)",
+      "match": [
+        "up (reachability only)",
+        "up_reachability"
+      ],
+      "text": "The site answered, but it has no readable page content we can check, so we only know it is reachable. Common for DNS servers and sites that send a page with no text to judge."
+    },
+    {
+      "id": "down",
+      "title": "Down",
+      "match": [
+        "down"
+      ],
+      "text": "The check failed in a way that points at the site itself, like no answer or a server error. This counts as an outage."
+    },
+    {
+      "id": "degraded",
+      "title": "Degraded",
+      "match": [
+        "degraded"
+      ],
+      "text": "The site answers, but something is wrong, such as a certificate that cannot be trusted or a page that does not match what we expect. People may still reach it, often with a browser warning."
+    },
+    {
+      "id": "blocked",
+      "title": "Blocked",
+      "match": [
+        "blocked"
+      ],
+      "text": "The site answers, but it refused or challenged our monitor, for example with a bot check or a login wall. This is not an outage."
+    },
+    {
+      "id": "bot_challenge",
+      "title": "Bot challenge",
+      "match": [
+        "bot challenge"
+      ],
+      "text": "The site showed a bot check, like a \"verify you are human\" page, instead of its normal page. People can usually still visit it. Our automated check was stopped at the door."
+    },
+    {
+      "id": "config_error",
+      "title": "Config error",
+      "match": [
+        "config error",
+        "config_error"
+      ],
+      "text": "The check itself is set up wrong, for example it asks for a page that does not exist. The fix is in the monitor's settings, not at the site."
+    },
+    {
+      "id": "unmeasurable",
+      "title": "Unmeasurable",
+      "match": [
+        "unmeasurable",
+        "unmeasurable on local"
+      ],
+      "text": "Our monitor cannot get a fair reading of this site, often because this vantage is blocked, the check is refused by our own rules, or our own network path is failing. We do not call it up or down."
+    },
+    {
+      "id": "unknown",
+      "title": "No data",
+      "match": [
+        "no data",
+        "unknown"
+      ],
+      "text": "There is not enough evidence yet, or the result was not something the monitor can classify, to say whether this site is healthy or down."
+    },
+    {
+      "id": "quarantined",
+      "title": "Quarantined",
+      "match": [
+        "quarantined",
+        "never up"
+      ],
+      "text": "This site is down and has never been seen up since we started watching it. It is kept out of the outage count so one broken entry cannot inflate it."
+    },
+    {
+      "id": "verdict_ok",
+      "title": "OK",
+      "match": [
+        "ok"
+      ],
+      "text": "The overall verdict: nothing unusual. The share of sites that are up is within its normal range."
+    },
+    {
+      "id": "verdict_incident",
+      "title": "Incident",
+      "match": [
+        "incident"
+      ],
+      "text": "The overall verdict: there is at least one open incident. Incidents are groups of failures that are recorded together."
+    },
+    {
+      "id": "verdict_local",
+      "title": "Local",
+      "match": [
+        "local"
+      ],
+      "text": "The overall verdict: our own monitor or its internet connection is the problem, not the sites it watches."
+    },
+    {
+      "id": "verdict_regional",
+      "title": "Regional",
+      "match": [
+        "regional"
+      ],
+      "text": "The overall verdict: the same site is down from one vantage and up from another. That points to a problem on one path, not a global outage."
+    },
+    {
+      "id": "verdict_tamper",
+      "title": "Tamper",
+      "match": [
+        "tamper"
+      ],
+      "text": "The overall verdict: there was a high confidence DNS tamper signal in the last hour, which can mean traffic or answers are being interfered with."
+    },
+    {
+      "id": "verdict_stale",
+      "title": "Stale",
+      "match": [
+        "stale"
+      ],
+      "text": "The monitor has not finished a check cycle when it should have. What you see is the last measurement, which may be out of date."
+    },
+    {
+      "id": "verdict_starting",
+      "title": "Starting",
+      "match": [
+        "starting"
+      ],
+      "text": "The monitor has just started and has not finished its first round of checks yet."
+    },
+    {
+      "id": "verdict_learning",
+      "title": "Learning",
+      "match": [
+        "learning"
+      ],
+      "text": "The monitor is still collecting enough history to know what normal looks like."
+    },
+    {
+      "id": "verdict",
+      "title": "Verdict",
+      "match": [
+        "verdict"
+      ],
+      "text": "One word summary of the whole picture, such as OK, INCIDENT or STALE. It looks at all sites together, not just one."
+    },
+    {
+      "id": "live",
+      "title": "Live",
+      "match": [
+        "live"
+      ],
+      "text": "The page is connected and updates by itself as new checks come in."
+    },
+    {
+      "id": "connecting",
+      "title": "Connecting",
+      "match": [
+        "connecting",
+        "reconnecting"
+      ],
+      "text": "The page is trying to open its live connection to the monitor. Until it says LIVE, it will not update by itself."
+    },
+    {
+      "id": "health_index",
+      "title": "Health index (IHI)",
+      "match": [
+        "health index",
+        "internet health index",
+        "ihi"
+      ],
+      "text": "A score from 0 to 100 that sums up internet health. Higher is healthier. It blends how healthy our own watched sites are, how severe outside outage reports are, routing stability, corridor stability and DNS tamper signals. A part that is missing is left out and the rest share its weight."
+    },
+    {
+      "id": "ihi_own_health",
+      "title": "Own health",
+      "match": [
+        "own health"
+      ],
+      "text": "The part of the health index based on our own checks: the share of sites we can judge that are up. A degraded site counts as half healthy. This part is dropped if we can measure less than half the fleet."
+    },
+    {
+      "id": "ihi_external",
+      "title": "External outage severity",
+      "match": [
+        "external outage severity"
+      ],
+      "text": "The part of the health index based on outage reports from IODA, an outside service that tracks internet outages by country. The worst outage in the last day sets the score."
+    },
+    {
+      "id": "ihi_corridor",
+      "title": "Corridor stability",
+      "match": [
+        "corridor stability"
+      ],
+      "text": "The part of the health index based on how many configured corridors have no open step change in speed or loss."
+    },
+    {
+      "id": "ihi_tamper",
+      "title": "Tamper signals",
+      "match": [
+        "tamper signals"
+      ],
+      "text": "The part of the health index based on DNS answers that disagree with what that resolver usually returns, which can hint at interference."
+    },
+    {
+      "id": "ihi_bgp",
+      "title": "BGP stability",
+      "match": [
+        "bgp stability"
+      ],
+      "text": "The part of the health index based on routing hijack and leak reports from Cloudflare Radar in the last day. BGP is the system networks use to tell each other how to reach addresses."
+    },
+    {
+      "id": "weight",
+      "title": "Weight",
+      "match": [
+        "weight"
+      ],
+      "text": "How much this part counts toward the health index. Parts that are missing are left out and the others share their weight."
+    },
+    {
+      "id": "score",
+      "title": "Score",
+      "match": [
+        "score"
+      ],
+      "text": "A number from 0 to 100. For a health index part, higher is healthier. In attribution it ranks how strongly the row explains the incident."
+    },
+    {
+      "id": "fleet_health",
+      "title": "Health",
+      "match": [
+        "health"
+      ],
+      "text": "The share of judged sites that are up or degraded right now. The normal range next to it is learned from recent history."
+    },
+    {
+      "id": "baseline_samples",
+      "title": "Baseline samples",
+      "match": [
+        "baseline samples"
+      ],
+      "text": "How many history samples the monitor has collected to learn its normal range, out of the number it needs."
+    },
+    {
+      "id": "reachable",
+      "title": "Reachable",
+      "match": [
+        "reachable"
+      ],
+      "text": "The share of all watched sites that are up or reachable only. It is a quick view of the fleet, not proof that every feature of every site works."
+    },
+    {
+      "id": "dns_timeout",
+      "title": "DNS timeout",
+      "match": [
+        "dns_timeout"
+      ],
+      "text": "The internet's address book (DNS) did not answer in time, so the site's address could not be found. This can be a problem at the site's DNS provider or on the way there."
+    },
+    {
+      "id": "dns_servfail",
+      "title": "DNS servfail",
+      "match": [
+        "dns_servfail"
+      ],
+      "text": "The internet's address book for this site gave an error instead of an address, so browsers can't find it. Usually a problem with the site's own DNS setup."
+    },
+    {
+      "id": "dns_refused",
+      "title": "DNS refused",
+      "match": [
+        "dns_refused"
+      ],
+      "text": "The DNS server refused to answer the lookup for this site."
+    },
+    {
+      "id": "dns_nxdomain",
+      "title": "DNS name not found",
+      "match": [
+        "dns_nxdomain"
+      ],
+      "text": "The DNS answer says this name does not exist. The domain may have expired, or this one resolver may be wrong. If another resolver still finds the name, the monitor treats it as divergence instead of an outage."
+    },
+    {
+      "id": "dns_nodata",
+      "title": "DNS no address",
+      "match": [
+        "dns_nodata"
+      ],
+      "text": "DNS answered, but gave no address for this name."
+    },
+    {
+      "id": "dns_error",
+      "title": "DNS error",
+      "match": [
+        "dns_error",
+        "dns_format"
+      ],
+      "text": "The DNS reply was broken or could not be read."
+    },
+    {
+      "id": "dns_config",
+      "title": "DNS check misconfigured",
+      "match": [
+        "dns_config"
+      ],
+      "text": "Our DNS check is set up wrong. This says nothing about the site."
+    },
+    {
+      "id": "dns_divergence",
+      "title": "DNS divergence",
+      "match": [
+        "dns_divergence",
+        "dns divergence"
+      ],
+      "text": "One DNS resolver gave a different answer than it usually does. It is a warning that answers may be interfered with, not an outage by itself."
+    },
+    {
+      "id": "doh_nxdomain",
+      "title": "Secure DNS name not found",
+      "match": [
+        "doh_nxdomain",
+        "dot_nxdomain"
+      ],
+      "text": "A secure DNS service (DNS over HTTPS or TLS) says this name does not exist."
+    },
+    {
+      "id": "doh_other",
+      "title": "Secure DNS problem",
+      "match": [
+        "doh_error",
+        "doh_http",
+        "doh_no_answer",
+        "doh_servfail",
+        "doh_config",
+        "dot_error",
+        "dot_no_answer",
+        "dot_servfail",
+        "dot_timeout",
+        "dot_tls",
+        "dot_config"
+      ],
+      "text": "A check through a secure DNS service (DNS over HTTPS or TLS) could not get a usable answer. This is mostly about that service or our path to it, not proof the site is down."
+    },
+    {
+      "id": "http_timeout",
+      "title": "HTTP timeout",
+      "match": [
+        "http_timeout"
+      ],
+      "text": "We connected to the website but it did not finish answering in time. The site may be overloaded, stuck, or its network may be dropping traffic."
+    },
+    {
+      "id": "http_reset",
+      "title": "HTTP connection reset",
+      "match": [
+        "http_reset"
+      ],
+      "text": "The connection was cut off before the website finished answering."
+    },
+    {
+      "id": "http_request",
+      "title": "Bad check request",
+      "match": [
+        "http_request"
+      ],
+      "text": "The request our monitor sent was not valid. This is a setup problem on our side."
+    },
+    {
+      "id": "http_error",
+      "title": "HTTP error",
+      "match": [
+        "http_error"
+      ],
+      "text": "The web request failed for a reason other than a timeout or a certificate problem."
+    },
+    {
+      "id": "tcp_timeout",
+      "title": "Connection timeout",
+      "match": [
+        "tcp_timeout"
+      ],
+      "text": "The connection to the server never opened. The server or the network in front of it did not respond."
+    },
+    {
+      "id": "tcp_refused",
+      "title": "Connection refused",
+      "match": [
+        "tcp_refused"
+      ],
+      "text": "The server answered but refused the connection. The service may be stopped or closed to us."
+    },
+    {
+      "id": "tcp_reset",
+      "title": "Connection reset",
+      "match": [
+        "tcp_reset"
+      ],
+      "text": "The connection was opened and then cut off by the other side or something in between."
+    },
+    {
+      "id": "tcp_error",
+      "title": "Connection error",
+      "match": [
+        "tcp_error",
+        "tcp_unreachable"
+      ],
+      "text": "The connection to the server failed, or the network said the server cannot be reached."
+    },
+    {
+      "id": "tls_handshake",
+      "title": "Secure connection failed",
+      "match": [
+        "tls_handshake",
+        "tls_protocol"
+      ],
+      "text": "The secure (HTTPS) connection could not be set up with the server."
+    },
+    {
+      "id": "tls_cert_expired",
+      "title": "Certificate expired",
+      "match": [
+        "tls_cert_expired",
+        "tls_expired"
+      ],
+      "text": "The site's security certificate has expired. Browsers show visitors a warning, even if the site still loads."
+    },
+    {
+      "id": "tls_cert_untrusted",
+      "title": "Certificate not trusted",
+      "match": [
+        "tls_cert_untrusted"
+      ],
+      "text": "The site answered, but its security certificate could not be verified from here. Often the site forgot to send part of its certificate chain. It counts as degraded, not down."
+    },
+    {
+      "id": "tls_cert_mismatch",
+      "title": "Certificate name mismatch",
+      "match": [
+        "tls_cert_mismatch"
+      ],
+      "text": "The site's security certificate was issued for a different name than the one we asked for."
+    },
+    {
+      "id": "tls_cert_invalid",
+      "title": "Certificate invalid",
+      "match": [
+        "tls_cert_invalid",
+        "tls_cert_not_yet_valid"
+      ],
+      "text": "The site's security certificate is not valid, for example it is not active yet."
+    },
+    {
+      "id": "tls_issuer_unexpected",
+      "title": "Unexpected certificate issuer",
+      "match": [
+        "tls_issuer_unexpected"
+      ],
+      "text": "The site's certificate came from an authority we have not seen for it before. This can be a normal change or a sign of interference, so it is recorded as a warning."
+    },
+    {
+      "id": "tls_reset_after_hello",
+      "title": "Secure connection reset early",
+      "match": [
+        "tls_reset_after_hello"
+      ],
+      "text": "The secure connection was cut right after it started. This can be a sign of filtering."
+    },
+    {
+      "id": "tls_config",
+      "title": "TLS check misconfigured",
+      "match": [
+        "tls_config"
+      ],
+      "text": "Our secure connection check is set up wrong. This says nothing about the site."
+    },
+    {
+      "id": "icmp_timeout",
+      "title": "Ping timeout",
+      "match": [
+        "icmp_timeout"
+      ],
+      "text": "A ping, a quick network echo, got no reply in time. It only counts against targets that were chosen because they should answer ping."
+    },
+    {
+      "id": "icmp_unreachable",
+      "title": "Ping unreachable",
+      "match": [
+        "icmp_unreachable"
+      ],
+      "text": "The network replied that the destination cannot be reached."
+    },
+    {
+      "id": "icmp_loss_partial",
+      "title": "Some pings lost",
+      "match": [
+        "icmp_loss_partial"
+      ],
+      "text": "Some pings were lost. The connection is impaired but not completely gone."
+    },
+    {
+      "id": "icmp_other",
+      "title": "Ping not available",
+      "match": [
+        "icmp_config",
+        "icmp_unavailable",
+        "icmp_unsupported",
+        "icmp_cancelled"
+      ],
+      "text": "The ping check could not run from here, so it gives no reading about the site."
+    },
+    {
+      "id": "ntp_other",
+      "title": "Time server check",
+      "match": [
+        "ntp_timeout",
+        "ntp_unreachable",
+        "ntp_bad_response",
+        "ntp_denied",
+        "ntp_offset"
+      ],
+      "text": "A check of a network time server, used to test our own monitor's health rather than to judge a website."
+    },
+    {
+      "id": "policy_blocked",
+      "title": "Blocked by our own rules",
+      "match": [
+        "policy_blocked",
+        "policy_blocked_port"
+      ],
+      "text": "Our monitor's safety rules stopped this check before it went out, for example because the address is private. This measures our rules, not the site."
+    },
+    {
+      "id": "quic_blocked",
+      "title": "QUIC blocked",
+      "match": [
+        "quic_blocked"
+      ],
+      "text": "A small test packet to the site's UDP port 443, used by a newer web transport called QUIC, was refused or dropped. That can mean a firewall or network is blocking that path."
+    },
+    {
+      "id": "quic_no_response",
+      "title": "QUIC no response",
+      "match": [
+        "quic_no_response"
+      ],
+      "text": "A small test packet to the site's UDP port 443, used by a newer web transport called QUIC, got no reply. That does not prove the path is blocked."
+    },
+    {
+      "id": "pmtu_other",
+      "title": "Packet size check",
+      "match": [
+        "pmtu_blocked",
+        "pmtu_error",
+        "pmtu_unsupported"
+      ],
+      "text": "A test of whether a 1400 byte network packet can pass without being split. A failure can help explain timeouts caused by our own connection."
+    },
+    {
+      "id": "trace_other",
+      "title": "Traceroute",
+      "match": [
+        "trace_cancelled",
+        "trace_config",
+        "trace_send",
+        "trace_unavailable",
+        "trace_unsupported"
+      ],
+      "text": "A traceroute lists the network stops between our monitor and a site. This result says the traceroute could not run or finish."
+    },
+    {
+      "id": "reason",
+      "title": "Reason",
+      "match": [
+        "reason"
+      ],
+      "text": "The explanation the monitor recorded for this row. In a probe row it is the short reason code."
+    },
+    {
+      "id": "worst_right_now",
+      "title": "Worst right now",
+      "match": [
+        "worst right now"
+      ],
+      "text": "The sites in the worst shape, ranked by how bad the problem is and how long it has lasted."
+    },
+    {
+      "id": "treemap",
+      "title": "Health treemap",
+      "match": [
+        "health treemap",
+        "treemap"
+      ],
+      "text": "A map of boxes, one per site, grouped by health. Bigger boxes are worse or longer lasting problems."
+    },
+    {
+      "id": "in_state",
+      "title": "In state",
+      "match": [
+        "in state"
+      ],
+      "text": "How long this site has been in its current state, for example down for 3 hours."
+    },
+    {
+      "id": "cluster",
+      "title": "Cluster",
+      "match": [
+        "cluster"
+      ],
+      "text": "The group this site is shown in on the treemap."
+    },
+    {
+      "id": "endpoint",
+      "title": "Endpoint",
+      "match": [
+        "endpoint"
+      ],
+      "text": "The exact address and type of check used for this site."
+    },
+    {
+      "id": "signal",
+      "title": "Signal",
+      "match": [
+        "signal"
+      ],
+      "text": "The raw result of the latest check, as a short code."
+    },
+    {
+      "id": "corridor",
+      "title": "Corridor",
+      "match": [
+        "corridor",
+        "corridors"
+      ],
+      "text": "A named route between two places, shown as one row. The monitor times connections to the two endpoints in that row and compares the result with the route's usual value. A sudden jump that lasts can hint at a problem on that route."
+    },
+    {
+      "id": "path",
+      "title": "Path",
+      "match": [
+        "path"
+      ],
+      "text": "The two endpoints timed for this corridor."
+    },
+    {
+      "id": "rtt",
+      "title": "RTT",
+      "match": [
+        "rtt"
+      ],
+      "text": "The typical time to open a connection to the two sites, in milliseconds. Each end is tried five times, the middle time for each end is used, and the two are then averaged. Lower is faster."
+    },
+    {
+      "id": "baseline",
+      "title": "Baseline",
+      "match": [
+        "baseline"
+      ],
+      "text": "The middle successful round trip for this corridor over the last day. A jump of at least 20 ms and 25% must last for two checks before it counts as a step change."
+    },
+    {
+      "id": "loss",
+      "title": "Loss",
+      "match": [
+        "loss"
+      ],
+      "text": "The share of connection attempts that failed. 0% means every attempt worked."
+    },
+    {
+      "id": "corridor_normal",
+      "title": "Normal",
+      "match": [
+        "normal"
+      ],
+      "text": "The latest corridor sample answered and there is no open step change. A single spike can still be noise, because a step needs two samples in a row."
+    },
+    {
+      "id": "step_change",
+      "title": "Step change",
+      "match": [
+        "step change",
+        "rtt_step",
+        "loss_step"
+      ],
+      "text": "The corridor's timing or loss jumped away from its baseline and stayed there for two checks in a row."
+    },
+    {
+      "id": "no_reply",
+      "title": "No reply",
+      "match": [
+        "no reply"
+      ],
+      "text": "The latest corridor check did not get an answer."
+    },
+    {
+      "id": "since",
+      "title": "Since",
+      "match": [
+        "since"
+      ],
+      "text": "When the current corridor state started."
+    },
+    {
+      "id": "us_hubs",
+      "title": "US hubs",
+      "match": [
+        "us hubs"
+      ],
+      "text": "Websites tied to a US city, like a city portal or airport. The city is taken from the site's name, not from where its servers are."
+    },
+    {
+      "id": "countries",
+      "title": "Countries",
+      "match": [
+        "countries"
+      ],
+      "text": "Watched sites grouped by country, with the worst state in each country."
+    },
+    {
+      "id": "coverage",
+      "title": "Coverage",
+      "match": [
+        "coverage"
+      ],
+      "text": "The share of watched sites we can actually judge. Sites we cannot measure lower the coverage."
+    },
+    {
+      "id": "measured",
+      "title": "Measured",
+      "match": [
+        "measured",
+        "measurable"
+      ],
+      "text": "How many sites in this group we could judge, out of the total."
+    },
+    {
+      "id": "sector",
+      "title": "Sector",
+      "match": [
+        "sector"
+      ],
+      "text": "The kind of site, such as government, news, banking or telecom."
+    },
+    {
+      "id": "concentration",
+      "title": "Concentration",
+      "match": [
+        "concentration"
+      ],
+      "text": "How much of the watched list sits on a few networks. If many sites share one network, one network failure can make many look down."
+    },
+    {
+      "id": "asn",
+      "title": "ASN",
+      "match": [
+        "asn"
+      ],
+      "text": "Autonomous System Number: the ID of a network operator on the internet, such as an internet provider or cloud company."
+    },
+    {
+      "id": "incident",
+      "title": "Incidents",
+      "match": [
+        "incidents"
+      ],
+      "text": "Times when many sites failed together, grouped and recorded with a start and end."
+    },
+    {
+      "id": "scope",
+      "title": "Scope",
+      "match": [
+        "scope"
+      ],
+      "text": "What the incident covers, for example one sector or one stage of the check."
+    },
+    {
+      "id": "confidence",
+      "title": "Confidence",
+      "match": [
+        "confidence"
+      ],
+      "text": "How sure the monitor is about this finding, based on how much evidence agrees."
+    },
+    {
+      "id": "maintenance",
+      "title": "Planned maintenance",
+      "match": [
+        "planned maintenance"
+      ],
+      "text": "Work that an operator announced ahead of time. It is shown as context, not as an outage."
+    },
+    {
+      "id": "feeds",
+      "title": "Feeds",
+      "match": [
+        "feeds"
+      ],
+      "text": "Outside sources of outage and status reports that we compare with our own checks."
+    },
+    {
+      "id": "feed",
+      "title": "Feed",
+      "match": [
+        "feed"
+      ],
+      "text": "One outside source of outage or status reports. A feed is evidence, not a verdict."
+    },
+    {
+      "id": "evidence",
+      "title": "Evidence",
+      "match": [
+        "evidence"
+      ],
+      "text": "What kind of report this is, for example a company's own status report or a routing observation."
+    },
+    {
+      "id": "feed_ioda",
+      "title": "IODA",
+      "match": [
+        "ioda",
+        "ioda-level",
+        "ioda-summary"
+      ],
+      "text": "IODA is Georgia Tech's Internet Outage Detection and Analysis service. It reports internet outages by country."
+    },
+    {
+      "id": "feed_ris",
+      "title": "RIS Live",
+      "match": [
+        "ris-live",
+        "ris-live-ws"
+      ],
+      "text": "A live stream of internet routing changes from RIPE, the European internet registry. It shows when networks change how they route traffic."
+    },
+    {
+      "id": "feed_statuspage",
+      "title": "Statuspage",
+      "match": [
+        "statuspage"
+      ],
+      "text": "Status pages where companies post their own incident reports."
+    },
+    {
+      "id": "feed_cloud",
+      "title": "Cloud status feeds",
+      "match": [
+        "aws-status",
+        "azure-status",
+        "gcp-status"
+      ],
+      "text": "The official status feeds of Amazon Web Services, Microsoft Azure and Google Cloud."
+    },
+    {
+      "id": "provider_reported",
+      "title": "Provider reported",
+      "match": [
+        "provider-reported"
+      ],
+      "text": "A company's own report about its service, not our measurement."
+    },
+    {
+      "id": "bgp",
+      "title": "BGP",
+      "match": [
+        "bgp"
+      ],
+      "text": "Border Gateway Protocol: the system networks use to tell each other how to reach parts of the internet."
+    },
+    {
+      "id": "vantage",
+      "title": "Vantage",
+      "match": [
+        "vantage",
+        "vantages"
+      ],
+      "text": "The place a check is made from, such as our server directly or through a Tor exit. The same site can look different from different vantages."
+    },
+    {
+      "id": "tor_exit",
+      "title": "Tor exit",
+      "match": [
+        "tor exits",
+        "tor exits in use",
+        "tor exit"
+      ],
+      "text": "The last relay a Tor connection passes through before it reaches a site. Checking through exits in several countries lets us see sites from other places."
+    },
+    {
+      "id": "tor_budget",
+      "title": "Tor budget",
+      "match": [
+        "tor budget"
+      ],
+      "prefix": true,
+      "text": "How much of today's data allowance for checks through Tor has been used. When it runs out, Tor checks pause until midnight UTC."
+    },
+    {
+      "id": "group_by",
+      "title": "Group by",
+      "match": [
+        "group by"
+      ],
+      "text": "Choose how to group the sites: by sector, state, CDN, ASN, country, region or stage."
+    },
+    {
+      "id": "cdn",
+      "title": "CDN",
+      "match": [
+        "cdn"
+      ],
+      "text": "Content delivery network: a service that keeps copies of a site on servers around the world so visitors get a nearby copy."
+    },
+    {
+      "id": "stage",
+      "title": "Stage",
+      "match": [
+        "stage"
+      ],
+      "text": "The step of the check where the result was decided, such as DNS, the secure connection (TLS) or the web request (HTTP)."
+    },
+    {
+      "id": "region",
+      "title": "Region",
+      "match": [
+        "region"
+      ],
+      "text": "A larger area that groups countries, such as a continent."
+    },
+    {
+      "id": "density",
+      "title": "Density",
+      "match": [
+        "density"
+      ],
+      "text": "How tightly the site tiles are packed on the page."
+    },
+    {
+      "id": "diagnostics",
+      "title": "Diagnostics",
+      "match": [
+        "diagnostics"
+      ],
+      "text": "Technical details about the monitor itself, like its logs."
+    },
+    {
+      "id": "log_ring",
+      "title": "Ring",
+      "match": [
+        "ring"
+      ],
+      "text": "A fixed size memory buffer that keeps the most recent log records. Old records drop off as new ones arrive."
+    },
+    {
+      "id": "target_tier",
+      "title": "Tier",
+      "match": [
+        "tier"
+      ],
+      "text": "A scheduling class from 0 to 3. Reference sites are checked most often, then critical sites and anchors, then the bulk service tier."
+    },
+    {
+      "id": "target_probe",
+      "title": "Probe",
+      "match": [
+        "probe"
+      ],
+      "text": "The kind of check used, such as a web request (HTTP), DNS lookup or ping."
+    },
+    {
+      "id": "cert_pin",
+      "title": "Certificate pin",
+      "match": [
+        "certificate pin"
+      ],
+      "text": "A learned record of which certificate authorities normally issue this site's certificate. A new issuer is reported once as a warning, not treated as a proven attack."
+    },
+    {
+      "id": "prefix",
+      "title": "Prefix",
+      "match": [
+        "prefix"
+      ],
+      "text": "A block of internet addresses that a network announces to the rest of the internet."
+    },
+    {
+      "id": "ix",
+      "title": "Internet exchanges",
+      "match": [
+        "internet exchanges"
+      ],
+      "text": "Places where networks connect directly to exchange traffic."
+    },
+    {
+      "id": "measurability",
+      "title": "Measurability",
+      "match": [
+        "measurability"
+      ],
+      "text": "Whether this vantage can get a fair reading of this site."
+    },
+    {
+      "id": "latency",
+      "title": "Latency",
+      "match": [
+        "latency"
+      ],
+      "text": "How long the check took, in milliseconds. Lower is faster."
+    },
+    {
+      "id": "class",
+      "title": "Class",
+      "match": [
+        "class"
+      ],
+      "text": "The short reason code for what the check saw."
+    },
+    {
+      "id": "uptime",
+      "title": "Uptime",
+      "match": [
+        "uptime"
+      ],
+      "text": "The share of judged observations in this window where the site was up or degraded. Blocked, unknown and missing checks are left out of both the count and the total."
+    },
+    {
+      "id": "at_a_glance",
+      "title": "At a glance",
+      "match": [
+        "at a glance"
+      ],
+      "text": "A short summary of the whole fleet: how many sites are in each state and the current verdict."
+    },
+    {
+      "id": "board_groups",
+      "title": "Board groups",
+      "match": [
+        "board groups"
+      ],
+      "text": "The site list split into groups so you can compare one kind of site, network or place at a time."
+    },
+    {
+      "id": "state",
+      "title": "State",
+      "match": [
+        "state"
+      ],
+      "text": "The current condition of a site or corridor, such as Up, Down, Degraded or Blocked."
+    },
+    {
+      "id": "detail",
+      "title": "Detail",
+      "match": [
+        "detail"
+      ],
+      "text": "The short explanation or raw code behind the latest result."
+    },
+    {
+      "id": "opened",
+      "title": "Opened",
+      "match": [
+        "opened"
+      ],
+      "text": "When the incident was first recorded."
+    },
+    {
+      "id": "headline",
+      "title": "Headline",
+      "match": [
+        "headline"
+      ],
+      "text": "A short human summary of the incident."
+    },
+    {
+      "id": "kind",
+      "title": "Kind",
+      "match": [
+        "kind"
+      ],
+      "text": "The type of thing this row describes, such as a feed event, a routing change, or the grouping used to attribute an incident."
+    },
+    {
+      "id": "country",
+      "title": "Country",
+      "match": [
+        "country"
+      ],
+      "text": "The country this row is about. It is where the site or event is placed, not always where its servers sit."
+    },
+    {
+      "id": "observed",
+      "title": "Observed",
+      "match": [
+        "observed"
+      ],
+      "text": "When our monitor or an outside feed saw this event."
+    },
+    {
+      "id": "component",
+      "title": "Component",
+      "match": [
+        "component"
+      ],
+      "text": "One part that adds to the health index score."
+    },
+    {
+      "id": "at",
+      "title": "At",
+      "match": [
+        "at"
+      ],
+      "text": "When the evidence for this part was last read."
+    },
+    {
+      "id": "group",
+      "title": "Group",
+      "match": [
+        "group"
+      ],
+      "text": "The group this site belongs to in the current grouping."
+    },
+    {
+      "id": "targets",
+      "title": "Targets",
+      "match": [
+        "targets"
+      ],
+      "text": "The number of watched sites in this group."
+    },
+    {
+      "id": "worst",
+      "title": "Worst",
+      "match": [
+        "worst"
+      ],
+      "text": "The most serious state in this group. One bad site can make the whole group read as bad."
+    },
+    {
+      "id": "value",
+      "title": "Value",
+      "match": [
+        "value"
+      ],
+      "text": "The name or number that identifies this row, such as a network, country or check stage."
+    },
+    {
+      "id": "failing",
+      "title": "Failing",
+      "match": [
+        "failing"
+      ],
+      "text": "How many sites in this incident's focus failed, out of the total in that group."
+    },
+    {
+      "id": "share",
+      "title": "Share",
+      "match": [
+        "share"
+      ],
+      "text": "The part of the group that failed, shown as a fraction or percentage."
+    },
+    {
+      "id": "place",
+      "title": "Place",
+      "match": [
+        "place"
+      ],
+      "text": "The country or network an outside report is about."
+    },
+    {
+      "id": "severity",
+      "title": "Severity",
+      "match": [
+        "severity"
+      ],
+      "text": "How serious an outside report is, as a number from 0 to 1. It is evidence, not a verdict."
+    },
+    {
+      "id": "started",
+      "title": "Started",
+      "match": [
+        "started"
+      ],
+      "text": "When the event or incident began, according to the source."
+    },
+    {
+      "id": "ended",
+      "title": "Ended",
+      "match": [
+        "ended"
+      ],
+      "text": "When the event or incident finished. Ongoing means it has not ended yet."
+    },
+    {
+      "id": "time",
+      "title": "Time",
+      "match": [
+        "time"
+      ],
+      "text": "When this observation or change was recorded."
+    },
+    {
+      "id": "feed_radar",
+      "title": "Cloudflare Radar",
+      "match": [
+        "radar"
+      ],
+      "text": "Cloudflare's public view of internet routing and traffic. It supplies the BGP events used by the health index."
+    },
+    {
+      "id": "corridor_waiting",
+      "title": "Waiting for a sample",
+      "match": [
+        "waiting for a sample"
+      ],
+      "text": "No corridor measurement has arrived yet, so there is nothing to judge."
+    },
+    {
+      "id": "port",
+      "title": "Port",
+      "match": [
+        "port"
+      ],
+      "text": "The numbered door used on the server, such as 443 for secure web traffic or 53 for DNS."
+    },
+    {
+      "id": "interval",
+      "title": "Interval",
+      "match": [
+        "interval"
+      ],
+      "text": "How often this site is checked, in seconds."
+    },
+    {
+      "id": "as_name",
+      "title": "AS name",
+      "match": [
+        "as name"
+      ],
+      "text": "The name of the network operator that owns the site's address, when we have learned it."
+    },
+    {
+      "id": "as_country",
+      "title": "AS country",
+      "match": [
+        "as country"
+      ],
+      "text": "The country where the network operator is registered."
+    },
+    {
+      "id": "cert_issuer",
+      "title": "Certificate issuer",
+      "match": [
+        "certificate issuer"
+      ],
+      "text": "The authority that issued the site's security certificate."
+    },
+    {
+      "id": "cert_expires",
+      "title": "Certificate expires",
+      "match": [
+        "certificate expires"
+      ],
+      "text": "The day the site's security certificate stops being valid."
+    },
+    {
+      "id": "cert_chain",
+      "title": "Certificate chain",
+      "match": [
+        "certificate chain"
+      ],
+      "text": "The list of certificates that proves the site's certificate back to a trusted root."
+    },
+    {
+      "id": "leaf_cert",
+      "title": "Leaf certificate",
+      "match": [
+        "leaf certificate"
+      ],
+      "text": "The site's own certificate, the one at the end of the chain. It is replaced regularly."
+    }
+  ]
+}

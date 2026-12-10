@@ -63,6 +63,12 @@ type Target struct {
 	// Resolvers is the optional set of DNS servers a dns target asks. Empty
 	// means "just the target's own address". Each entry is host:port on 53.
 	Resolvers []string `yaml:"resolvers"`
+	// Nameservers is the optional fallback list for a dns target. The primary
+	// server stays in Host+Port. The agent asks these in order only when the
+	// primary fails at the transport, so one unreachable nameserver does not
+	// hide an answer from its peers. Each entry is a hostname and the probe
+	// uses port 53.
+	Nameservers []string `yaml:"nameservers"`
 	// StatusURL is the operator's status page for this target, in the same
 	// shape the Statuspage feed accepts. Empty means "no provider mapping",
 	// which the drawer states rather than guessing.
@@ -74,13 +80,17 @@ type Target struct {
 	// Path is the request path for an http target. Empty is "/". It exists so
 	// the documented robots.txt recipe (DESIGN.md §5.3) is expressible as an
 	// override instead of a rewrite the binary performs silently.
-	Path       string `yaml:"path"`
-	Class      string `yaml:"class"`
-	Sector     string `yaml:"sector"`
-	Country    string `yaml:"country"`
-	Tier       int    `yaml:"tier"`
-	IntervalS  int    `yaml:"interval_s"`
-	ICMPAnchor bool   `yaml:"icmp_anchor"`
+	Path string `yaml:"path"`
+	// SkipVantages omits this target from the named vantages. Each entry is a
+	// vantage id, the kind "tor" (any tor or tor-* id), or "local" (the direct
+	// vantage). It only changes the work list; the target row stays enabled.
+	SkipVantages []string `yaml:"skip_vantages"`
+	Class        string   `yaml:"class"`
+	Sector       string   `yaml:"sector"`
+	Country      string   `yaml:"country"`
+	Tier         int      `yaml:"tier"`
+	IntervalS    int      `yaml:"interval_s"`
+	ICMPAnchor   bool     `yaml:"icmp_anchor"`
 	// Family is the IP family for DNS/DoH/DoT queries and address handling:
 	// 4 (default) or 6. HTTP/TCP/TLS targets dial the host as given.
 	Family int    `yaml:"family"`
@@ -108,6 +118,29 @@ type Expect struct {
 	MinBodyBytes    int    `yaml:"min_body_bytes"`
 	JSONPath        string `yaml:"json_path"`
 	JSONValue       string `yaml:"json_value"`
+}
+
+// SkipsVantage reports whether the target should be omitted from id's work
+// list. The entry "tor" is the kind that covers "tor" and every "tor-*" id; all
+// other entries are exact ids.
+func (t Target) SkipsVantage(id string) bool {
+	return SkipsVantage(t.SkipVantages, id)
+}
+
+// SkipsVantage applies the skip_vantages rule to a list. It lives here so the
+// scheduler and the tests share one interpretation.
+func SkipsVantage(skips []string, id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	for _, raw := range skips {
+		skip := strings.ToLower(strings.TrimSpace(raw))
+		if skip == id {
+			return true
+		}
+		if skip == "tor" && (id == "tor" || strings.HasPrefix(id, "tor-")) {
+			return true
+		}
+	}
+	return false
 }
 
 // Interval returns the effective interval, falling back to the tier default.
@@ -276,6 +309,22 @@ func validateTarget(t *Target) error {
 		return errors.New("name is required")
 	}
 
+	seenSkip := make(map[string]struct{}, len(t.SkipVantages))
+	for i, raw := range t.SkipVantages {
+		id := strings.ToLower(strings.TrimSpace(raw))
+		if id == "" {
+			return fmt.Errorf("skip_vantages entry %d is empty", i+1)
+		}
+		if !validVantageID(id) {
+			return fmt.Errorf("skip_vantages %q is not a known vantage id (want local, tor, tor-<cc>, or remote-<name>)", id)
+		}
+		if _, dup := seenSkip[id]; dup {
+			return fmt.Errorf("skip_vantages lists %q twice", id)
+		}
+		seenSkip[id] = struct{}{}
+		t.SkipVantages[i] = id
+	}
+
 	ip := net.ParseIP(t.Host)
 	if ip != nil {
 		if t.Class != "country" && t.Class != "network" {
@@ -407,6 +456,30 @@ func validateTarget(t *Target) error {
 		}
 	}
 
+	// nameservers are DNS-only fallbacks. The primary is Host:Port, so an entry
+	// must not repeat it. They are hostnames rather than host:port values
+	// because an anchor's fallbacks always use port 53.
+	if len(t.Nameservers) > 0 {
+		if t.Probe != "dns" {
+			return fmt.Errorf("nameservers are only valid for dns targets, not %q", t.Probe)
+		}
+		if len(t.Nameservers) > 2 {
+			return fmt.Errorf("%d nameservers exceeds the limit of 2", len(t.Nameservers))
+		}
+		seen := map[string]struct{}{t.Host: {}}
+		for i, raw := range t.Nameservers {
+			host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+			if !validHostname(host) {
+				return fmt.Errorf("nameserver %d: invalid host %q", i+1, host)
+			}
+			if _, dup := seen[host]; dup {
+				return fmt.Errorf("nameserver %d duplicates %q", i+1, host)
+			}
+			seen[host] = struct{}{}
+			t.Nameservers[i] = host
+		}
+	}
+
 	// status_url is the operator's status page for this target. Its host is the
 	// match key against stored statuspage events, so it is validated and
 	// normalised here rather than parsed again in the query.
@@ -509,6 +582,59 @@ func validateCorridor(c *Corridor) error {
 		}
 		seen[addr] = struct{}{}
 		c.Endpoints[i] = addr
+	}
+	return nil
+}
+
+// validVantageID recognises the ids this project uses: the direct "local",
+// the Tor kind "tor", pinned exits "tor-<cc>", and registered remote agents
+// "remote" or "remote-<name>". An arbitrary word is a typo, not a vantage.
+func validVantageID(id string) bool {
+	if id == "local" || id == "tor" || id == "remote" {
+		return true
+	}
+	if strings.HasPrefix(id, "tor-") {
+		suffix := id[len("tor-"):]
+		return len(suffix) == 2 && alphaLower(suffix)
+	}
+	if strings.HasPrefix(id, "remote-") {
+		suffix := id[len("remote-"):]
+		return suffix != "" && hostLabelRE.MatchString(suffix)
+	}
+	return false
+}
+
+func alphaLower(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < 'a' || r > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateSkipVantages checks explicit ids against the live vantage set. The
+// kinds "local" and "tor" are always meaningful and never depend on which
+// vantages are running; an explicit id must name one that is.
+func ValidateSkipVantages(skips, live []string) error {
+	if len(skips) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(live))
+	for _, id := range live {
+		set[strings.ToLower(strings.TrimSpace(id))] = struct{}{}
+	}
+	for _, id := range skips {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if id == "local" || id == "tor" {
+			continue
+		}
+		if _, ok := set[id]; !ok {
+			return fmt.Errorf("skip_vantages %q is not a configured vantage", id)
+		}
 	}
 	return nil
 }

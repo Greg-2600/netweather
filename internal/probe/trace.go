@@ -181,10 +181,29 @@ func (t *Trace) Run(ctx context.Context, dst netip.Addr) TraceResult {
 	return out
 }
 
+// traceConn is the socket surface the raw trace transport uses. The interface
+// lets tests script ICMP replies in memory, without CAP_NET_RAW.
+type traceConn interface {
+	WriteTo(b []byte, addr net.Addr) (int, error)
+	ReadFrom(b []byte) (int, net.Addr, error)
+	SetReadDeadline(t time.Time) error
+	SetTTL(ttl int) error
+	Close() error
+}
+
+// rawTraceConn adapts *icmp.PacketConn: the TTL option lives on its IPv4 view.
+type rawTraceConn struct{ *icmp.PacketConn }
+
+func (c rawTraceConn) SetTTL(ttl int) error { return c.IPv4PacketConn().SetTTL(ttl) }
+
 // icmpTrace is the raw-socket transport. It needs CAP_NET_RAW, which is why
 // traceroute ships as a separate compose profile instead of in the default one.
+// id and seq identify the outstanding echo so an unrelated reply cannot be
+// recorded as a hop on this walk.
 type icmpTrace struct {
-	conn *icmp.PacketConn
+	conn traceConn
+	id   int
+	seq  int
 }
 
 func openICMPTrace() (*icmpTrace, error) {
@@ -192,11 +211,11 @@ func openICMPTrace() (*icmpTrace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("probe: raw ICMP socket unavailable (CAP_NET_RAW is required): %w", err)
 	}
-	return &icmpTrace{conn: conn}, nil
+	return &icmpTrace{conn: rawTraceConn{conn}}, nil
 }
 
 func (t *icmpTrace) SetTTL(ttl int) error {
-	if err := t.conn.IPv4PacketConn().SetTTL(ttl); err != nil {
+	if err := t.conn.SetTTL(ttl); err != nil {
 		return fmt.Errorf("probe: trace set ttl %d: %w", ttl, err)
 	}
 	return nil
@@ -216,6 +235,7 @@ func (t *icmpTrace) SendEcho(dst netip.Addr, id, seq int) error {
 	if _, err := t.conn.WriteTo(payload, addr); err != nil {
 		return fmt.Errorf("probe: trace send echo: %w", err)
 	}
+	t.id, t.seq = id, seq
 	return nil
 }
 
@@ -244,16 +264,44 @@ func (t *icmpTrace) Recv(deadline time.Time) (netip.Addr, TraceMessage, error) {
 
 	switch parsed.Type {
 	case ipv4.ICMPTypeTimeExceeded:
+		// RFC 792 quotes the original IP header and the first eight bytes of
+		// the offending datagram. Only a time-exceeded for our own echo is a
+		// hop on this walk; other traffic's errors are noise.
+		te, ok := parsed.Body.(*icmp.TimeExceeded)
+		if !ok || !quotedEchoMatches(te.Data, t.id, t.seq) {
+			return from, TraceMessage{Kind: "other"}, nil
+		}
 		return from, TraceMessage{Kind: "time_exceeded"}, nil
 	case ipv4.ICMPTypeEchoReply:
 		msg := TraceMessage{Kind: "echo_reply"}
-		if echo, ok := parsed.Body.(*icmp.Echo); ok {
-			msg.ID, msg.Seq = echo.ID, echo.Seq
+		echo, ok := parsed.Body.(*icmp.Echo)
+		if !ok || echo.ID != t.id || echo.Seq != t.seq {
+			return from, TraceMessage{Kind: "other"}, nil
 		}
+		msg.ID, msg.Seq = echo.ID, echo.Seq
 		return from, msg, nil
 	default:
 		return from, TraceMessage{Kind: "other"}, nil
 	}
+}
+
+// quotedEchoMatches checks the echo request quoted inside a time-exceeded
+// message. The quoted datagram starts with the original IP header, whose IHL
+// (in 32-bit words) is in the low nibble of the first byte.
+func quotedEchoMatches(quoted []byte, id, seq int) bool {
+	if len(quoted) == 0 {
+		return false
+	}
+	ihl := int(quoted[0]&0x0f) * 4
+	if ihl < 20 || len(quoted) < ihl+8 {
+		return false
+	}
+	inner, err := icmp.ParseMessage(1, quoted[ihl:])
+	if err != nil {
+		return false
+	}
+	echo, ok := inner.Body.(*icmp.Echo)
+	return ok && inner.Type == ipv4.ICMPTypeEcho && echo.ID == id && echo.Seq == seq
 }
 
 func (t *icmpTrace) Close() error { return t.conn.Close() }

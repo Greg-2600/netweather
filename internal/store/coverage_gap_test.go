@@ -14,10 +14,10 @@ import (
 	"github.com/Greg-2600/netweather/internal/store"
 )
 
-// setMeasurability writes the calibration column directly. It is normally set
-// by RefreshMeasurability, but a test needs a deterministic value without
-// manufacturing a week of blocked rollups.
-func setMeasurability(t *testing.T, path, id, value string) {
+// setVantageMeasurability writes one vantage's calibration row directly. It is
+// normally set by RefreshMeasurability, but a test needs a deterministic value
+// without manufacturing a week of blocked rollups.
+func setVantageMeasurability(t *testing.T, path, vantageID, id, value string) {
 	t.Helper()
 
 	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
@@ -26,10 +26,21 @@ func setMeasurability(t *testing.T, path, id, value string) {
 	}
 	defer func() { _ = raw.Close() }()
 
-	if _, err := raw.ExecContext(context.Background(),
-		`UPDATE target SET measurability = ? WHERE id = ?`, value, id); err != nil {
-		t.Fatalf("set measurability for %s: %v", id, err)
+	if _, err := raw.ExecContext(context.Background(), `
+		INSERT INTO target_state (target_id, vantage_id, state, since, last_probe_at, measurability)
+		VALUES (?, ?, 'unknown', 0, 0, ?)
+		ON CONFLICT (target_id, vantage_id) DO UPDATE SET measurability = excluded.measurability`,
+		id, vantageID, value); err != nil {
+		t.Fatalf("set measurability for %s/%s: %v", id, vantageID, err)
 	}
+}
+
+// setMeasurability writes the local per-vantage row, the same value
+// RefreshMeasurability maintains for the primary vantage.
+func setMeasurability(t *testing.T, path, id, value string) {
+	t.Helper()
+
+	setVantageMeasurability(t, path, "local", id, value)
 }
 
 func TestScopeStatesFreshFiltersStaleTargets(t *testing.T) {

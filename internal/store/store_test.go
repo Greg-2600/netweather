@@ -68,8 +68,8 @@ func TestStatsProveThePragmas(t *testing.T) {
 	if !stats.ForeignKeys {
 		t.Error("foreign_keys is off")
 	}
-	if stats.SchemaVersion != 27 {
-		t.Errorf("schema version = %d, want 27", stats.SchemaVersion)
+	if stats.SchemaVersion != 32 {
+		t.Errorf("schema version = %d, want 32", stats.SchemaVersion)
 	}
 	if stats.Path != path {
 		t.Errorf("path = %q", stats.Path)
@@ -97,7 +97,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	defer func() { _ = second.Close() }()
 
 	version, err := second.SchemaVersion(ctx)
-	if err != nil || version != 27 {
+	if err != nil || version != 32 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -984,6 +984,121 @@ func TestFoldBuildsHourlyAndDaily(t *testing.T) {
 	}
 }
 
+func TestFoldRefoldsJustClosedHour(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	closed := now.Add(-90 * time.Minute) // the 11:00 hour, just closed
+	if err := s.Record(ctx, []store.Probe{probeAt(closed, state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// A probe can land just after the hour boundary with a timestamp inside
+	// the hour that was already folded. The next pass must still see it.
+	if err := store.UpsertRollup5mForTest(ctx, s, "t1", "local", closed.Add(10*time.Minute), 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	hour, err := s.RollupFor(ctx, "1h", "t1", "local", closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 3 {
+		t.Fatalf("hourly n = %d, want 3 (late bucket not re-folded)", hour.N)
+	}
+}
+
+func TestFoldFoldsNewlyClosedHour(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	if err := s.Record(ctx, []store.Probe{probeAt(now.Add(-90*time.Minute), state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// This probe is in the still-open 12:00 hour, so the first fold leaves it
+	// at the 5-minute resolution. It must appear once that hour closes.
+	newlyClosed := now.Add(-20 * time.Minute) // 12:10
+	if err := s.Record(ctx, []store.Probe{probeAt(newlyClosed, state.Down)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	hour, err := s.RollupFor(ctx, "1h", "t1", "local", newlyClosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 1 || hour.Down != 1 {
+		t.Fatalf("newly closed hour = %+v, want the one down probe", hour)
+	}
+}
+
+func TestFoldReopenRebuildsWindow(t *testing.T) {
+	ctx := context.Background()
+
+	path := filepath.Join(t.TempDir(), "netweather.db")
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	seed(t, s)
+
+	now := time.Date(2026, 11, 17, 12, 30, 0, 0, time.UTC)
+	old := now.Add(-30 * time.Hour)
+	if err := s.Record(ctx, []store.Probe{probeAt(old, state.Up)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a 5-minute bucket missed by a crash or an earlier failure.
+	if err := store.UpsertRollup5mForTest(ctx, s, "t1", "local", old.Add(15*time.Minute), 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("store.Open after restart: %v", err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	// A fresh process has no fold watermark, so it must fold the full window
+	// once and pick the missed bucket up.
+	if _, err := reopened.Fold(ctx, now.Add(20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	hour, err := reopened.RollupFor(ctx, "1h", "t1", "local", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hour.N != 4 {
+		t.Fatalf("hourly n after restart = %d, want 4", hour.N)
+	}
+}
+
 func TestPruneAppliesRetention(t *testing.T) {
 	t.Parallel()
 
@@ -1547,10 +1662,11 @@ func TestTargetRowsCarryEnrichment(t *testing.T) {
 	defer func() { _ = raw.Close() }()
 
 	if _, err := raw.ExecContext(ctx, `
-		UPDATE target SET asn = ?, prefix = ?, cdn = ?, measurability = ?
-		WHERE id = 't1'`, 64500, "203.0.113.0/24", "akamai", "mostly_blocked"); err != nil {
+		UPDATE target SET asn = ?, prefix = ?, cdn = ?
+		WHERE id = 't1'`, 64500, "203.0.113.0/24", "akamai"); err != nil {
 		t.Fatal(err)
 	}
+	setVantageMeasurability(t, path, "local", "t1", "mostly_blocked")
 
 	rows, err := s.TargetsWithState(ctx, "local")
 	if err != nil {
@@ -3395,7 +3511,7 @@ func TestFailureSpread(t *testing.T) {
 func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	t.Parallel()
 
-	s, _ := openTest(t)
+	s, path := openTest(t)
 	seed(t, s)
 	ctx := context.Background()
 
@@ -3407,6 +3523,21 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 		probeAt(base, state.Down),
 		{TargetID: "t1", VantageID: "tor-1", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
 	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a calibration and reason directly: the refresh would need a week of
+	// rollups, and this test is about the read shape.
+	setVantageMeasurability(t, path, "tor-1", "t1", "unmeasurable")
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx,
+		`UPDATE target_state SET measurability_reason = ?, measurability_at = ?
+		 WHERE target_id = ? AND vantage_id = ?`,
+		"blocked share 0.96 from tor-1", base.UnixMilli(), "t1", "tor-1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3422,8 +3553,20 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	if got[0].ID != "local" || got[0].Role != "primary" || got[0].State != string(state.Down) {
 		t.Fatalf("primary = %+v", got[0])
 	}
+	if got[0].Measurability != "ok" {
+		t.Fatalf("primary measurability = %q, want ok", got[0].Measurability)
+	}
 	if got[1].ID != "tor-1" || got[1].State != string(state.Up) {
 		t.Fatalf("corroboration = %+v", got[1])
+	}
+	if got[1].Measurability != "unmeasurable" {
+		t.Fatalf("corroboration measurability = %q, want unmeasurable", got[1].Measurability)
+	}
+	if got[1].MeasurabilityReason != "blocked share 0.96 from tor-1" {
+		t.Fatalf("corroboration reason = %q", got[1].MeasurabilityReason)
+	}
+	if !got[1].MeasurabilityAt.Equal(base) {
+		t.Fatalf("corroboration measurability_at = %v, want %v", got[1].MeasurabilityAt, base)
 	}
 	if got[0].Since.IsZero() || got[0].LastProbe.IsZero() {
 		t.Fatalf("times missing: %+v", got[0])
@@ -3432,6 +3575,74 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	// A target no vantage has probed is an empty list, not an error.
 	if empty, err := s.TargetVantages(ctx, "missing"); err != nil || len(empty) != 0 {
 		t.Fatalf("missing target = (%+v, %v)", empty, err)
+	}
+}
+
+func TestAllTargetVantagesMatchesPerTargetReads(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	if err := s.EnsureVantage(ctx, "tor-1", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertTarget(ctx, store.Target{
+		ID: "t2", Host: "delta.example", Port: 443, Probe: "http",
+		Name: "Delta", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Record(ctx, []store.Probe{
+		probeAt(base, state.Down),
+		{TargetID: "t1", VantageID: "tor-1", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
+		{TargetID: "t2", VantageID: "local", TS: base, State: state.Up, Stage: "http", Confidence: "high"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := s.AllTargetVantages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("targets = %d, want 2", len(all))
+	}
+	for _, id := range []string{"t1", "t2"} {
+		want, err := s.TargetVantages(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := all[id]
+		if len(got) != len(want) {
+			t.Fatalf("%s rows = %d, want %d", id, len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s row %d = %+v, want %+v", id, i, got[i], want[i])
+			}
+		}
+	}
+	if len(all["t1"]) != 2 || all["t1"][0].ID != "local" || all["t1"][1].ID != "tor-1" {
+		t.Fatalf("t1 ordering = %+v", all["t1"])
+	}
+	if _, ok := all["missing"]; ok {
+		t.Fatal("a target with no state row appeared in the fleet map")
+	}
+
+	// A disabled target is not on the board, so its state rows are not part of
+	// the fleet read either.
+	if err := s.DisableTarget(ctx, "t2"); err != nil {
+		t.Fatal(err)
+	}
+	all, err = s.AllTargetVantages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := all["t2"]; ok {
+		t.Fatal("a disabled target appeared in the fleet map")
 	}
 }
 

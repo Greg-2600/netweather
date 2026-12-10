@@ -1,6 +1,7 @@
 package calendar_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -92,5 +93,37 @@ func TestLoadReadsAFile(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Date != "2026-12-25" {
 		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func oversizedCalendar() []byte {
+	const padding = "# padding\n"
+	const oversized = 2 << 20
+	body := []byte("dates:\n  - date: 2026-12-25\n")
+	return append(body, bytes.Repeat([]byte(padding), oversized/len(padding)+1)...)
+}
+
+func TestLoadRejectsOversizedFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "calendar.yaml")
+	raw := oversizedCalendar()
+	if len(raw) <= 1<<20 {
+		t.Fatalf("test input is %d bytes, want more than 1 MiB", len(raw))
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := calendar.Load(path); err == nil {
+		t.Fatal("oversized calendar was accepted")
+	}
+}
+
+func TestParseRejectsOversizedInput(t *testing.T) {
+	t.Parallel()
+
+	if _, err := calendar.Parse(oversizedCalendar()); err == nil {
+		t.Fatal("oversized calendar input was accepted")
 	}
 }

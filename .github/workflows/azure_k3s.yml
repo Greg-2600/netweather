@@ -5,12 +5,16 @@ on:
     paths:
       - "deploy/azure/**"
       - "deploy/k8s/**"
+      - "deploy/helm/**"
+      - "deploy/prometheus-tests/**"
       - ".github/workflows/azure_k3s.yml"
   push:
     branches: [main]
     paths:
       - "deploy/azure/**"
       - "deploy/k8s/**"
+      - "deploy/helm/**"
+      - "deploy/prometheus-tests/**"
       - ".github/workflows/azure_k3s.yml"
 
 permissions:
@@ -49,3 +53,121 @@ jobs:
           docker run --rm -v "$PWD/deploy/k8s:/manifests:ro" \
             ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -ignore-missing-schemas -summary /manifests
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install Helm
+        run: |
+          set -euo pipefail
+          curl -fsSLo /tmp/helm.tar.gz https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  /tmp/helm.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/helm.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - name: lint chart
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm/netweather
+
+      - name: render default values
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: render without Tor
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            --set tor.enabled=false \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: render without persistence
+        run: |
+          set -euo pipefail
+          helm template netweather deploy/helm/netweather --namespace netweather \
+            --set persistence.enabled=false \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -ignore-missing-schemas -summary -
+
+      - name: validate rendered secret and probes
+        run: |
+          set -euo pipefail
+          rendered="$(helm template netweather deploy/helm/netweather --namespace netweather)"
+          if printf '%s\n' "$rendered" | grep -A3 'name: NETWEATHER_UI_TOKEN' | grep -q 'value:'; then
+            echo "NETWEATHER_UI_TOKEN must use a secretKeyRef, not a literal value" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "$rendered" | grep -q 'secretKeyRef'; then
+            echo "rendered Deployment lacks a secretKeyRef" >&2
+            exit 1
+          fi
+          for want in /healthz startupProbe readinessProbe livenessProbe NETWEATHER_FEEDS; do
+            if ! printf '%s\n' "$rendered" | grep -q -- "$want"; then
+              echo "rendered Deployment lacks $want" >&2
+              exit 1
+            fi
+          done
+
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: kubeconform with Operator CRD schemas
+        run: |
+          set -euo pipefail
+          crd_catalog="https://raw.githubusercontent.com/datreeio/CRDs-catalog"
+          crd_catalog+="/a156431e79b70bc42c4a280a90abc1d5f1045e69"
+          crd_catalog+="/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+          docker run --rm -v "$PWD/deploy/k8s/monitoring:/manifests:ro" \
+            ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary \
+            -schema-location default \
+            -schema-location "$crd_catalog" \
+            /manifests/servicemonitor.yaml /manifests/prometheusrule.yaml
+
+      - name: install promtool
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/prometheus.tar.gz" \
+            https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz
+          echo "68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34  $RUNNER_TEMP/prometheus.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/prometheus.tar.gz" -C "$RUNNER_TEMP/bin" \
+            --strip-components=1 prometheus-3.16.0.linux-amd64/promtool
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: install PyYAML
+        run: python -m pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: promtool rules and tests
+        run: |
+          set -euo pipefail
+          rules_dir="$RUNNER_TEMP/rules"
+          mkdir -p "$rules_dir"
+          cp deploy/prometheus-tests/alerts_test.yaml "$rules_dir/"
+          python - "$rules_dir" <<'PY'
+          import sys
+          from pathlib import Path
+
+          import yaml
+
+          out = Path(sys.argv[1]) / "rules.yaml"
+          with open("deploy/k8s/monitoring/prometheusrule.yaml", encoding="utf-8") as handle:
+              rule = yaml.safe_load(handle)
+          out.write_text(yaml.safe_dump(rule["spec"], sort_keys=False), encoding="utf-8")
+          PY
+          cd "$rules_dir"
+          promtool check rules rules.yaml
+          promtool test rules alerts_test.yaml

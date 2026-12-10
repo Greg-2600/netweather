@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Greg-2600/netweather/internal/metrics"
 	"github.com/Greg-2600/netweather/internal/state"
@@ -116,5 +118,66 @@ func TestZeroCountsStillExposeEveryState(t *testing.T) {
 		if !strings.Contains(body, `state="`+s+`"`) {
 			t.Errorf("state %q missing from exposition", s)
 		}
+	}
+}
+
+func TestUnmeasurableGaugeUsesTheHandlerVantage(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.EnsureVantage(ctx, "local", "direct", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureVantage(ctx, "tor-us", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "wall", Host: "wall.example", Port: 443, Probe: "http",
+		Name: "Wall", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	probes := make([]store.Probe, 0, 20)
+	for i := 0; i < 10; i++ {
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "local", TS: now,
+			State: state.Up, Stage: "http", Confidence: "high",
+		})
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "tor-us", TS: now,
+			State: state.Blocked, Stage: "http", Confidence: "high",
+			Detail: "challenge: wall",
+		})
+	}
+	if err := st.Record(ctx, probes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RefreshAllMeasurability(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	scrapeVantage := func(vantage string) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		metrics.Handler(st, vantage).ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", vantage, rec.Code)
+		}
+		return rec.Body.String()
+	}
+
+	if got := scrapeVantage("local"); !strings.Contains(got, "netweather_unmeasurable_targets 0") {
+		t.Fatalf("local metrics counted the Tor-only wall:\n%s", got)
+	}
+	if got := scrapeVantage("tor-us"); !strings.Contains(got, "netweather_unmeasurable_targets 1") {
+		t.Fatalf("tor metrics missed the Tor wall:\n%s", got)
 	}
 }

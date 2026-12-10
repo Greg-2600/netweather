@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   {{template "insecure" .}}
   <header class="bar">
     <a class="brand" href="/">netweather</a>
@@ -22,7 +23,7 @@
     <a class="nav" href="/map">Map</a>
   </header>
 
-  <main>
+  <main id="main">
     <h1 class="page-title">US hubs</h1>
     <p class="muted" data-testid="hubs-summary">
       The same health treemap as <a href="/map">/map</a>, one level closer: each
@@ -83,6 +84,7 @@
                  style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;">
           {{if .ShowHead}}
           <header class="map-sector-head" style="background:{{.Color}};">
+            {{if .StateFlag}}<img class="flag" src="{{flagURL .StateFlag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{end}}
             <a class="map-sector-name" href="{{.Href}}" title="{{.Label}}">{{.Label}}</a>
             <span class="map-sector-stat"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Worst}} · {{.Count}}</span>
           </header>

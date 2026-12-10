@@ -57,7 +57,7 @@ option stops the VMs on a daily schedule, which can stretch the credit further.
 
 ## Memory note
 
-Each node has only 1 GiB of RAM. The default install runs the full 1000 target
+Each node has only 1 GiB of RAM. The default install runs the full 1002 target
 fleet plus one Tor sidecar, which is tight on 1 GiB even with the 2 GB swap file
 that cloud init creates at `/swapfile`. Both cloud init templates create the
 swap file and set `vm.swappiness=10` before installing k3s. Expect some swapping
@@ -76,11 +76,35 @@ empty string to leave the pod free to schedule on any node.
 - `deploy/k8s`: namespace, PersistentVolumeClaim, Deployment, Service, the
   Traefik Ingress, and the HelmChartConfig that enables the Let's Encrypt ACME
   resolver.
+- `deploy/k8s/monitoring`: Prometheus Operator ServiceMonitor and PrometheusRule
+  for `/metrics` and alerts. Cloud init never applies this directory.
 - `deploy/DOMAINS.md`: DNS pattern for one A record per app under
   `westcountytech.com`.
 - `.github/workflows/azure_k3s.yml`: CI checks only. It runs Terraform format
-  checks, `terraform init -backend=false`, `terraform validate`, and
-  kubeconform. It never runs apply and uses no Azure credentials.
+  checks, `terraform init -backend=false`, `terraform validate`, kubeconform,
+  and the monitoring checks (kubeconform against the Operator CRD schemas, plus
+  promtool rule checks and tests). It never runs apply and uses no Azure
+  credentials.
+- `.github/workflows/uptime.yml`: scheduled public `/healthz` check every 15
+  minutes with no credentials.
+
+The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
+The Helm chart in `deploy/helm/netweather` is a reference renderer of the same
+objects and is not used by cloud init or applied in production.
+
+## Kubernetes probes
+
+The app serves `/healthz` without authentication on the named container port
+`http` (2600). The Deployment uses three HTTP probes:
+
+- `startupProbe`: runs every 5 seconds with a failure threshold of 30, so a slow
+  first start may take up to 150 seconds before the pod is restarted. The other
+  two probes wait until it succeeds.
+- `readinessProbe`: starts after 5 seconds and runs every 10 seconds with a
+  3 second timeout and 3 failures. A failing pod is taken out of the Service
+  endpoints, so it gets no traffic, but it is not restarted.
+- `livenessProbe`: starts after 15 seconds and runs every 20 seconds with a
+  3 second timeout and 3 failures. A pod that stops answering is restarted.
 
 ## Prerequisites
 

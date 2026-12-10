@@ -35,7 +35,7 @@ func (s *Store) ReferenceStates(ctx context.Context, vantageID string) (map[stat
 		SELECT COALESCE(ts.state, ''), COUNT(*)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
-		WHERE t.enabled = 1 AND t.class = 'reference' AND t.measurability <> 'unmeasurable'
+		WHERE t.enabled = 1 AND t.class = 'reference' AND COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
 		GROUP BY 1`, vantageID)
 	if err != nil {
 		return nil, fmt.Errorf("store: reference states: %w", err)
@@ -105,4 +105,69 @@ func (s *Store) FailureSpread(ctx context.Context, vantageID string) (sectors, a
 		return 0, 0, fmt.Errorf("store: failure spread: %w", err)
 	}
 	return sectors, asns, nil
+}
+
+// MonitorPathEvidence is the reference guard's input: how the direct
+// vantage's reference set looks, and whether a Tor vantage is still alive.
+type MonitorPathEvidence struct {
+	// ReferenceTotal and ReferenceFailing count enabled reference targets that
+	// have a state on the direct vantage. Unknown and unmeasurable are failures
+	// here because the guard is asking whether the direct path can see at all.
+	ReferenceTotal   int
+	ReferenceFailing int
+	// TorTotal and TorAlive count target_state rows on Tor vantages updated in
+	// the last fifteen minutes, and how many of those are up or up_reachability.
+	TorTotal int
+	TorAlive int
+}
+
+// ReferenceGuard decides whether the direct reference set is failing while Tor
+// still sees life. It is a pure function so the rule is testable without a
+// database. A missing Tor vantage never triggers the guard, which leaves only
+// the resolve self check able to mark the monitor path blocked.
+func ReferenceGuard(e MonitorPathEvidence) bool {
+	if e.ReferenceTotal < 3 {
+		return false
+	}
+	if e.ReferenceFailing*3 < e.ReferenceTotal*2 {
+		return false
+	}
+	if e.TorTotal < 5 {
+		return false
+	}
+	return e.TorAlive*2 >= e.TorTotal
+}
+
+// MonitorPathEvidence reads the reference guard's inputs. Reference targets
+// need a target_state row on the direct vantage, which is what "confirmed or
+// recent state" means in storage. Tor rows must have been refreshed within
+// fifteen minutes, so an old Tor vantage cannot keep the guard alive.
+func (s *Store) MonitorPathEvidence(ctx context.Context, vantageID string, now time.Time) (MonitorPathEvidence, error) {
+	var out MonitorPathEvidence
+
+	err := s.reader.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN ts.state IN ('down', 'unknown', 'unmeasurable')
+		                         THEN 1 ELSE 0 END), 0)
+		FROM target t
+		JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
+		WHERE t.enabled = 1 AND t.class = 'reference'`, vantageID).
+		Scan(&out.ReferenceTotal, &out.ReferenceFailing)
+	if err != nil {
+		return out, fmt.Errorf("store: monitor path references: %w", err)
+	}
+
+	cutoff := now.Add(-15 * time.Minute).UnixMilli()
+	err = s.reader.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN ts.state IN ('up', 'up_reachability')
+		                         THEN 1 ELSE 0 END), 0)
+		FROM target_state ts
+		WHERE (ts.vantage_id = 'tor' OR ts.vantage_id LIKE 'tor-%')
+		  AND ts.last_probe_at >= ?`, cutoff).
+		Scan(&out.TorTotal, &out.TorAlive)
+	if err != nil {
+		return out, fmt.Errorf("store: monitor path tor: %w", err)
+	}
+	return out, nil
 }

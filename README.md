@@ -73,7 +73,7 @@ Everything builds and tests with one command: **`go run ./internal/devtool verif
 | | Capability | What it gives you |
 |:--:|---|---|
 | 🗺️ | **Health treemap** | `/map` clusters long-running outages → recent outages → blocked → degraded → no data → healthy, packed most-urgent first. Area grows with severity × duration; hover cards explain *why* a tile has its status. |
-| 🌍 | **Atlas** | `/` (and `/atlas`) is the only application page: a combined country/hub/corridor map first, then every view below, including the target board and in-page detail panels. It has incremental SSE updates (no page reloads), a global filter, click-to-pin markers, a 24-hour corridor latency graph, and same-origin scripts only. This page is unrelated to the optional RIPE Atlas feed. |
+| 🌍 | **Atlas** | `/` (and `/atlas`) is the only application page: a combined country/hub/corridor map first, then every view below, including the target board and in-page detail panels. It has incremental SSE updates (no page reloads), click-to-pin markers, a 24-hour corridor latency graph, and same-origin scripts only. This page is unrelated to the optional RIPE Atlas feed. |
 | 🏙️ | **US hubs** | `/hubs` maps real airport and city-portal targets with the same health treemap as `/map`: city blocks, one box per endpoint, worst first. City/state come from a name convention — no schema change. |
 | 🧭 | **Vantages** | `direct` (your connection) plus optional `socks5` Tor corroboration, including multiple pinned exit countries across continents. Only the primary vantage may declare `DOWN`. |
 | 🔬 | **Honest classification** | `UP` · `UP_REACHABILITY` · `DEGRADED` · `DOWN` · `BLOCKED` · `UNKNOWN` · `CONFIG_ERROR` · `UNMEASURABLE`. The last three never count against health — that is what keeps the board from being permanently on fire. |
@@ -92,7 +92,7 @@ Everything builds and tests with one command: **`go run ./internal/devtool verif
 mkdir -p data secrets
 printf '%s' "$(openssl rand -hex 32)" > secrets/ui_token
 chmod 600 secrets/ui_token
-sudo chown -R 65532:65532 data   # Linux bind mounts only; the image owns /data
+sudo chown -R 65532:65532 data secrets   # Linux bind mounts only; the container runs as UID 65532
 docker compose up -d
 ```
 
@@ -103,7 +103,7 @@ scripts copy the token into a volume owned by UID 65532 instead. A manual
 Compose deploy must prepare the file or secret volume before startup; otherwise
 the app crash-loops with a token-file permission error.
 
-Open <http://localhost:2600> and log in with the token you just created. That's it — the full 1000-target field-trial fleet with six pinned Tor exits across five continents, each with its own 50 MB/day cap.
+Open <http://localhost:2600> and log in with the token you just created. That's it — the full 1002-target field-trial fleet with six pinned Tor exits across five continents, each with its own 50 MB/day cap.
 
 Want the operator wrapper as well (0600 secret volume, evidence feeds, `/healthz` gate, image rollback)?
 
@@ -114,18 +114,20 @@ Want the operator wrapper as well (0600 secret volume, evidence feeds, `/healthz
 
 ```sh
 ./scripts/deploy_fieldtrial.sh                # Linux/macOS/CI: same deploy
-./scripts/check_fieldtrial.sh                 # health, 1000 targets, auth, map, hubs, corridors, feeds, Tor
+./scripts/check_fieldtrial.sh                 # health, 1002 targets, auth, map, hubs, corridors, feeds, Tor
 ```
 
 ---
 
 ## Screenshots
 
-All shots are from the local field-trial deploy — 1000 real targets, no mocked data.
+All shots are from the local field-trial deploy — 1002 real targets, no mocked data.
 
 ### Atlas — the whole application
 
-`/` (and `/atlas`) is the map-first single page: one combined projection plus the same board, treemap, world, hubs, corridors, coverage, incidents, feeds, IHI, and diagnostics data. It adds incremental live updates, a global filter, a 24-hour corridor latency history graph, and in-page target and incident detail panels; old tab URLs redirect browsers here.
+`/` (and `/atlas`) is the map-first single page: one combined projection plus the same board, treemap, world, hubs, corridors, coverage, incidents, feeds, IHI, and diagnostics data. It adds incremental live updates, a 24-hour corridor latency history graph, and in-page target and incident detail panels; old tab URLs redirect browsers here.
+
+Technical labels on the Atlas, target pages and incident pages carry plain language info tips. All of the wording lives in [`internal/web/static/glossary.json`](internal/web/static/glossary.json); the tip script fetches it once and attaches it to section headings, table columns, state labels and reason codes. To add a term, add an object to the `terms` array with a unique `id`, a short `title`, one or more lower case `match` strings, and a `text` explanation of one or two sentences. Add `"prefix": true` only when the visible label is longer than the match, as on the Tor budget line. Then add `data-gloss="<id>"` to any element that should always carry the tip. The Go tests check that the file parses, that ids are unique, that matches are lower case, that every reason code has an entry, and that every marker names a real term.
 
 | Atlas hero | Click-to-pin detail |
 |---|---|
@@ -167,6 +169,11 @@ The world view also places its country health markers on a self-contained
 equirectangular projection above the tiles, with approximate city anchors for
 the US hub labels. Those anchors are not verified hosting locations.
 
+Country flags are bundled SVG images from flag-icons, served by the app itself
+at `/flag/{cc}.svg`, so they render on Windows too. They are decorative and
+every country code remains visible as text. The attribution and MIT licence are
+in `THIRD_PARTY_NOTICES.md`.
+
 `/corridors` uses the same projection above its table: configured operator
 labels become approximate city-centre anchors, and a straight line links each
 known pair, wrapping at the antimeridian. The line is a visual link only, not a
@@ -178,11 +185,11 @@ Every page is server-rendered HTML + SSE — no JS framework, no build step.
 
 ## 🔍 At a glance
 
-**Targets** — four classes, 1000 probes in the field-trial config:
+**Targets** — four classes, 1002 probes in the field-trial config:
 
 | Class | Count | Job |
 |---|---|---|
-| Service | 406 | Sector health (banking, airlines, telecom, cloud, …) |
+| Service | 408 | Sector health (banking, airlines, telecom, cloud, …) |
 | Country anchor | 459 | ccTLD nameservers — "is country X still on the internet?" |
 | Network anchor | 125 | Root-zone glue DNS servers and public resolvers |
 | Reference | 10 | The "is it me?" baseline |
@@ -193,7 +200,7 @@ Every page is server-rendered HTML + SSE — no JS framework, no build step.
 
 **Stack** — Go, SQLite (pure Go), server-rendered HTML + SSE. One binary. No JS build step, no framework. Browser tests use Playwright.
 
-The early field-trial fleet is pre-generated at [`config/fieldtrial-targets.yaml`](config/fieldtrial-targets.yaml): **1000 real targets** (459 ccTLD anchors, 125 network anchors, 406 services, 10 references), rebuilt from the IANA root zone by [`scripts/gen_fieldtrial_targets.py`](scripts/gen_fieldtrial_targets.py). The extra anchors are second delegated NS records and distinct root-zone glue IPs; the extra services are egress-verified public endpoints that deepen telecom, government, health, and education coverage. Every original id is preserved. `netweather seed --diff` prints what a seed would change without writing anything.
+The early field-trial fleet is pre-generated at [`config/fieldtrial-targets.yaml`](config/fieldtrial-targets.yaml): **1002 real targets** (459 ccTLD anchors, 125 network anchors, 408 services, 10 references), rebuilt from the IANA root zone by [`scripts/gen_fieldtrial_targets.py`](scripts/gen_fieldtrial_targets.py). The extra anchors are second delegated NS records and distinct root-zone glue IPs; the extra services are egress-verified public endpoints that deepen telecom, government, health, and education coverage. Every original id is preserved. Country anchors carry up to two fallback nameservers from the same delegation. The 61 IDN country code TLDs use their IANA country code, while the 90 IDN generic TLDs keep `XN` because they are not tied to a country. `netweather seed --diff` prints what a seed would change without writing anything, and `netweather seed --check` probes new or changed targets first and refuses the seed if one does not answer as configured.
 
 ---
 
@@ -237,19 +244,21 @@ sidecar for a single `tor` vantage; it stays idle while
 >   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 > ```
 
+Every push to `main` also publishes an unsigned CI image, `ghcr.io/greg-2600/netweather:sha-<commit>` (immutable) and `:main` (moving), for the k3s deployment path. Pull requests build it but never push. Tag rules are in [`docs/IMAGE.md`](docs/IMAGE.md) §6.1. Use a signed release tag when you need to verify what you run.
+
 Container networking is not an afterthought here: Docker's bridge defaults, embedded DNS, and MTU will all silently produce fake outages if unhandled. [`docs/NETWORKING.md`](docs/NETWORKING.md) covers the topology, the PMTU check, the SSRF reachability map, and Tailscale/reverse-proxy access.
 
 ---
 
 ## ⚙️ Configuration
 
-The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1000 targets); a bare binary with the variable unset uses fourteen shipped defaults. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
+The shipped `compose.yaml` sets `NETWEATHER_CONFIG=/config/fieldtrial-targets.yaml` (1002 targets); a bare binary with the variable unset uses the same 1002-target field-trial fleet embedded in the binary. Point `NETWEATHER_CONFIG` at your own file (see [`config/targets.example.yaml`](config/targets.example.yaml)), or at a **directory** laid out as `netweather.yaml`, `sites/<sector>/*.txt`, `overrides/*.yaml`, and `corridors.yaml`; a sector is the file's path, so a large list needs no per-line tagging. `NETWEATHER_SEED=none` starts with an empty board. State lives in `NETWEATHER_DATA` (default `./data`). Config validation is strict: an unknown field, a blocked port, or an interval under 30s refuses to start.
 
 Every environment variable the binary reads, including the ones that exist for a mirror or a test:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NETWEATHER_CONFIG` | shipped seed list | target file |
+| `NETWEATHER_CONFIG` | builtin full fleet | target file |
 | `NETWEATHER_ROOT_ZONE_URL` | IANA root zone | endpoint override for `seed --country-anchors`; point it at a mirror |
 | `NETWEATHER_CALENDAR` | `calendar.yaml` beside the target config | atypical-day calendar (`dates:` with `date:` and optional `regions:`; a listed day is excluded from baseline samples, a malformed file refuses startup) |
 | `NETWEATHER_SEED` | `default` | `none` starts with an empty board |
@@ -260,6 +269,8 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_UI_TOKEN` / `NETWEATHER_UI_TOKEN_FILE` | none | session and bearer token, minimum 16 characters; `_FILE` preferred and must be 0600/owned by UID 65532:65532 on the host when bind-mounted |
 | `NETWEATHER_UI_SECURE_COOKIES` | `false` | `true` marks the session cookie `Secure`; set behind TLS |
 | `NETWEATHER_CONTACT` | none | contact address in the probe `User-Agent`; unset logs `contact_missing` and sends a visible placeholder |
+| `NETWEATHER_LOGOS` | `true` | fetches and caches each enabled `http` target's own `/favicon.ico` in the background; `false` stops the loop and uses only the generated icon |
+| `NETWEATHER_LOGO_REFRESH_DAYS` | `30` | successful logo refresh in days, clamped 7–90; a failed fetch is retried after 7 days |
 | `NETWEATHER_TRACE_ENABLED` | `false` | enables the on-demand traceroute action; the endpoint answers `503` until this and `CAP_NET_RAW` are set |
 | `NETWEATHER_UI_ALLOW_PUBLIC` | `false` | allows a non-loopback bind with no token |
 | `NETWEATHER_LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
@@ -275,9 +286,13 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_RATE_LIMIT` | `20` | global probe ceiling in req/s (fractional allowed; cold ramp starts at 2 req/s for 10 min) |
 | `NETWEATHER_DNS_RETRIES` | `1` | extra UDP DNS attempts on timeout, clamped 0–2; shares the 5s budget, never retries answers |
 | `NETWEATHER_DNS_RETRY_DELAY_MS` | `25` | pause between DNS attempts, clamped 0–200ms |
+| `NETWEATHER_RESOLVE_CHECK_HOSTS` | `www.cloudflare.com,example.com,www.wikipedia.org` | comma-separated names the `resolve` self-check tries through the system resolver; the check fails only when none resolve |
 | `NETWEATHER_ENRICH` | on | `false` disables ASN, prefix, and CDN learning |
 | `NETWEATHER_PEERINGDB` / `NETWEATHER_PEERINGDB_URL` | on | exchange-membership labels; `_URL` points at a mirror |
 | `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `ris-live`/`ris` |
+| `NETWEATHER_FEED_INTERVALS` | none | comma list of `feed=duration` poll cadence overrides (1m–24h), e.g. `ioda=15m`; keyed by the `NETWEATHER_FEEDS` name |
+| `NETWEATHER_FEED_TIMEOUTS` | none | comma list of `feed=duration` request deadline overrides (5s–5m), e.g. `ioda=90s`; the header wait never exceeds it |
+| `NETWEATHER_IODA_LOOKBACK` | `24h` | `from` window for both `ioda` and `ioda-level` queries as a Go duration (1h–24h); a shorter window makes the slow upstream answer faster, an invalid value warns and keeps the default |
 | `NETWEATHER_WEBHOOK_URL` / `NETWEATHER_WEBHOOK_SECRET` | none | incident open/close POST + optional `X-Netweather-Secret`; per-subscriber webhooks are managed through `/api/v1/subscriptions` |
 | `NETWEATHER_VANTAGE_SIGNING_SECRET` | none | HMAC-SHA256 `X-Netweather-Signature` on vantage ingest |
 | `NETWEATHER_VANTAGE_CLIENT_CA` | none | client CA for mTLS on the ingest path |
@@ -294,10 +309,12 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_IODA_SUMMARY_URL`, `NETWEATHER_IODA_URL`, `NETWEATHER_RADAR_URL`, `NETWEATHER_AWS_STATUS_URL`, `NETWEATHER_GCP_STATUS_URL`, `NETWEATHER_AZURE_STATUS_URL` | upstream defaults | endpoint overrides; **HTTPS only**, plaintext ignored with `event=feed_url_insecure` |
 | `NETWEATHER_TOR` | off | enables Tor corroboration vantages |
 | `NETWEATHER_TOR_SOCKS` | `127.0.0.1:9050` | single SOCKS5 entry point (`socks5h` only); compose uses `tor:9050` |
-| `NETWEATHER_TOR_VANTAGES` | none | comma-separated `CC=host:port` list for pinned exits; shipped field-trial list: `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050` |
+| `NETWEATHER_TOR_VANTAGES` | none | comma-separated `CC=host:port` list for pinned exits; takes precedence over exit country rotation; shipped field-trial list: `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050` |
 | `NETWEATHER_TOR_MAX` | `25` | maximum Tor targets **per exit** |
 | `NETWEATHER_TOR_DAILY_MB` | `50` | Tor daily volume budget **per exit**; `0` disables it |
-| `NETWEATHER_TOR_EXIT_COUNTRY` | none | single-vantage code; the exit is verified through the proxy and a mismatch refuses that vantage |
+| `NETWEATHER_TOR_EXIT_COUNTRY` | none | single-vantage code; takes precedence over `NETWEATHER_TOR_EXIT_COUNTRIES`; the exit is verified through the proxy and a mismatch refuses that vantage |
+| `NETWEATHER_TOR_EXIT_COUNTRIES` | `US,DE,NL,JP,SG,AU,BR` | comma-separated ISO 3166 alpha 2 codes for one-process rotation; `none` or `off` disables rotation; lowest precedence after the two settings above |
+| `NETWEATHER_TOR_EXIT_SLOT` | `5m` | rotation turn length as a Go duration; minimum `30s`, maximum `1h` |
 
 ---
 
@@ -350,6 +367,8 @@ docker compose exec netweather /netweather debug enable --target chase.com --lev
 
 The overlay enables the bounded `ioda-level` feed: one ranked summary poll every five minutes stores at most 25 countries, and `/world` reads that stored snapshot rather than calling IODA per view. The displayed level is **relative** (log-scaled against the top-ranked country) and is shown beside IODA's raw score and event count — evidence, not a verdict or probability. The real-time RIS Live WebSocket is opt-in (`NETWEATHER_RIS_STREAM=true` + `NETWEATHER_RIS_ASNS`).
 
+The Helm chart and the raw Kubernetes manifest carry the same feed environment variables as Compose: the feed list, per-feed cadence and timeout overrides, the IODA lookback and level limit, provider endpoint overrides, and the statuspage, Atlas, and RIS inputs. The defaults are empty, so feeds stay opt-in and an operator who sets none polls nothing new. In the raw manifest the Radar token and Atlas key are optional references to `netweather-feed-secrets` (`radar-token`, `atlas-key`); a missing secret leaves that credential unset. Set the same keys in Helm values through your own secret workflow.
+
 Verify or soak the running instance:
 
 ```sh
@@ -366,7 +385,7 @@ The token is read from `NETWEATHER_UI_TOKEN`, `TOKEN_FILE`, or the `nw-fieldtria
 This tool sends periodic requests to third-party sites. That is dual-use, so the limits are **enforced in code**, not documented and hoped for:
 
 - 30s minimum interval per host, not configurable lower
-- Per-host concurrency 1, a global rate ceiling (20 req/s steady, ramped from 2 req/s over ten minutes), and a 2 GB/day egress budget with a hard stop
+- Per-host concurrency 1, a global rate ceiling (20 req/s steady, ramped from 2 req/s over ten minutes), and a 2 GB/day egress budget that is paced across the UTC day with a hard stop
 - Outbound ports 80/443/53/123/853 only
 - Inbound: `2600` only, and a non-loopback bind requires auth
 - Private ranges blocked after DNS resolution **and** after every redirect
@@ -374,7 +393,7 @@ This tool sends periodic requests to third-party sites. That is dual-use, so the
 - Tor vantages: on by default in compose (six pinned exits, ≤25 targets and ≥2s spacing per exit, 50 MB/day budget per exit); the binary itself leaves Tor off unless enabled
 - **No telemetry, ever**
 
-At the full 1000-target field-trial fleet this is ~586k probes/day and ~1.1 GB/day, dominated by TLS handshakes. Details and arithmetic: [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) §4.
+At the full 1002-target field-trial fleet this is ~586k probes/day and ~1.1 GB/day, dominated by TLS handshakes. Details and arithmetic: [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) §4.
 
 ---
 
@@ -394,6 +413,7 @@ At the full 1000-target field-trial fleet this is ~586k probes/day and ~1.1 GB/d
 | [`docs/ACCEPTABLE_USE.md`](docs/ACCEPTABLE_USE.md) | Wire-level behavior, hard limits, volume math, target selection, prohibited uses, Tor policy |
 | [`docs/RIPE_ATLAS.md`](docs/RIPE_ATLAS.md) | The optional RIPE Atlas profile: what the daemon is, what RIPE sees, why netweather never reads from it |
 | [`docs/SECRETS.md`](docs/SECRETS.md) | GitHub Actions OIDC to Azure, zero deploy secrets, UI token rotation, local Terraform state |
+| [`docs/MONITORING.md`](docs/MONITORING.md) | Prometheus metrics, ServiceMonitor and PrometheusRule, token-by-reference scrape auth, alerts, public uptime check, PromQL query set |
 | [`ROADMAP.md`](ROADMAP.md) | Where the project is, what's next, what is deliberately not planned, and how work is accepted |
 
 ---

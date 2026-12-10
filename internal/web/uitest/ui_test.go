@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,8 +19,10 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/store"
+	"github.com/Greg-2600/netweather/internal/verdict"
 	"github.com/Greg-2600/netweather/internal/web"
 	"github.com/mxschmitt/playwright-go"
 )
@@ -170,6 +173,7 @@ func newHarnessWithDeps(t *testing.T, m *board.Memory, configure func(*web.Deps)
 
 	ctx, err := browser.NewContext(playwright.BrowserNewContextOptions{
 		Viewport: &playwright.Size{Width: 1280, Height: 800},
+		HasTouch: playwright.Bool(true),
 	})
 	if err != nil {
 		t.Fatalf("new context: %v", err)
@@ -849,9 +853,8 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 	if err := expect.Locator(h.page.Locator("h1")).ToHaveText("Atlas"); err != nil {
 		t.Fatalf("heading = %v", err)
 	}
-	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-subtitle"]`)).
-		ToHaveText("Everything, all tabs"); err != nil {
-		t.Fatalf("subtitle = %v", err)
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-subtitle"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("atlas subtitle must be gone: %v", err)
 	}
 	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-projection"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("atlas projection not visible: %v", err)
@@ -904,12 +907,18 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 		ToHaveText("Country · US"); err != nil {
 		t.Fatalf("pinned title = %v", err)
 	}
-	href, err := h.page.Locator(`[data-testid="atlas-pin-link"]`).GetAttribute("href")
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-pin-link"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("pinned panel should not offer a full-view link: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-search"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("atlas filter should be gone: %v", err)
+	}
+	detail, err := h.page.Locator(`[data-testid="atlas-pin-detail"]`).TextContent()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(href, "/") {
-		t.Fatalf("pinned link should be a same-origin path, got %q", href)
+	if strings.Contains(strings.ToLower(detail), "full view") {
+		t.Fatalf("pin copy still promises a full view: %q", detail)
 	}
 	if err := h.page.Locator(`[data-testid="atlas-unpin"]`).Click(); err != nil {
 		t.Fatalf("unpin: %v", err)
@@ -942,4 +951,614 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 			t.Fatalf("atlas asset audit = %v, want only same-origin scripts and no external refs", assets)
 		}
 	}
+}
+
+func evalMap(t *testing.T, page playwright.Page, expr string) map[string]any {
+	t.Helper()
+	v, err := page.Evaluate(expr)
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("evaluate = %T %#v", v, v)
+	}
+	return m
+}
+
+// TestSelectingAGroupKeepsScrollAndFocus is the browser check for the board
+// lens: choosing a group updates the board where it sits, leaves the address
+// bar on that group, and does not reload or throw focus and scroll to the top.
+
+func TestSelectingAGroupKeepsScrollAndFocus(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto /: %v", err)
+	}
+
+	link := h.page.Locator(`[data-testid="group-state"]`)
+	if err := link.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll to group control: %v", err)
+	}
+	before := evalMap(t, h.page, `() => {
+		window.__persist = 1;
+		const el = document.querySelector('[data-testid="group-state"]');
+		el.focus();
+		return { y: window.scrollY, top: el.getBoundingClientRect().top, len: history.length };
+	}`)
+	beforeY, ok := toFloat(before["y"])
+	if !ok || beforeY < 80 {
+		t.Fatalf("group control was not below the fold (scrollY=%v); a jump to the top would not show up", before["y"])
+	}
+	beforeTop, _ := toFloat(before["top"])
+	beforeLen, _ := toFloat(before["len"])
+
+	if err := h.page.Keyboard().Press("Enter"); err != nil {
+		t.Fatalf("activate group: %v", err)
+	}
+	if err := expect.Locator(link).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatalf("state lens did not become current: %v", err)
+	}
+	after := evalMap(t, h.page, `() => {
+		const el = document.activeElement;
+		return {
+			y: window.scrollY,
+			top: el ? el.getBoundingClientRect().top : -9999,
+			len: history.length,
+			persist: window.__persist || 0,
+			focus: el ? (el.getAttribute("data-testid") || "") : "",
+			search: location.search,
+		};
+	}`)
+	if persist, ok := toFloat(after["persist"]); !ok || persist != 1 {
+		t.Fatalf("selecting a group reloaded the page: %#v", after)
+	}
+	if after["focus"] != "group-state" {
+		t.Fatalf("focus moved to %q, want the group control", after["focus"])
+	}
+	search, _ := after["search"].(string)
+	if !strings.Contains(search, "group=state") {
+		t.Fatalf("url search = %q, want group=state", search)
+	}
+	afterY, _ := toFloat(after["y"])
+	if afterY < 80 {
+		t.Fatalf("scroll jumped toward the top: before %v after %v", beforeY, afterY)
+	}
+	afterTop, _ := toFloat(after["top"])
+	if math.Abs(afterTop-beforeTop) > 24 {
+		t.Fatalf("group control moved in the viewport: before %v after %v", beforeTop, afterTop)
+	}
+	afterLen, _ := toFloat(after["len"])
+	if afterLen != beforeLen {
+		t.Fatalf("history length %v -> %v; group changes must use replaceState", beforeLen, afterLen)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="down"]`)).ToHaveCount(1); err != nil {
+		t.Fatalf("board did not regroup by state: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="financial/banking"]`)).ToHaveCount(0); err != nil {
+		t.Fatalf("sector grouping survived the state lens: %v", err)
+	}
+	groups, err := h.page.Locator(`[data-testid="atlas-groups"]`).TextContent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(groups, "Down") || strings.Contains(groups, "financial/banking") {
+		t.Fatalf("atlas group table was not updated: %q", groups)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="connection"]`)).ToHaveAttribute("data-state", "live"); err != nil {
+		t.Fatalf("live connection was not restored: %v", err)
+	}
+	if _, changed := h.board.Set("2", board.StateUp); !changed {
+		t.Fatal("fixture did not change")
+	}
+	if err := expect.Locator(h.page.Locator(`[data-target="united.com"]`)).ToHaveAttribute("data-state", "up"); err != nil {
+		t.Fatalf("live update missed the regrouped tile: %v", err)
+	}
+
+	atlasLink := h.page.Locator(`[data-testid="atlas-group-cdn"]`)
+	if err := atlasLink.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatal(err)
+	}
+	atlasBefore := evalMap(t, h.page, `() => {
+		const el = document.querySelector('[data-testid="atlas-group-cdn"]');
+		return { top: el.getBoundingClientRect().top, len: history.length };
+	}`)
+	if err := atlasLink.Click(); err != nil {
+		t.Fatalf("click atlas group: %v", err)
+	}
+	if err := expect.Locator(atlasLink).ToHaveAttribute("aria-current", "true"); err != nil {
+		t.Fatalf("cdn lens did not become current: %v", err)
+	}
+	atlasAfter := evalMap(t, h.page, `() => {
+		const el = document.activeElement;
+		return {
+			top: el ? el.getBoundingClientRect().top : -9999,
+			len: history.length,
+			persist: window.__persist || 0,
+			focus: el ? (el.getAttribute("data-testid") || "") : "",
+			search: location.search,
+		};
+	}`)
+	if persist, ok := toFloat(atlasAfter["persist"]); !ok || persist != 1 {
+		t.Fatalf("atlas group click reloaded the page: %#v", atlasAfter)
+	}
+	if atlasAfter["focus"] != "atlas-group-cdn" {
+		t.Fatalf("atlas group focus = %q", atlasAfter["focus"])
+	}
+	search, _ = atlasAfter["search"].(string)
+	if !strings.Contains(search, "group=cdn") {
+		t.Fatalf("url search = %q, want group=cdn", search)
+	}
+	aBefore, _ := toFloat(atlasBefore["top"])
+	aAfter, _ := toFloat(atlasAfter["top"])
+	if math.Abs(aAfter-aBefore) > 24 {
+		t.Fatalf("atlas group control moved: before %v after %v", aBefore, aAfter)
+	}
+	lenBefore, _ := toFloat(atlasBefore["len"])
+	lenAfter, _ := toFloat(atlasAfter["len"])
+	if lenBefore != lenAfter {
+		t.Fatalf("history length changed on atlas group click: %v -> %v", lenBefore, lenAfter)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="board"] [data-sector="none"]`)).ToHaveCount(1); err != nil {
+		t.Fatalf("board did not regroup by CDN: %v", err)
+	}
+
+	if err := h.page.Locator(`[data-testid="group-cdn"]`).Click(); err != nil {
+		t.Fatal(err)
+	}
+	still := evalMap(t, h.page, `() => ({ persist: window.__persist || 0, search: location.search })`)
+	if persist, ok := toFloat(still["persist"]); !ok || persist != 1 {
+		t.Fatal("clicking the active group reloaded the page")
+	}
+	search, _ = still["search"].(string)
+	if !strings.Contains(search, "group=cdn") {
+		t.Fatalf("active group click changed the url to %q", search)
+	}
+}
+
+type fixedHealth struct {
+	index ihi.Index
+}
+
+func (f fixedHealth) Build(context.Context) ihi.Index { return f.index }
+
+func TestIHIChipOpensTheExplanation(t *testing.T) {
+	t.Parallel()
+	h := newHarnessWithDeps(t, fixture(), func(d *web.Deps) {
+		d.Health = fixedHealth{index: ihi.Index{
+			Score: 82,
+			Parts: []ihi.Part{{
+				Name: "Own health", Score: 90, Weight: 1,
+				At: time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC),
+			}},
+		}}
+	})
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto /: %v", err)
+	}
+	chip := h.page.Locator(`[data-testid="ihi-chip"]`)
+	if err := expect.Locator(chip).ToHaveAccessibleName("Health index 82 of 100, higher is healthier"); err != nil {
+		t.Fatal(err)
+	}
+	title, err := chip.GetAttribute("title")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"Higher is healthier", "external outages", "does not open an incident"} {
+		if !strings.Contains(title, phrase) {
+			t.Errorf("tooltip missing %q: %q", phrase, title)
+		}
+	}
+	if err := chip.Click(); err != nil {
+		t.Fatalf("open health index: %v", err)
+	}
+	placed := evalMap(t, h.page, `() => {
+		const el = document.getElementById("atlas-ihi");
+		const top = el ? el.getBoundingClientRect().top : -9999;
+		return { hash: location.hash, top: top, text: el ? el.innerText : "" };
+	}`)
+	if placed["hash"] != "#atlas-ihi" {
+		t.Fatalf("hash = %q, want #atlas-ihi", placed["hash"])
+	}
+	top, _ := toFloat(placed["top"])
+	if top < -5 || top > 40 {
+		t.Fatalf("health index section did not scroll into place (top=%v)", top)
+	}
+	text, _ := placed["text"].(string)
+	for _, phrase := range []string{"Higher is healthier", "external outages", "Health index"} {
+		if !strings.Contains(text, phrase) {
+			t.Errorf("section text missing %q", phrase)
+		}
+	}
+}
+
+type staticHealth struct{ index ihi.Index }
+
+func (s staticHealth) Build(context.Context) ihi.Index { return s.index }
+
+type staticVerdict struct{ res verdict.Result }
+
+func (s staticVerdict) Build(context.Context) verdict.Result { return s.res }
+
+func TestAtlasStatRailFitsAtPhoneAndDesktop(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	h := newHarnessWithDeps(t, board.NewMemory(
+		board.Target{ID: "up", Name: "Up", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+		board.Target{ID: "reach", Name: "Reach", Host: "reach.example", Country: "DE", Sector: "cloud", State: board.StateUpReachability},
+		board.Target{ID: "deg", Name: "Deg", Host: "deg.example", Country: "FR", Sector: "cloud", State: board.StateDegraded},
+		board.Target{ID: "blk", Name: "Blk", Host: "blk.example", Country: "JP", Sector: "cloud", State: board.StateBlocked},
+		board.Target{ID: "unm", Name: "Unm", Host: "unm.example", Country: "BR", Sector: "cloud", State: board.StateBlocked, Measurability: "unmeasurable"},
+		board.Target{ID: "cfg", Name: "Cfg", Host: "cfg.example", Country: "US", Sector: "cloud", State: board.StateConfigError},
+		board.Target{ID: "q", Name: "Never", Host: "never.example", Country: "US", Sector: "cloud", State: board.StateDown, Stage: "http"},
+		board.Target{ID: "down", Name: "Down", Host: "down.example", Country: "GB", Sector: "airline", State: board.StateDown, Stage: "http", LastUp: now},
+	), func(deps *web.Deps) {
+		deps.Health = staticHealth{index: ihi.Index{
+			Score: 88,
+			Parts: []ihi.Part{{Name: "Own health", Score: 88, Weight: 1, At: now}},
+		}}
+		deps.Verdict = staticVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe"}}
+	})
+	h.login(t)
+
+	const layout = `() => {
+		const vw = document.documentElement.clientWidth;
+		const problems = [];
+		if (document.querySelector('[data-testid="atlas-search"], #atlas-filter')) problems.push("filter still present");
+		if (document.querySelector('[data-testid="atlas-pin-link"]')) problems.push("full-view link still present");
+		if (document.documentElement.scrollWidth > vw + 1) {
+			problems.push("page overflow " + document.documentElement.scrollWidth);
+		}
+		const rail = document.querySelector('[data-testid="atlas-stat-rail"]');
+		const stats = rail ? [...rail.querySelectorAll(".atlas-stat")] : [];
+		if (!rail || stats.length < 8) problems.push("stat count " + stats.length);
+		const railBox = rail ? rail.getBoundingClientRect() : null;
+		if (railBox && (railBox.right > vw + 1 || railBox.left < -1)) problems.push("rail off page");
+		const rows = new Map();
+		const labelRows = new Map();
+		for (const el of stats) {
+			const b = el.getBoundingClientRect();
+			const id = el.getAttribute("data-testid") || "";
+			if (b.right > vw + 1 || b.left < -1) problems.push("offpage " + id);
+			if (railBox && (b.right > railBox.right + 1 || b.left < railBox.left - 1)) problems.push("outside rail " + id);
+			if (el.scrollWidth > el.clientWidth + 1) problems.push("clipped " + id);
+			for (const node of el.querySelectorAll("*")) {
+				const r = node.getBoundingClientRect();
+				if (r.width < 1 && r.height < 1) continue;
+				if (r.right > b.right + 1 || r.left < b.left - 1 || r.bottom > b.bottom + 1 || r.top < b.top - 1) {
+					problems.push("spill " + id + " " + (node.textContent || "").trim().slice(0, 40));
+					break;
+				}
+			}
+			const key = Math.round(b.top / 4) * 4;
+			const heights = rows.get(key) || [];
+			heights.push(b.height);
+			rows.set(key, heights);
+			const label = el.querySelector(".atlas-stat-label");
+			if (!label) {
+				problems.push("missing label " + id);
+			} else {
+				const bottoms = labelRows.get(key) || [];
+				bottoms.push(label.getBoundingClientRect().bottom);
+				labelRows.set(key, bottoms);
+			}
+		}
+		for (const [top, heights] of rows) {
+			const min = Math.min(...heights);
+			const max = Math.max(...heights);
+			if (max - min > 2) problems.push("row " + top + " heights differ");
+		}
+		for (const [top, bottoms] of labelRows) {
+			const min = Math.min(...bottoms);
+			const max = Math.max(...bottoms);
+			if (max - min > 3) problems.push("row " + top + " labels misaligned");
+		}
+		const down = document.querySelector('[data-testid="atlas-stat-down"]');
+		const reach = document.querySelector('[data-testid="atlas-stat-up_reachability"]');
+		const unm = document.querySelector('[data-testid="atlas-stat-unmeasurable"]');
+		if (!down || !reach || !unm) problems.push("missing comparison stats");
+		else if (reach.getBoundingClientRect().width + 1 < down.getBoundingClientRect().width) {
+			problems.push("reachability box is narrower than Down");
+		}
+		const verdict = document.querySelector('[data-testid="atlas-verdict-stat"]');
+		const ihi = document.querySelector('[data-testid="atlas-ihi-stat"]');
+		if (!verdict || !ihi) problems.push("missing verdict or IHI box");
+		return problems.join("\n");
+	}`
+
+	for _, width := range []int{1280, 375} {
+		if err := h.page.SetViewportSize(width, 900); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.page.Goto(h.baseURL + "/atlas"); err != nil {
+			t.Fatalf("goto atlas at %d: %v", width, err)
+		}
+		raw, err := h.page.Evaluate(layout)
+		if err != nil {
+			t.Fatalf("measure %d: %v", width, err)
+		}
+		if msg, _ := raw.(string); msg != "" {
+			t.Fatalf("stat rail at %dpx:\n%s", width, msg)
+		}
+	}
+}
+
+func TestAtlasHeaderChipsFitAtPhoneAndDesktop(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	h := newHarnessWithDeps(t, fixture(), func(deps *web.Deps) {
+		deps.Version = "v1.0.9-123-gabcdef0123456789"
+		deps.Health = staticHealth{index: ihi.Index{
+			Score: 88,
+			Parts: []ihi.Part{{Name: "Own health", Score: 88, Weight: 1, At: now}},
+		}}
+		deps.Verdict = staticVerdict{res: verdict.Result{Verdict: verdict.Stale, Detail: "no probe"}}
+	})
+	h.login(t)
+
+	const layout = `() => {
+		const vw = document.documentElement.clientWidth;
+		const problems = [];
+		const bar = document.querySelector('.atlas-bar');
+		if (!bar) return 'missing atlas header';
+		const barBox = bar.getBoundingClientRect();
+		if (barBox.right > vw + 1 || barBox.left < -1) problems.push('header off page');
+
+		const check = (el, scope) => {
+			const id = el.getAttribute('data-testid') || el.className || el.tagName;
+			const b = el.getBoundingClientRect();
+			if (b.right > vw + 1 || b.left < -1) problems.push('offpage ' + scope + ' ' + id);
+			if (b.right > barBox.right + 1 || b.left < barBox.left - 1) problems.push('outside header ' + id);
+			if (el.scrollWidth > el.clientWidth + 1) problems.push('clipped ' + scope + ' ' + id);
+			const style = getComputedStyle(el);
+			if (style.minWidth !== '0px') problems.push('min-width ' + scope + ' ' + id + ' = ' + style.minWidth);
+			if (style.overflowWrap !== 'anywhere') problems.push('overflow-wrap ' + scope + ' ' + id + ' = ' + style.overflowWrap);
+		};
+
+		const headerChips = [...bar.querySelectorAll('.live-pill, .verdict, .ihi-chip, .atlas-brand-tag, .muted')];
+		if (headerChips.length < 5) problems.push('header chip count ' + headerChips.length);
+		for (const el of headerChips) check(el, 'header');
+
+		const summaryChips = [...document.querySelectorAll('.summary .chip')];
+		if (summaryChips.length < 3) problems.push('summary chip count ' + summaryChips.length);
+		for (const el of summaryChips) {
+			const b = el.getBoundingClientRect();
+			if (b.right > vw + 1 || b.left < -1) problems.push('offpage summary ' + (el.textContent || '').trim());
+			if (el.scrollWidth > el.clientWidth + 1) problems.push('clipped summary ' + (el.textContent || '').trim());
+			const style = getComputedStyle(el);
+			if (style.minWidth !== '0px') problems.push('summary min-width = ' + style.minWidth);
+			if (style.overflowWrap !== 'anywhere') problems.push('summary overflow-wrap = ' + style.overflowWrap);
+		}
+		return problems.join("\n");
+	}`
+
+	for _, width := range []int{1280, 375, 320} {
+		if err := h.page.SetViewportSize(width, 900); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.page.Goto(h.baseURL + "/atlas"); err != nil {
+			t.Fatalf("goto atlas at %d: %v", width, err)
+		}
+		raw, err := h.page.Evaluate(layout)
+		if err != nil {
+			t.Fatalf("measure %d: %v", width, err)
+		}
+		if msg, _ := raw.(string); msg != "" {
+			t.Fatalf("atlas chips at %dpx:\n%s", width, msg)
+		}
+	}
+}
+
+func TestAtlasGlossaryTooltips(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	corridors := &fakeCorridors{
+		statuses: []store.CorridorStatus{{
+			Corridor: store.Corridor{ID: "nyc-lon", From: "NYC", To: "LON"},
+			Latest:   &store.CorridorSample{CorridorID: "nyc-lon", TS: start, RTTMS: 83, OK: true},
+		}},
+		endpoints: map[string][]string{"nyc-lon": {"www.nytimes.com:443", "www.bbc.co.uk:443"}},
+	}
+	m := board.NewMemory(
+		board.Target{
+			ID: "down", Name: "Down service", Host: "down.example", Country: "US",
+			Sector: "cloud", State: board.StateDown, ErrorClass: "http_timeout",
+			Stage: "http", Since: start.Add(-2 * time.Hour),
+		},
+		board.Target{ID: "up", Name: "Up service", Host: "up.example", Country: "US", Sector: "cloud", State: board.StateUp},
+	)
+	h := newHarnessWithDeps(t, m, func(deps *web.Deps) {
+		deps.Corridors = corridors
+		deps.CorridorEndpoints = corridors
+	})
+	h.login(t)
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto atlas: %v", err)
+	}
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	tip := h.page.Locator("#gloss-tip")
+	rtt := h.page.Locator(`th[data-gloss="rtt"]`)
+	if err := expect.Locator(rtt).ToHaveAttribute("data-gloss-term", "rtt"); err != nil {
+		t.Fatalf("RTT header was not decorated: %v", err)
+	}
+
+	// Hover scrolls the header into view, so settle the scroll position first.
+	// Otherwise a viewport-relative box would move even though the layout did not.
+	if err := rtt.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll to RTT header: %v", err)
+	}
+	before := elementBox(t, rtt)
+	if err := rtt.Hover(); err != nil {
+		t.Fatalf("hover RTT header: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("hover did not open the tip: %v", err)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("RTT"); err != nil {
+		t.Fatalf("hover tip title: %v", err)
+	}
+	after := elementBox(t, rtt)
+	for i := range before {
+		if math.Abs(after[i]-before[i]) > 0.5 {
+			t.Fatalf("opening the tip shifted the decorated header: before=%v after=%v", before, after)
+		}
+	}
+
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+	if err := expect.Locator(tip).ToBeHidden(); err != nil {
+		t.Fatalf("Escape did not close the tip: %v", err)
+	}
+
+	if err := rtt.Locator(".gloss-btn").Focus(); err != nil {
+		t.Fatalf("focus the glossary button: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("keyboard focus did not open the tip: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	detail := h.page.Locator(`[data-testid="atlas-worst-row"] .worst-detail`).First()
+	if err := expect.Locator(detail).ToHaveAttribute("data-gloss-term", "http_timeout"); err != nil {
+		t.Fatalf("Worst right now reason code was not decorated: %v", err)
+	}
+	if err := detail.Hover(); err != nil {
+		t.Fatalf("hover reason code: %v", err)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("HTTP timeout"); err != nil {
+		t.Fatalf("reason code tip title: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A phone viewport with touch input: a tap opens the header tip, and a tap
+	// on a decorated label inside a link opens the tip without navigating.
+	if err := h.page.SetViewportSize(390, 844); err != nil {
+		t.Fatal(err)
+	}
+	rtt = h.page.Locator(`th[data-gloss="rtt"]`)
+	if err := expect.Locator(rtt).ToHaveAttribute("data-gloss-term", "rtt"); err != nil {
+		t.Fatalf("RTT header lost its decoration: %v", err)
+	}
+	if err := rtt.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatalf("scroll RTT header into view: %v", err)
+	}
+	if err := rtt.Tap(); err != nil {
+		t.Fatalf("tap RTT header: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("tap did not open the tip: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	detail = h.page.Locator(`[data-testid="atlas-worst-row"] .worst-detail`).First()
+	beforeURL := h.page.URL()
+	if err := detail.Tap(); err != nil {
+		t.Fatalf("tap reason code: %v", err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("tap on a decorated label did not open the tip: %v", err)
+	}
+	if got := h.page.URL(); got != beforeURL {
+		t.Fatalf("tap on a decorated label navigated to %q, want to stay on %q", got, beforeURL)
+	}
+	if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText("HTTP timeout"); err != nil {
+		t.Fatalf("tap reason code title: %v", err)
+	}
+	if err := h.page.Keyboard().Press("Escape"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A tap also makes Chromium send compatibility mouse events. On v1.0.23 a
+	// mouseout on the tapped label scheduled a close 180ms later, so the tip
+	// vanished about 0.2s after it opened. Replay the sequence seen live and
+	// keep the tip open.
+	dispatchCompatMouse := func(label playwright.Locator) error {
+		_, err := label.Evaluate(`(el) => {
+			const body = document.body;
+			const opts = (related) => ({bubbles: true, cancelable: true, view: window, relatedTarget: related});
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+			el.dispatchEvent(new MouseEvent("mouseover", opts(body)));
+			el.dispatchEvent(new MouseEvent("mouseout", opts(body)));
+			body.dispatchEvent(new MouseEvent("mouseover", opts(el)));
+		}`, nil)
+		return err
+	}
+	tapStaysOpen := func(label playwright.Locator, title string) {
+		t.Helper()
+		if err := label.ScrollIntoViewIfNeeded(); err != nil {
+			t.Fatalf("scroll %q into view: %v", title, err)
+		}
+		if err := label.Tap(); err != nil {
+			t.Fatalf("tap %q: %v", title, err)
+		}
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tap %q did not open the tip: %v", title, err)
+		}
+		if err := dispatchCompatMouse(label); err != nil {
+			t.Fatalf("dispatch compatibility mouse events for %q: %v", title, err)
+		}
+		h.page.WaitForTimeout(500)
+		if err := expect.Locator(tip).ToBeVisible(); err != nil {
+			t.Fatalf("tip for %q closed after compatibility mouse events: %v", title, err)
+		}
+		if err := expect.Locator(tip.Locator(".gloss-tip-title")).ToHaveText(title); err != nil {
+			t.Fatalf("tip title after tap on %q: %v", title, err)
+		}
+		if err := h.page.Keyboard().Press("Escape"); err != nil {
+			t.Fatal(err)
+		}
+		if err := expect.Locator(tip).ToBeHidden(); err != nil {
+			t.Fatalf("Escape did not close the tip for %q: %v", title, err)
+		}
+	}
+	tapStaysOpen(h.page.Locator(`th[data-gloss="rtt"]`), "RTT")
+	heading := h.page.Locator(`h2#atlas-corridors-title`)
+	if err := expect.Locator(heading).ToHaveAttribute("data-gloss-term", "corridor"); err != nil {
+		t.Fatalf("Corridors heading was not decorated: %v", err)
+	}
+	tapStaysOpen(heading, "Corridor")
+}
+
+func elementBox(t *testing.T, loc playwright.Locator) [4]float64 {
+	t.Helper()
+	// Document coordinates, so a scroll that brings the element into view for
+	// the hover does not look like a layout shift.
+	raw, err := loc.Evaluate(`el => {
+		const r = el.getBoundingClientRect();
+		return [r.left + window.scrollX, r.top + window.scrollY, r.width, r.height];
+	}`, nil)
+	if err != nil {
+		t.Fatalf("measure element: %v", err)
+	}
+	values, ok := raw.([]any)
+	if !ok || len(values) != 4 {
+		t.Fatalf("measure element returned %T", raw)
+	}
+	var box [4]float64
+	for i, value := range values {
+		n, ok := toFloat(value)
+		if !ok {
+			t.Fatalf("measure element value %d = %T", i, value)
+		}
+		box[i] = n
+	}
+	return box
 }

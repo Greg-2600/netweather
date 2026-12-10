@@ -9,14 +9,14 @@
 #
 # Token resolution (first match wins): NETWEATHER_UI_TOKEN, TOKEN_FILE, then the
 # nw-fieldtrial-secret Docker volume written by deploy_fieldtrial.sh.
-#   EXPECTED_TARGETS=1000 EXPECTED_CORRIDORS=10 EXPECTED_HUBS=42 BASE_URL=http://localhost:2600  (overridable)
+#   EXPECTED_TARGETS=1002 EXPECTED_CORRIDORS=10 EXPECTED_HUBS=42 BASE_URL=http://localhost:2600  (overridable)
 
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
 BASE_URL="${BASE_URL:-http://localhost:2600}"
-EXPECTED_TARGETS="${EXPECTED_TARGETS:-1000}"
+EXPECTED_TARGETS="${EXPECTED_TARGETS:-1002}"
 EXPECTED_CORRIDORS="${EXPECTED_CORRIDORS:-10}"
 EXPECTED_HUBS="${EXPECTED_HUBS:-42}"
 SECRET="${SECRET:-nw-fieldtrial-secret}"
@@ -143,8 +143,8 @@ pass() {
         # same-origin assets; the pin script is the one deliberate addition.
         rendered_atlas="$(ui_page "$jar" /atlas || true)"
         atlas_subtitle="$(printf '%s' "$rendered_atlas" | grep -c 'Everything, all tabs' || true)"
-        check "/atlas subtitle" "$([ "$atlas_subtitle" -gt 0 ] && echo 0 || echo 1)" \
-            "$atlas_subtitle 'Everything, all tabs' label(s)"
+        check "/atlas subtitle removed" "$([ "$atlas_subtitle" = "0" ] && echo 0 || echo 1)" \
+            "$atlas_subtitle 'Everything, all tabs' label(s) (want 0)"
         atlas_tiles="$(printf '%s' "$rendered_atlas" | grep -o 'data-testid="map-tile"' | wc -l | tr -d ' ')"
         check "/atlas fleet tiles" "$([ "$atlas_tiles" = "$EXPECTED_TARGETS" ] && echo 0 || echo 1)" \
             "$atlas_tiles tiles (want $EXPECTED_TARGETS)"

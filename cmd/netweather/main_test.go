@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/config"
 	"github.com/Greg-2600/netweather/internal/feeds"
 	"github.com/Greg-2600/netweather/internal/logging"
+	"github.com/Greg-2600/netweather/internal/preflight"
 	"github.com/Greg-2600/netweather/internal/probe"
 	"github.com/Greg-2600/netweather/internal/seed"
 	"github.com/Greg-2600/netweather/internal/state"
@@ -242,19 +245,135 @@ func TestTargetURL(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		host string
 		port int
 		path string
 		want string
 	}{
-		{443, "", "https://example.com:443/"},
-		{80, "", "http://example.com:80/"},
-		{443, "/robots.txt", "https://example.com:443/robots.txt"},
-		{80, "/health", "http://example.com:80/health"},
+		{"example.com", 443, "", "https://example.com/"},
+		{"example.com", 80, "", "http://example.com/"},
+		{"example.com", 8443, "", "https://example.com:8443/"},
+		{"example.com", 443, "/robots.txt", "https://example.com/robots.txt"},
+		{"example.com", 80, "/health", "http://example.com/health"},
+		{"example.com", 8443, "/status", "https://example.com:8443/status"},
+		{"2001:db8::1", 443, "/", "https://[2001:db8::1]/"},
+		{"2001:db8::1", 8443, "/", "https://[2001:db8::1]:8443/"},
+		{"[2001:db8::1]", 80, "/", "http://[2001:db8::1]/"},
+		{"Example.COM", 443, "", "https://Example.COM/"},
 	}
 	for _, tc := range tests {
-		if got := targetURL("example.com", tc.port, tc.path); got != tc.want {
-			t.Errorf("targetURL(%d, %q) = %q, want %q", tc.port, tc.path, got, tc.want)
+		if got := targetURL(tc.host, tc.port, tc.path); got != tc.want {
+			t.Errorf("targetURL(%q, %d, %q) = %q, want %q", tc.host, tc.port, tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestDoHEndpoint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		host     string
+		port     int
+		explicit string
+		want     string
+	}{
+		{"dns.google", 443, "", "https://dns.google/dns-query"},
+		{"dns.google", 8443, "", "https://dns.google:8443/dns-query"},
+		{"2001:db8::1", 443, "", "https://[2001:db8::1]/dns-query"},
+		{"2001:db8::1", 8443, "", "https://[2001:db8::1]:8443/dns-query"},
+		{"dns.google", 443, "https://dns.google/resolve", "https://dns.google/resolve"},
+	}
+	for _, tc := range tests {
+		if got := dohEndpoint(tc.host, tc.port, tc.explicit); got != tc.want {
+			t.Errorf("dohEndpoint(%q, %d, %q) = %q, want %q", tc.host, tc.port, tc.explicit, got, tc.want)
+		}
+	}
+}
+
+// TestTargetURLKeepsTheDialPortAndDropsTheDefaultHostPort proves the two sides
+// of the URL change: the request URL omits a default port so the Host header is
+// plain, while the transport still dials the scheme's default port. A local
+// listener stands in for the target and records the address the dial received.
+func TestTargetURLKeepsTheDialPortAndDropsTheDefaultHostPort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		port     int
+		tls      bool
+		wantURL  string
+		wantDial string
+		wantHost string
+	}{
+		{"https default", 443, true, "https://example.com/", "example.com:443", "example.com"},
+		{"http default", 80, false, "http://example.com/", "example.com:80", "example.com"},
+		{"https non default", 8443, true, "https://example.com:8443/", "example.com:8443", "example.com:8443"},
+	}
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu      sync.Mutex
+				gotHost string
+				gotDial string
+				dialErr error
+				srv     *httptest.Server
+				handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					gotHost = r.Host
+					mu.Unlock()
+					w.WriteHeader(http.StatusOK)
+				})
+			)
+			if tc.tls {
+				srv = httptest.NewTLSServer(handler)
+			} else {
+				srv = httptest.NewServer(handler)
+			}
+			t.Cleanup(srv.Close)
+			serverAddr := srv.Listener.Addr().String()
+
+			dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+				mu.Lock()
+				gotDial = address
+				mu.Unlock()
+				var d net.Dialer
+				conn, err := d.DialContext(ctx, network, serverAddr)
+				mu.Lock()
+				dialErr = err
+				mu.Unlock()
+				return conn, err
+			}
+			tr := probe.TransportForDial(dial)
+			if tc.tls {
+				pool := x509.NewCertPool()
+				pool.AddCert(srv.Certificate())
+				tr.TLSClientConfig.RootCAs = pool
+			}
+
+			gotURL := targetURL("example.com", tc.port, "")
+			if gotURL != tc.wantURL {
+				t.Fatalf("targetURL = %q, want %q", gotURL, tc.wantURL)
+			}
+			res := probe.NewHTTPWithTransport(tr).Do(context.Background(), gotURL)
+			if res.Failed() {
+				t.Fatalf("probe failed: %s: %v", res.ErrorClass, res.Err)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if dialErr != nil {
+				t.Fatalf("dial: %v", dialErr)
+			}
+			if gotDial != tc.wantDial {
+				t.Errorf("dial address = %q, want %q", gotDial, tc.wantDial)
+			}
+			if gotHost != tc.wantHost {
+				t.Errorf("Host header = %q, want %q", gotHost, tc.wantHost)
+			}
+		})
 	}
 }
 
@@ -290,7 +409,8 @@ targets:
 	if len(got) != 1 {
 		t.Fatalf("targets = %d", len(got))
 	}
-	if got[0].URL != "https://example.com:443/" {
+	// A default HTTPS port is omitted so the Host header stays plain.
+	if got[0].URL != "https://example.com/" {
 		t.Errorf("URL = %q", got[0].URL)
 	}
 	if len(got[0].Expect.Status) != 1 || got[0].Expect.Status[0] != 200 {
@@ -431,7 +551,7 @@ func TestSelectTorTargets(t *testing.T) {
 		{ID: "b", Instrument: "tcp", Interval: 5 * time.Minute, Vantage: "local"},
 	}
 
-	got := selectTorTargets(base, 2)
+	got := selectTorTargets(base, 2, "tor", nil)
 	if len(got) != 2 {
 		t.Fatalf("selected = %d, want the cap of 2", len(got))
 	}
@@ -453,15 +573,210 @@ func TestSelectTorTargets(t *testing.T) {
 	}
 
 	// A zero cap falls back to the default cap rather than selecting nothing.
-	if n := len(selectTorTargets(base, 0)); n != 3 {
+	if n := len(selectTorTargets(base, 0, "tor", nil)); n != 3 {
 		t.Fatalf("default cap selected %d, want the three tcp-based targets", n)
 	}
 
 	// Non-TCP instruments are never selected.
-	for _, tg := range selectTorTargets(base, 10) {
+	for _, tg := range selectTorTargets(base, 10, "tor", nil) {
 		if tg.Instrument == "dns" {
 			t.Fatal("dns target selected for Tor; DNS does not run over this dialer")
 		}
+	}
+}
+
+func TestSelectTorTargetsPrefersMeasurableHosts(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "a-blind", Instrument: "http", Interval: time.Minute},
+		{ID: "b-ready", Instrument: "http", Interval: time.Minute},
+		{ID: "c-blind", Instrument: "tls", Interval: time.Minute},
+		{ID: "d-ready", Instrument: "tcp", Interval: time.Minute},
+	}
+	blind := map[string]struct{}{"a-blind": {}, "c-blind": {}}
+
+	// A known unmeasurable host must not take a slot from a measurable one,
+	// even when it sorts earlier by id.
+	got := selectTorTargets(base, 2, "tor-us", blind)
+	if len(got) != 2 || got[0].ID != "b-ready" || got[1].ID != "d-ready" {
+		t.Fatalf("selection = %+v, want b-ready,d-ready", got)
+	}
+
+	// Measurable hosts come first, then a blind host fills the remaining slot.
+	got = selectTorTargets(base, 3, "tor-us", blind)
+	if len(got) != 3 || got[0].ID != "b-ready" || got[1].ID != "d-ready" || got[2].ID != "a-blind" {
+		t.Fatalf("selection = %+v, want b-ready,d-ready,a-blind", got)
+	}
+
+	// Without calibration the previous stable id order is unchanged.
+	got = selectTorTargets(base, 2, "tor-us", nil)
+	if len(got) != 2 || got[0].ID != "a-blind" || got[1].ID != "b-ready" {
+		t.Fatalf("selection without calibration = %+v, want a-blind,b-ready", got)
+	}
+}
+
+func TestSelectTorTargetsHonoursSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "a", Instrument: "http", Interval: time.Minute, SkipVantages: []string{"tor"}},
+		{ID: "b", Instrument: "http", Interval: time.Minute},
+		{ID: "c", Instrument: "http", Interval: time.Minute},
+		{ID: "d", Instrument: "tls", Interval: time.Minute, SkipVantages: []string{"tor-de"}},
+	}
+
+	// The skipped target is removed before the cap, so "c" takes its slot.
+	got := selectTorTargets(base, 2, "tor-us", nil)
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "c" {
+		t.Fatalf("selection = %+v, want b,c", got)
+	}
+
+	// A specific pin only skips that id. The kind "tor" still covers it all.
+	if got := selectTorTargets(base, 10, "tor-us", nil); len(got) != 3 {
+		t.Fatalf("tor-us selection = %d, want a,b,c (tor-de is still eligible)", len(got))
+	}
+	if got := selectTorTargets(base, 10, "tor-de", nil); len(got) != 2 {
+		t.Fatalf("tor-de selection = %d, want b,c", len(got))
+	}
+}
+
+func TestSelectLocalTargetsHonoursSkipVantages(t *testing.T) {
+	t.Parallel()
+
+	base := []agent.Target{
+		{ID: "local-only", SkipVantages: []string{"tor"}},
+		{ID: "tor-only", SkipVantages: []string{"local"}},
+		{ID: "both"},
+	}
+	got := selectLocalTargets(base)
+	if len(got) != 2 || got[0].ID != "local-only" || got[1].ID != "both" {
+		t.Fatalf("local selection = %+v, want local-only and both", got)
+	}
+}
+
+func TestReloadAppliesSkipVantages(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	cfg := filepath.Join(dir, "targets.yaml")
+
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", dataDir)
+	t.Setenv("NETWEATHER_TOR_MAX", "1")
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dataDir, "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	local := agent.New(nil, agent.Instruments{}, st)
+	tor := agent.New(nil, agent.Instruments{}, st)
+	work := reloadWork{
+		live:      []string{"local", "tor"},
+		torAgents: []*agent.Agent{tor},
+		torSpecs:  []torSpec{{ID: "tor"}},
+	}
+
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("initial reload: %v", err)
+	}
+	if local.TargetCount() != 2 || tor.TargetCount() != 1 {
+		t.Fatalf("initial target counts local=%d tor=%d", local.TargetCount(), tor.TargetCount())
+	}
+
+	// A new Tor skip drops A from Tor but keeps it on the direct path.
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor]
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("tor skip reload: %v", err)
+	}
+	if got := local.TargetIDs(); len(got) != 2 {
+		t.Fatalf("local targets = %v, want A and B", got)
+	}
+	if got := tor.TargetIDs(); len(got) != 1 || got[0] != "b-example-http" {
+		t.Fatalf("tor targets = %v, want only B", got)
+	}
+
+	// A local skip drops A from the direct path while Tor sees it again.
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [local]
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err != nil {
+		t.Fatalf("local skip reload: %v", err)
+	}
+	if got := local.TargetIDs(); len(got) != 1 || got[0] != "b-example-http" {
+		t.Fatalf("local targets = %v, want only B", got)
+	}
+	if got := tor.TargetIDs(); len(got) != 1 || got[0] != "a-example-http" {
+		t.Fatalf("tor targets = %v, want only A under the cap", got)
+	}
+
+	// An explicit id outside the live set is rejected and changes nothing.
+	beforeLocal := strings.Join(local.TargetIDs(), ",")
+	beforeTor := strings.Join(tor.TargetIDs(), ",")
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+    skip_vantages: [tor-zz]
+`)
+	if err := reloadTargetsWith(ctx, st, local, logger, work); err == nil {
+		t.Fatal("an unknown explicit vantage id should be rejected")
+	}
+	if got := strings.Join(local.TargetIDs(), ","); got != beforeLocal {
+		t.Fatalf("a rejected reload changed local targets: %s -> %s", beforeLocal, got)
+	}
+	if got := strings.Join(tor.TargetIDs(), ","); got != beforeTor {
+		t.Fatalf("a rejected reload changed tor targets: %s -> %s", beforeTor, got)
 	}
 }
 
@@ -737,6 +1052,150 @@ targets:
 	if len(rows) != 1 || rows[0].Host != "example.com" {
 		t.Fatalf("rows = %+v", rows)
 	}
+}
+
+func TestSeedCommandCheckRefusesFailedTargets(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	var checked []string
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		reports := make([]preflight.Report, 0, len(targets))
+		for _, target := range targets {
+			checked = append(checked, target.ID)
+			err := errors.New("unexpected HTTP status 500")
+			reports = append(reports, preflight.Report{Target: target.ID, Detail: err.Error(), Err: err})
+		}
+		return reports
+	}
+
+	var out bytes.Buffer
+	err := run([]string{"seed", "--check"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Fatalf("seed --check error = %v, want a refusal", err)
+	}
+	if len(checked) != 1 {
+		t.Fatalf("checked %v, want the one new target", checked)
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "data", "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ids, err := st.TargetIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Fatalf("a failed check wrote %v", ids)
+	}
+}
+
+func TestSeedCommandCheckPassesAndApplies(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	var checked []string
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		reports := make([]preflight.Report, 0, len(targets))
+		for _, target := range targets {
+			checked = append(checked, target.ID)
+			reports = append(reports, preflight.Report{Target: target.ID, Detail: "ok"})
+		}
+		return reports
+	}
+
+	var out bytes.Buffer
+	if err := run([]string{"seed", "--check"}, &out); err != nil {
+		t.Fatalf("seed --check: %v", err)
+	}
+	if len(checked) != 1 {
+		t.Fatalf("checked %v, want the one new target", checked)
+	}
+	if !strings.Contains(out.String(), "seeded 1 targets") {
+		t.Fatalf("output = %q", out.String())
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "data", "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ids, err := st.TargetIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("targets = %v, want one", ids)
+	}
+}
+
+func TestSeedCommandCheckSkipsUnchangedTargets(t *testing.T) {
+	dir := t.TempDir()
+	cfg := writeSeedCheckConfig(t, dir, 443)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", filepath.Join(dir, "data"))
+
+	if err := run([]string{"seed"}, io.Discard); err != nil {
+		t.Fatalf("initial seed: %v", err)
+	}
+
+	original := seedPreflight
+	t.Cleanup(func() { seedPreflight = original })
+
+	checks := 0
+	seedPreflight = func(_ context.Context, targets []agent.Target) []preflight.Report {
+		checks += len(targets)
+		return nil
+	}
+
+	if err := run([]string{"seed", "--check"}, io.Discard); err != nil {
+		t.Fatalf("seed --check: %v", err)
+	}
+	if checks != 0 {
+		t.Fatalf("checked %d unchanged targets", checks)
+	}
+
+	// A port change keeps the id but changes the target, so it is checked.
+	writeSeedCheckConfig(t, dir, 80)
+	if err := run([]string{"seed", "--check"}, io.Discard); err != nil {
+		t.Fatalf("seed --check after change: %v", err)
+	}
+	if checks != 1 {
+		t.Fatalf("checked %d targets after the change, want 1", checks)
+	}
+}
+
+func writeSeedCheckConfig(t *testing.T, dir string, port int) string {
+	t.Helper()
+
+	cfg := filepath.Join(dir, "targets.yaml")
+	body := fmt.Sprintf(`version: 1
+targets:
+  - name: Example
+    host: example.com
+    port: %d
+    probe: http
+    class: reference
+    tier: 0
+`, port)
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }
 
 func TestSeedCommandRequiresConfig(t *testing.T) {
@@ -1240,6 +1699,67 @@ func TestFormatFleet(t *testing.T) {
 	}
 }
 
+func TestFleetReportUsesTheLocalVantageForUnmeasurable(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(dataDir, "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.EnsureVantage(ctx, "local", "direct", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureVantage(ctx, "tor-us", "socks5", "corroboration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "wall", Host: "wall.example", Port: 443, Probe: "http",
+		Name: "Wall", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	probes := make([]store.Probe, 0, 20)
+	for i := 0; i < 10; i++ {
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "local", TS: now,
+			State: state.Up, Stage: "http", Confidence: "high",
+		})
+		probes = append(probes, store.Probe{
+			TargetID: "wall", VantageID: "tor-us", TS: now,
+			State: state.Blocked, Stage: "http", Confidence: "high",
+			Detail: "challenge: wall",
+		})
+	}
+	if err := st.Record(ctx, probes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RefreshAllMeasurability(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// The wall is real on Tor, but the doctor reports the local fleet.
+	torStats, err := st.FleetStats(ctx, "tor-us")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if torStats.Unmeasurable != 1 {
+		t.Fatalf("tor fleet stats = %+v, want one unmeasurable target", torStats)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	report := fleetReport(dataDir)
+	if !strings.Contains(report, "unmeasurable 0") {
+		t.Fatalf("doctor fleet report counted the Tor-only wall:\n%s", report)
+	}
+}
+
 func TestConfigStampSeesANestedConfigEdit(t *testing.T) {
 	dir := t.TempDir()
 	nested := filepath.Join(dir, "sites", "financial")
@@ -1486,6 +2006,17 @@ func TestBuildLevelPollersIsOptInAndBounded(t *testing.T) {
 	}
 	if source.SummaryEndpoint != feeds.DefaultIODASummaryEndpoint {
 		t.Errorf("summary endpoint = %q, want the compiled default", source.SummaryEndpoint)
+	}
+
+	t.Setenv("NETWEATHER_FEED_INTERVALS", "ioda-level=20m")
+	t.Setenv("NETWEATHER_FEED_TIMEOUTS", "ioda-level=30s")
+	got = buildLevelPollers(st, lg)
+	if got[0].Every != 20*time.Minute {
+		t.Errorf("level interval = %v, want the override 20m", got[0].Every)
+	}
+	source = got[0].Source.(*feeds.IODA)
+	if source.Client.Timeout != 30*time.Second {
+		t.Errorf("level timeout = %v, want the override 30s", source.Client.Timeout)
 	}
 
 	// An out-of-range limit is a warning plus the bounded default, never an
@@ -2036,8 +2567,8 @@ func TestLoadTargetsDefaultsToTheFullFleet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadTargets: %v", err)
 	}
-	if len(got) != 1000 {
-		t.Fatalf("targets = %d, want the full 1000-target fleet", len(got))
+	if len(got) != 1002 {
+		t.Fatalf("targets = %d, want the full 1002-target fleet", len(got))
 	}
 	sources, err := st.TargetSources(ctx, got[0].ID)
 	if err != nil {

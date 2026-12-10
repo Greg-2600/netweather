@@ -87,7 +87,13 @@ Six values. No more.
 
 **UNMEASURABLE targets are excluded from the health index and collapsed into their own board section.** This is the single most important calibration decision: it prevents 200 permanently-bot-walled banks and airlines from making the dashboard look permanently on fire.
 
-**Implemented:** `store.RefreshMeasurability` recomputes the rolling share every maintenance tick. It reads `rollup_5m` rather than raw probes, because raw rows are pruned at 72 hours and a "seven-day" share computed from them would silently be a three-day share. A target with at least 10 probes in the window and a BLOCKED share above 80% is set to `measurability = unmeasurable`; when the rolling share falls back to 80% or below it returns to `ok`, so a lifted wall is not permanent. The board moves a target whose measurability is `unmeasurable` into the quiet section even while its last confirmed state is `BLOCKED`, and the scope, coverage, and verdict queries already excluded that value from health and from the judgeable denominator.
+**Implemented:** `store.RefreshAllMeasurability` recomputes the rolling share every maintenance tick for every enabled vantage, while `RefreshMeasurability` remains a single-vantage entry point for tests and callers. Both read `rollup_5m` rather than raw probes, because raw rows are pruned at 72 hours and a "seven-day" share computed from them would silently be a three-day share. A target with at least 10 probes in the window and a BLOCKED share above 80% is `unmeasurable` on that vantage only; when the rolling share falls back to 80% or below it returns to `ok`, so a lifted wall is not permanent.
+
+Corroboration crosses vantages without merging them. If another enabled vantage has a confirmed `UP` or `UP_REACHABILITY` state, a vantage whose BLOCKED share is above 80% is unmeasurable, and so is one that is steadily timing out. `rollup_5m` has no timeout counter, so the timeout share is the rollup's `down` share above the same 80% bar, qualified by the latest probe's `error_class` (or the stored `last_error` after the raw 72-hour prune) naming `http_timeout`, `tcp_timeout`, `tls_timeout`, `dns_timeout`, `doh_timeout`, `dot_timeout`, or `quic_timeout`. No migration or new rollup column exists for this, and the corroborating vantage's own state and measurability never change.
+
+The primary is conservative. When `local` is down or timing out while another vantage is up, the disagreement is `REGIONAL`, a path problem rather than a global outage. `local` becomes unmeasurable only for a wall (BLOCKED share above 80%) or a stall (a timeout after a completed TLS handshake with no first byte, typically `http_timeout` at the `http` stage) that also meets the seven-day, ten-sample, 80% bar. A clean connect timeout such as `tcp_timeout` does not flip the primary, even with many samples; its confirmed state may still be `DOWN`. Both the direct and corroborating vantages write only their own `target_state` row; there is no target-level alias (migration `0030`). There is no `TOR_HOSTILE` state; `unmeasurable` plus `measurability_reason` carries the answer, and probing continues at the configured interval so a lifted wall can be seen.
+
+The board moves a target whose measurability on the rendered vantage is `unmeasurable` into the quiet section even while its last confirmed state is `BLOCKED`. The board, scope, coverage, health, metrics, doctor, and verdict queries read that vantage's `target_state.measurability`, falling back to `ok` when the vantage has no row yet, so one vantage's wall cannot speak for another. The target-level column is gone (migration `0030`), so `target_state` is the only stored copy. The drawer's vantages table carries a measurability column with the escaped reason, and the quiet section says "Unmeasurable on <vantage>" for the rendered view. `GET /api/v1/targets` and `GET /api/v1/targets/{id}` put `measurability` on each vantage row and keep the top level field tied to the request vantage.
 
 ### 3.3 Global verdict
 
@@ -108,7 +114,7 @@ Exactly one, shown in the top bar.
 
 `LOCAL` does not overwrite per-target state - targets keep `DOWN` internally. While the verdict holds, the board renders a `DOWN` tile muted with a "your connection" label instead of red. This preserves history while preventing panic. `target_state.attributed_to` is reserved for a stored attribution and stays `NULL`: the mute is presentation, not a state write, so a read never mutates the database.
 
-**Implemented:** `internal/verdict` is the table as a pure function, and the board computes it per request from signals that are already on the page: the newest confirmed probe (`STALE`), the confirmed target count (`STARTING`), the newest high-confidence DNS `TAMPER` verdict in the last hour, reference-class failures (`LOCAL`, two of three or more), a target `DOWN` on the primary vantage while a corroborator reaches it (`REGIONAL`), open incidents (`INCIDENT`), and the global scope's usable baseline samples (`LEARNING`). The badge is in the top bar with the sentence as its title, `STALE` also raises a banner, and `/api/v1/board` carries the same value and sentence in `meta.verdict`.
+**Implemented:** `internal/verdict` is the table as a pure function, and the board computes it per request from signals that are already on the page: the newest confirmed probe (`STALE`), the confirmed target count (`STARTING`), the newest high-confidence DNS `TAMPER` verdict in the last hour, reference-class failures (`LOCAL`, two of three or more), a target `DOWN` on the primary vantage while a corroborator reaches it (`REGIONAL`), open incidents (`INCIDENT`), and the global scope's usable baseline samples (`LEARNING`). The badge is in the top bar with the sentence as its title, `STALE` also raises a banner, and `/api/v1/board` carries the same value and sentence in `meta.verdict`. The direct vantage paces probes against an even-spend line across the UTC day so its egress budget does not run dry by mid-morning; if a burst still reaches the cap, probing is paused until 00:00 UTC on purpose. When the cap is reached, the page shows one banner, "Daily probe budget reached, probing resumes at 00:00 UTC", and does not also show the `STALE` badge or banner. Tiles keep their last confirmed states, so a real outage stays visible. The API verdict can still read `STALE`, because the newest probe is old; the banner is the status the board already reads from the budget.
 
 Priority is explicit because two signals can be true at once: `STALE` outranks every interpretation (a blind monitor cannot speak), `TAMPER` outranks an outage, `LOCAL` outranks the cluster it may be casting, and `INCIDENT` outranks `LEARNING`. A failed read is an absent signal, never evidence: the builder does not invent a failure, a tamper, or a local-path claim from a broken query.
 
@@ -163,7 +169,7 @@ Why this works:
 
 Auto-seed: fetch `https://www.internic.net/domain/root.zone`, extract ccTLD NS records, emit one target per country/territory.
 
-**Implemented:** `netweather seed --country-anchors` performs that one fetch and writes the anchors. The parser (`internal/seed.ParseCountryAnchors`) accepts the master-file shapes that matter for NS records, keeps only two-letter TLDs and IDN ccTLDs (`xn--...`), ignores `com`/`arpa`/multi-label names, and picks the lexicographically first nameserver per territory so two runs against the same zone produce the same list. Each anchor is a `dns` target on port 53 whose query is the TLD, class `country`, sector `country`, tier 3. The fetch is an explicit command rather than a startup side effect, because it is an outbound request to a third party; `NETWEATHER_ROOT_ZONE_URL` points it at a mirror and `NETWEATHER_CONTACT` identifies it. The command refuses an empty parse instead of reporting success with no targets. A nameserver that is not a hostname is skipped, and a seed list over the 2000-target cap is refused wholesale rather than truncated (THREAT_MODEL.md T33/T34). The fetch itself is HTTPS-only; `file://` names a local mirror and no other scheme or host is accepted, every redirect hop is re-checked so a 302 cannot move the fetch to plaintext, userinfo in the URL is refused, and a payload larger than 8 MiB is an error rather than a truncated zone that would parse into a smaller anchor list. Before any row is written, every entry is validated: a lower-case slug id, a known class and tier, a supported probe with an allowlisted port, a hostname (or an IP literal only for a non-service class, so a CDN edge is never pinned), no wildcard or userinfo, a DNS question for `dns`/`doh`, an HTTPS URL when one is given, and no duplicate id or natural key. A failure names the entry and refuses the whole apply rather than writing part of it.
+**Implemented:** `netweather seed --country-anchors` performs that one fetch and writes the anchors. The parser (`internal/seed.ParseCountryAnchors`) accepts the master-file shapes that matter for NS records, keeps only two-letter TLDs and IDN `xn--...` labels, ignores `com`/`arpa`/multi-label names, and picks the lexicographically first nameserver per territory so two runs against the same zone produce the same primary. Each anchor is a `dns` target on port 53 whose query is the TLD, class `country`, sector `country`, tier 3. Up to two more distinct delegated nameservers are emitted as `nameservers:` fallbacks. The agent asks a fallback only when the primary fails at the transport, so one unreachable server does not hide the answer its peers serve. The 61 IDN country code TLDs take a real country code from an embedded IANA table. The 90 IDN generic TLDs keep `XN` because they are not tied to a country, and their anchors are named generic TLD rather than ccTLD. The fetch is an explicit command rather than a startup side effect, because it is an outbound request to a third party; `NETWEATHER_ROOT_ZONE_URL` points it at a mirror and `NETWEATHER_CONTACT` identifies it. The command refuses an empty parse instead of reporting success with no targets. A nameserver that is not a hostname is skipped, and a seed list over the 2000-target cap is refused wholesale rather than truncated (THREAT_MODEL.md T33/T34). The fetch itself is HTTPS-only; `file://` names a local mirror and no other scheme or host is accepted, every redirect hop is re-checked so a 302 cannot move the fetch to plaintext, userinfo in the URL is refused, and a payload larger than 8 MiB is an error rather than a truncated zone that would parse into a smaller anchor list. Before any row is written, every entry is validated: a lower-case slug id, a known class and tier, a supported probe with an allowlisted port, a hostname (or an IP literal only for a non-service class, so a CDN edge is never pinned), no wildcard or userinfo, a DNS question for `dns`/`doh`, an HTTPS URL when one is given, and no duplicate id or natural key. A failure names the entry and refuses the whole apply rather than writing part of it.
 
 Limitation to document honestly: a DNS probe from your house measures *the path from your house to that country's DNS*, which conflates your ISP's peering with that country's health. Mitigations:
 
@@ -238,7 +244,7 @@ Protocol choice is a **diagnostic** choice, not a coverage choice. Each instrume
 
 Not every target needs HTTP. A bank that bot-walls you is better measured with `tls` + `robots.txt` than with a fake browser (§5.3).
 
-**Implemented:** `dns`, `doh`, `dot`, `quic`, `tcp`, `tcpping`, `tls`, `http`, `icmp`, `ntp`, and on-demand `trace` are instruments in `internal/probe`, dispatched by `agent.Instruments`. The `doh` instrument is one HTTPS `GET` to a JSON endpoint (`?name=…&type=A`) through the same guarded dialer as every other probe; it requires `qname`, accepts an explicit `url` because providers disagree on the path (Google `/resolve`, Cloudflare `/dns-query`, and the default `https://host:port/dns-query` otherwise), refuses a plaintext endpoint, does not follow redirects, and reports NXDOMAIN as a real DOWN while SERVFAIL, a malformed answer, and a missing A record are UNKNOWN rather than an outage. The `dot` instrument (DNS over TLS, port 853) reuses the DNS wire format over a TLS connection and reports the same RCODEs. The `quic` instrument is a UDP/443 middlebox reachability probe (not a full QUIC handshake). `corridor` is not a per-target instrument but the corridor sampler in §9.
+**Implemented:** `dns`, `doh`, `dot`, `quic`, `tcp`, `tcpping`, `tls`, `http`, `icmp`, `ntp`, and on-demand `trace` are instruments in `internal/probe`, dispatched by `agent.Instruments`. The `doh` instrument is one HTTPS `GET` to a JSON endpoint (`?name=…&type=A`) through the same guarded dialer as every other probe; it requires `qname`, accepts an explicit `url` because providers disagree on the path (Google `/resolve`, Cloudflare `/dns-query`, and the default `https://host:port/dns-query` otherwise), refuses a plaintext endpoint, does not follow redirects, and reports NXDOMAIN as a real DOWN while SERVFAIL, a malformed answer, and a missing A record are UNKNOWN rather than an outage. The `dot` instrument (DNS over TLS, port 853) reuses the DNS wire format over a TLS connection and reports the same RCODEs. The `quic` instrument is a UDP/443 middlebox reachability probe (not a full QUIC handshake). A `dns` target with `nameservers:` tries the primary first and falls back only on a transport failure; a definitive NXDOMAIN or SERVFAIL is not retried against a peer. The probe detail names the server that answered, and the target is down only when every attempt fails. `corridor` is not a per-target instrument but the corridor sampler in §9.
 
 ### 5.2 HTTP probe specifics
 
@@ -246,8 +252,8 @@ Not every target needs HTTP. A bank that bot-walls you is better measured with `
 - Identifying headers, but **no fingerprint spoofing**: the operator `User-Agent` (see below) and `Accept: */*`. No browser-specific `Accept-Language`, and no header order tricks. The transport negotiates `Accept-Encoding: gzip` and decompresses, so the classifier sees text rather than gzip bytes.
 - **Identify yourself.** `User-Agent: netweather/0.1 (+https://github.com/<owner>/netweather)`. This is both polite and a deliberate anti-evasion stance: operators can see who you are and block you if they want.
 - Follow ≤5 redirects. Re-run the private-IP check **on every hop** (§14).
-- HTTP/2 where offered. No TLS session-ticket tricks beyond the standard client cache.
-- 15s end-to-end ceiling, shared by the Tor vantage (its 2s probe spacing is the slower constraint). Body read cap 32 KB, or 2 KiB when only status and headers are needed.
+- HTTP/2 where offered. **Implemented:** the HTTP transport keeps a bounded standard-library TLS client session cache (512 hosts), so a repeated probe to the same host resumes the handshake instead of re-sending the certificate chain; the probe interval is longer than the idle-connection timeout, so this saves bytes without holding connections open. There are no ticket tricks beyond the standard cache.
+- 15s end-to-end ceiling, shared by the Tor vantage (its 2s probe spacing is the slower constraint). Response headers must arrive within 14s, so the overall bound stays authoritative while a slow first byte (8 to 10 seconds on some sites) does not flap the target. Body read cap 32 KB, or 2 KiB when only status and headers are needed.
 
 ### 5.3 The robots.txt trick
 
@@ -261,7 +267,21 @@ Default recipe for targets that are mostly blocked:
 
 This measures **reachability** honestly instead of pretending to measure content.
 
-**Implemented as operator guidance, not an automatic rewrite.** netweather does not silently change a target's URL or instrument: the calibration marks a permanently blocked target `unmeasurable` (so it stops dragging health down), and an operator who wants the robots or TLS recipe configures it as an override (`DESIGN.md` §13.2). For the first step that is `path: /robots.txt` on an `http` target; `path` is http-only, must start with a single `/`, and may not carry a scheme, authority, query, fragment, or whitespace. For the second it is `probe: tls`. Rewriting the probe would change what the target measures without saying so, which is the kind of quiet reinterpretation the project rejects.
+**Implemented as operator guidance plus a bounded automatic fallback.** netweather
+does not silently change a target's URL or instrument: the calibration marks a
+permanently blocked target `unmeasurable` (so it stops dragging health down), and
+an operator who wants the robots or TLS recipe configures it as an override
+(`DESIGN.md` §13.2). For the first step that is `path: /robots.txt` on an `http`
+target; `path` is http-only, must start with a single `/`, and may not carry a
+scheme, authority, query, fragment, or whitespace. For the second it is `probe:
+tls`. In addition, when an `http` probe is classified `BLOCKED` by a bot-wall
+challenge (including a CloudFront edge error), the agent retries the same origin
+once with `GET /robots.txt`. A `200` or `404` there records `UP_REACHABILITY`
+with a reason that names the fallback; any other answer keeps the original
+`BLOCKED` result. The fallback is same-origin, uses the same guarded GET
+instrument, adds no new port, and is skipped when the target already probes
+`/robots.txt`. It proves the origin serves a fixed public path; it never turns a
+challenge into a clean `UP`.
 
 ### 5.4 What each instrument cannot tell you
 
@@ -339,7 +359,7 @@ Rules:
 
 **Implemented, the shipped configuration surface:** the target file has no `vantages:` block. The direct vantage is implicit (`local`, `direct`, `primary`). The app enables the unpinned Tor vantage with `NETWEATHER_TOR=true` and uses `tor:9050` in Compose. `NETWEATHER_TOR_EXIT_COUNTRY` enables one pinned exit; `NETWEATHER_TOR_VANTAGES` enables several with `CC=host:port` entries:
 `DE=tor-de:9050,JP=tor-jp:9050,AU=tor-au:9050,SG=tor-sg:9050,CL=tor-cl:9050,MX=tor-mx:9050`.
-`NETWEATHER_TOR_MAX` defaults to 25 targets per exit and `NETWEATHER_TOR_DAILY_MB` defaults to 50 MB per exit. The agent applies the 2s pace and ten-minute interval floor from §5.7. The YAML above is the intended general shape, not input the binary accepts today: a second source of truth for the same knobs is the drift `DESIGN.md` §13.2 rejects. The rules still hold — a non-primary vantage is stored under its own vantage id and can never move a target to `DOWN`.
+`NETWEATHER_TOR_MAX` defaults to 25 targets per exit and `NETWEATHER_TOR_DAILY_MB` defaults to 50 MB per exit. The agent applies the 2s pace and ten-minute interval floor from §5.7. The bounded slot selection puts hosts that exit has not calibrated as unmeasurable first, using id order within each group, so a known wall cannot take a slot from a host the exit can see; an empty or failed calibration read keeps the previous id order. The YAML above is the intended general shape, not input the binary accepts today: a second source of truth for the same knobs is the drift `DESIGN.md` §13.2 rejects. The rules still hold — a non-primary vantage is stored under its own vantage id and can never move a target to `DOWN`.
 
 #### The abstraction: one dialer
 
@@ -469,7 +489,7 @@ This is the feature most likely to earn the project a bad reputation, so the lim
 
 Hard floor: **30s per host, enforced in code, not configurable below.**
 
-Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cuts are measured in hours; halving the anchor cadence doubles the largest single block of traffic (~584 targets in the expanded fleet) to buy a detection latency improvement nobody can use. At 120s the original 750-target fleet landed near 5 probes/s; the expanded 1000-target fleet lands near 6.8 probes/s, the rate used in the egress estimate in `docs/ACCEPTABLE_USE.md` §4.
+Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cuts are measured in hours; halving the anchor cadence doubles the largest single block of traffic (~584 targets in the expanded fleet) to buy a detection latency improvement nobody can use. At 120s the original 750-target fleet landed near 5 probes/s; the expanded 1002-target fleet lands near 6.8 probes/s, the rate used in the egress estimate in `docs/ACCEPTABLE_USE.md` §4.
 
 ```text
 20  @ 30s   = 0.67/s
@@ -480,12 +500,12 @@ Anchors sit at 120s rather than 60s on purpose. National shutdowns and cable cut
                 4.97/s  ≈ 430k probes/day
 ```
 
-The checked-in 1000-target fleet resolves to a slightly different mix:
+The checked-in 1002-target fleet resolves to a slightly different mix:
 
 ```text
  10 @ 600s  = 0.02/s      # references
 693 @ 120s  = 5.78/s      # country/network anchors + critical services
-297 @ 300s  = 0.99/s      # bulk services
+299 @ 300s  = 1.00/s      # bulk services
               ----
               6.79/s  ≈ 586k probes/day
 ```
@@ -500,7 +520,7 @@ The floor is applied **after** jitter, as a final clamp.
 ### 6.2 Concurrency and pacing
 
 - A 1-second dispatcher tick calls one deterministic `Step`; probes run one at a time, in due order, with per-host serialization and the global ceiling below
-- **Deliberately not a worker pool.** The earlier sketch had 64 workers and a `probe.workers` setting. The shipped loop is a single step so the scheduler rules are testable with an injected clock and no sleeping, and 1000 targets at their intervals need under seven probes per second, well inside the ceiling; a pool would add nondeterminism without buying throughput the workload needs
+- **Deliberately not a worker pool.** The earlier sketch had 64 workers and a `probe.workers` setting. The shipped loop is a single step so the scheduler rules are testable with an injected clock and no sleeping, and 1002 targets at their intervals need under seven probes per second, well inside the ceiling; a pool would add nondeterminism without buying throughput the workload needs
 - **Per-host semaphore = 1**, keyed by registrable domain, so `chase.com` and `www.chase.com` share a slot
 - **Global token bucket** ceiling (default 20 req/s) - a bad config cannot melt your connection or look like an attack. **Implemented:** the agent spaces probes by `1/rate`, with the rate from `schedule.RampRate`; `NETWEATHER_RATE_LIMIT` sets the ceiling (fractional values allowed, malformed or non-positive refuses startup), the first probe starts immediately, and a probe slower than the gap simply lowers the effective rate
 - **Single-flight per target** — never two probes of the same target concurrently
@@ -518,7 +538,7 @@ The floor is applied **after** jitter, as a final clamp.
 `netweather doctor` prints, and `/metrics` exports:
 
 ```text
-targets: 1000 (service 406, country 459, network 125, reference 10)
+targets: 1002 (service 408, country 459, network 125, reference 10)
 effective rate: 6.8 probes/s
 blocked share: 0.2%   unmeasurable: 0
 asn coverage: 204   countries: 249   top-ASN share: 3.5% (DoD)
@@ -534,7 +554,7 @@ The sketch's `peak concurrency` is deliberately absent: the shipped probe loop i
 
 Two problems, both solved at `t=0`.
 
-**No burst.** 1000 targets due at the same instant is a 1000-probe spike: it saturates the pool, blows a minute of egress budget, and is the single most scan-like thing this tool ever does. Initial scheduling is spread uniformly across the first interval:
+**No burst.** 1002 targets due at the same instant is a 1002-probe spike: it saturates the pool, blows a minute of egress budget, and is the single most scan-like thing this tool ever does. Initial scheduling is spread uniformly across the first interval:
 
 ```text
 first_run(t) = now + rand(0, 0.95 * interval(t))
@@ -724,7 +744,7 @@ Every correlation depends on assumptions that can silently break. Check them.
 | Check | Interval | Why it matters |
 |---|---|---|
 | **Clock offset** | 10 min | Correlation is timestamp-based. Warn above 2s; suppress correlation above 10s. **Implemented:** the `clock` check compares the local clock with one HTTP Date header, which works on networks that block UDP/123; a skew above 2s fails it and the detail names the skew. The `clock-sync` check uses the same source at 10s and gates incident correlation: while it is failing and fresh, the incident loop neither opens nor closes an incident and logs `event=correlation_suppressed`, then `event=correlation_resumed` when the skew clears. The NTP instrument still measures the offset of configured NTP targets, but the self-check does not depend on four NTP servers: a blocked clock port would otherwise suppress correlation forever. |
-| **Egress IP** | 10 min | If your ISP re-IPs you or you move to a VPN, your ASN, geo, and every baseline change. Record `(ip, asn, country)`. **Implemented:** the `egress-ip` check reads the public address from Cloudflare's trace endpoint and enriches it with the Cymru ASN and country. Maintenance compares consecutive successful observations and logs `event=vantage_changed` when the tuple moves; a failed or missing observation is not treated as a change. On a move it also drops the learned DNS baselines, because the same resolver reached from a different address is a different path; the recorded divergence verdicts are kept. |
+| **Egress IP** | 10 min | If your ISP re-IPs you or you move to a VPN, your ASN, geo, and every baseline change. Record `(ip, asn, country)`. **Implemented:** the `egress-ip` check reads the public address from Cloudflare's trace endpoint and enriches it with the Cymru ASN and country. The value is `ip` when enrichment failed and `ip,AS<n>,<CC>` when it worked, so maintenance always compares the address and compares the ASN and country only when both observations carry them; missing information is not a change. For the same address it keeps the fullest known tuple rather than letting a later failed lookup downgrade it. It logs `event=vantage_changed` only when the identity actually moves; a failed or missing observation is not treated as a change. On a move it also drops the learned DNS baselines, because the same resolver reached from a different address is a different path; the recorded divergence verdicts are kept. |
 | **Resolver identity** | 10 min | DHCP handing out a different resolver changes every DNS result. Record the resolver set. **Implemented:** the `resolver-identity` check reads the `nameserver` lines from `/etc/resolv.conf`, sorts and deduplicates them, and records the set. A change logs `event=resolver_changed` with both sets and resets the learned DNS baselines, because the same name answered by a different resolver is not the same history. The check is omitted on a platform without that file rather than reported as a failure. |
 | **Disk headroom** | 10 min | SQLite full = silent data loss. Warn at 85%. **Implemented:** the `disk` check writes and syncs 64 KiB into the data directory, then measures the free share of the volume holding it (`syscall.Statfs` on Unix, `GetDiskFreeSpaceEx` on Windows). Below 15% free the check fails with the share in the value and detail; a platform that cannot measure free space keeps the write result and says so rather than inventing a number. |
 | **Probe heartbeat** | continuous | Feeds the `STALE` verdict (3.3). **Implemented:** the verdict reads `MAX(target_state.last_probe_at)` on every render, so silence is noticed at the cadence of the slowest reference target rather than by a separate heartbeat process. |
@@ -732,6 +752,8 @@ Every correlation depends on assumptions that can silently break. Check them.
 | **All of the above** | shared tick | **Implemented:** every check in this table other than the heartbeat runs at startup and then on the maintenance loop's ten-minute tick, so the intervals column is the effective cadence rather than a separate scheduler. A slower check would need its own timer; none does today. |
 | **Path MTU** | 10 min | Docker bridges default to 1500; a VPN uplink of 1420 black-holes large handshakes and fakes `DOWN`. See `NETWORKING.md` §4. **Implemented:** the `mtu` self-check reports the smallest MTU among up, non-loopback interfaces and warns below a 1400-byte floor. It measures the local interface, not the path: a lower path MTU needs a DF-bit probe and raw sockets. A Linux-only implementation ships as `internal/probe/pmtu_linux.go`; other platforms fall back to this interface check, and the detail says so rather than implying a path measurement. While that check is failing and fresh, the agent tells the classifier, so an `http_timeout`, `tcp_timeout`, or `tls_handshake` becomes `UNKNOWN` with the reason "egress MTU is below the floor" instead of faking `DOWN`. A `tcp_refused` stays `DOWN`: the SYN arrived, so this handshake was not black-holed. |
 | **Egress ports** | 10 min | Port 53 blocked turns 250 country anchors red for no reason. Blocked → `UNMEASURABLE`, never `DOWN`. See `NETWORKING.md` §10. **Implemented:** the `port53` self-check proves UDP/53 and TCP/53 to a public resolver and names the blocked transport. A fresh failure feeds a gate in the agent: while egress port 53 is blocked, `dns_timeout` and `dns_error` classify `UNMEASURABLE` with the blocked port in the reason, so one firewall cannot turn every anchor red. A stale gate fails open (the classifier runs normally) and an NXDOMAIN is still `DOWN`, because that is target truth rather than a blocked path. |
+| **Resolve path** | 10 min | A cluster resolver can fail while the port 53 and IP literal checks keep passing, so every hostname probe times out and the board looks like a global outage. **Implemented:** the `resolve` self-check asks the system resolver, through the same netx dialer path the probes use, for `www.cloudflare.com`, `example.com`, and `www.wikipedia.org`. It fails only when none resolve, so one bad name is not a monitor failure, and the detail names each failing name. The host list is configurable with `NETWEATHER_RESOLVE_CHECK_HOSTS`. |
+| **Monitor path** | continuous | During the 2026-12-01 incident the direct path lost DNS for about eleven hours while Tor kept resolving names. Every direct probe timed out and 438 targets were confirmed `DOWN` in one hour. **Implemented:** the agent's `MonitorPathBlocked` gate is true when the `resolve` self-check fails, or when the reference guard sees at least three reference targets with a state on the direct vantage, at least two thirds failing as `DOWN`, `UNKNOWN`, or `UNMEASURABLE`, and at least five fresh `target_state` rows on a Tor vantage with at least half up. The store read is cached for 30 seconds and a read error fails open. A missing Tor vantage means the guard cannot trigger. While the gate is on, `http_timeout`, `http_reset`, `dns_timeout`, `dns_error`, `tcp_timeout`, `tls_handshake`, and DoH timeouts classify `UNMEASURABLE` with high confidence instead of `DOWN`; the port 53 and MTU reasons keep precedence when they already apply. The agent logs `event=monitor_path_blocked` and `event=monitor_path_recovered` once per transition with the resolve or reference reason. |
 
 `VANTAGE_CHANGED` is not an outage — it invalidates baselines, and the UI must say so plainly:
 
@@ -739,7 +761,7 @@ Every correlation depends on assumptions that can silently break. Check them.
 
 That kind of admission is what keeps the tool trustworthy. A monitor that silently keeps comparing against a baseline from a different network is worse than no monitor.
 
-**Implemented:** `store.RecordVantageChange` appends the previous and current egress tuples when maintenance's `egress-ip` comparison sees a move, and `store.LatestVantageChange` reads the newest row. The board shows the sentence above for 24 hours after the move, with the ASN and country but not the literal address; an expired change, a failed read, and an unwired reader each omit the banner rather than inventing one. The values are the same tuples the self-check already stores, so a restart does not lose the fact that the baselines belong to a different path.
+**Implemented:** `store.RecordVantageChange` appends the previous and current egress tuples when maintenance's `egress-ip` comparison sees a move, and `store.LatestVantageChange` reads the newest row. The board shows the sentence above for 24 hours after the move, with the ASN and country but not the literal address; an expired change, a failed read, and an unwired reader each omit the banner rather than inventing one. The values are the same tuples the self-check already stores, so a restart does not lose the fact that the baselines belong to a different path. A same address observation that lacks the ASN or country neither records a move nor replaces the fuller stored tuple.
 
 **Diagnostics.** Self-health failures are only useful if you can act on them. The logging model — levels, the canonical decision record, redaction, the in-memory ring, backpressure, and the debug bundle — is specified in [`LOGGING.md`](LOGGING.md). Two invariants from that document matter here: a stalled log sink must never stall the scheduler (drops are counted, not blocked), and the `reason` string on a transition is identical in the log line and in `state_change.reason`.
 
@@ -758,7 +780,7 @@ Georgia Tech's Internet Outage Detection and Analysis. Country-level outage scor
 - **This is the use case, already solved.** Do not reimplement it.
 - Poll every 5 minutes. Cache aggressively. Attribution required.
 
-**Implemented:** two separate adapters. `internal/feeds.IODA` polls `/v2/outages/events` on the five-minute cycle and stores country evidence with the event's real score as severity (`NETWEATHER_FEEDS=ioda`). `internal/feeds.IODA.FetchLevels` polls the ranked `/v2/outages/summary` once per cycle (`NETWEATHER_FEEDS=ioda-level`) and stores at most `NETWEATHER_IODA_LEVEL_LIMIT` (default 25, hard max 100) countries in `country_level` (migration `0025`). IODA's `overall` score is an unbounded magnitude, not a probability, so the stored `level` is a **relative** value: `log10(1+score) / log10(1+top_score)` within the same window. The raw score, event count, and rank are stored beside it and shown with it, so a tile never claims an absolute outage probability. The world page reads the stored map with one query; it never calls IODA on a page view. A stale observation cannot replace a newer one, and a missing, empty, or failed snapshot states its case on the page.
+**Implemented:** two separate adapters. `internal/feeds.IODA` polls `/v2/outages/events` on the five-minute cycle and stores country evidence with the event's real score as severity (`NETWEATHER_FEEDS=ioda`). `internal/feeds.IODA.FetchLevels` polls the ranked `/v2/outages/summary` once per cycle (`NETWEATHER_FEEDS=ioda-level`) and stores at most `NETWEATHER_IODA_LEVEL_LIMIT` (default 25, hard max 100) countries in `country_level` (migration `0025`). IODA's `overall` score is an unbounded magnitude, not a probability, so the stored `level` is a **relative** value: `log10(1+score) / log10(1+top_score)` within the same window. The raw score, event count, and rank are stored beside it and shown with it, so a tile never claims an absolute outage probability. The world page reads the stored map with one query; it never calls IODA on a page view. A stale observation cannot replace a newer one, and a missing, empty, or failed snapshot states its case on the page. Both adapters send a bounded `from`/`until` window: `NETWEATHER_IODA_LOOKBACK` (default 24h, 1h–24h) shortens the slow upstream's query and applies to the events and the summary polls alike; an invalid value warns and leaves the default in force. The five-minute poll sees new events without needing a day of history in each response.
 
 ### 8.2 Cloudflare Radar — build second
 
@@ -933,7 +955,7 @@ The same state is exposed machine-readably under `/api/v1`; the contract, envelo
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ ● Internet healthy        Health 98.7%  (normal 97.9–99.2%)  │
-│   last cycle 12s ago · 1000 targets · 0 unmeasurable          │
+│   last cycle 12s ago · 1002 targets · 0 unmeasurable          │
 ├──────────────────────────────────────────────────────────────┤
 │ IHI 94  ▁▂▁▃▂▁▁▂▃▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂▁▁▂ 24h           │
 ├──────────────────────────────────────────────────────────────┤
@@ -960,11 +982,12 @@ The wall of favicons. Grouping is a toggle: **sector (default)** · state · CDN
 
 **Implemented:** the toggle is a query parameter (`/?group=cdn`) with one link per lens; the chosen lens is marked active and focus mode is preserved when switching. Ordering inside a group and between groups is the same severity order the flat board uses, so "worst first" survives every lens. An unknown lens falls back to sector rather than returning an error. Empty values get their own explicit bucket ("ASN not learned yet", "No stage recorded") instead of being folded into a real one.
 
-**Implemented, region lens:** `?group=region` groups by continent using the target's existing country code — there is no region schema field, migration, or config column. `internal/region` maps ISO-3166 and ccTLD codes from public-domain Natural Earth 10m admin-0 data, with a small documented alias table for codes Natural Earth does not carry (ccTLD aliases, overseas departments, subantarctic territories). The mapping is generated by `scripts/gen_region_data.py` and checked in; nothing is fetched at runtime. Unmapped codes and the two non-geographic pseudo-codes (`XN` for IDN ccTLDs, `SU` for the legacy Soviet ccTLD) land in an explicit "Region unknown" bucket, never in a guessed continent. `?region=north-america` (or the spaced form) filters to one continent, and the filter chip's clear link preserves the grouping lens, focus mode, and country filter. This is a presentation grouping, not a measured hosting location and not a vantage location.
+**Implemented, region lens:** `?group=region` groups by continent using the target's existing country code — there is no region schema field, migration, or config column. `internal/region` maps ISO-3166 and ccTLD codes from public-domain Natural Earth 10m admin-0 data, with a small documented alias table for codes Natural Earth does not carry (ccTLD aliases, overseas departments, subantarctic territories). The mapping is generated by `scripts/gen_region_data.py` and checked in; nothing is fetched at runtime. Unmapped codes and non geographic pseudo-codes (`XN`, the bucket for IDN generic TLDs not tied to a country, and `SU` for the legacy Soviet ccTLD) land in an explicit "Region unknown" bucket, never in a guessed continent. `?region=north-america` (or the spaced form) filters to one continent, and the filter chip's clear link preserves the grouping lens, focus mode, and country filter. This is a presentation grouping, not a measured hosting location and not a vantage location.
 
-**Implemented:** tiles render a generated square icon per target (`/icon/{id}.svg`): the name's initial on a colour derived from the host. It is generated rather than fetched, because pulling `/favicon.ico` from every target would add requests with no measurement justification (`ACCEPTABLE_USE.md`). The icon is session-protected like the board, and each tile keeps its state colour, text, corner stage badge, and accessible name.
+**Implemented:** tiles use a target's cached favicon at `/logo/{id}` when one has been verified, and otherwise fall back to a generated square icon (`/icon/{id}.svg`): the name's initial on a colour derived from the host. The favicon cache is filled by a background loop, not by a browser view: one GET of the target's own `/favicon.ico`, through the guarded dialer and probe User-Agent, at most once every 20 seconds, with a 5s deadline, 64 KB cap, two same-origin redirects, and image magic-byte verification. The default success refresh is 30 days and a failure is negative-cached for 7 days; `NETWEATHER_LOGOS=false` disables the loop. Both routes are session-protected, and each tile keeps its state colour, text, corner stage badge, and accessible name.
 
 - **Compact** (default at 750+): 40-48px tiles, ring colour + corner stage badge (`DNS`/`TLS`/`403`/`429`). ~760 per screen, so 1000 targets is just over one screen — still no virtualisation needed.
+- A DOWN target that has been probed but has no up observation on record carries a `NEVER UP` badge and is counted as `Quarantined` rather than `DOWN`. A target that has not been probed yet stays `UNKNOWN`, so quarantine is evidence about a broken target, not a guess about a new one.
 - **Comfortable**: 96px tiles, name + 24h sparkline. Paginated by group, never all at once.
 
 **Implemented:** both densities exist as a toggle (`/?density=comfortable`). Compact is the default; comfortable widens the grid and enlarges the tile, name, and icon. Every toggle link preserves the other view state (grouping lens, focus mode, country and region filters, density), so switching one control cannot silently reset another. An unknown density falls back to compact rather than returning an error. Comfortable density also draws a 24-hour availability shape per tile, from one batch rollup query for the visible set rather than one query per target; a target with no history, a failed query, or a deployment without the batch reader simply omits the shape instead of fabricating one. It is decorative and hidden from assistive technology, because the state text already carries the meaning. Comfortable density pages each group: the first page renders 60 tiles, and a group with more says how many are behind it with "Show more" and "Show all" links. The page sizes travel in `?show=<group>:<n>,…`, so any group can be paged independently and every link preserves the other view controls; a malformed value falls back to the first page rather than returning an error, and compact never pages because it is the lens designed to fit.
@@ -978,7 +1001,7 @@ The wall of favicons. Grouping is a toggle: **sector (default)** · state · CDN
 
 One tile per country: ccTLD code + flag, coloured by reachability, with an IODA score overlay when available. This is the view that makes a cyberwar legible, and it reuses the same visual language as the board.
 
-**Implemented:** `/world` renders one tile per learned country, worst state first, with the target count and per-state chips; the code, state text, and glyph carry the meaning alongside colour. A target with no learned country is counted separately as "unplaced", never folded into a real code. Clicking a tile opens the board filtered to that country (`/?group=country&country=US`), and the board shows the active filter with a clear link that preserves the grouping lens and focus mode. A country tile also carries the highest-severity feed event for that country from the last 24 hours (`ioda outage 0.87`), with one query for the whole page; a missing reader, an empty window, and a failed query each state their case instead of leaving the tile looking quiet. The tile also carries the regional-indicator flag for the code, decorative only: the code is always rendered as text, so a platform without flag glyphs loses nothing.
+**Implemented:** `/world` renders one tile per learned country, worst state first, with the target count and per-state chips; the code, state text, and glyph carry the meaning alongside colour. A target with no learned country is counted separately as "unplaced", never folded into a real code. Clicking a tile opens the board filtered to that country (`/?group=country&country=US`), and the board shows the active filter with a clear link that preserves the grouping lens and focus mode. A country tile also carries the highest-severity feed event for that country from the last 24 hours (`ioda outage 0.87`), with one query for the whole page; a missing reader, an empty window, and a failed query each state their case instead of leaving the tile looking quiet. The tile also carries the bundled SVG flag for the code as a decorative image (`aria-hidden`), and the code is always rendered as text, so the flag is never the only carrier.
 
 **Geographic projection (presentation only).** Above the tiles, the same country
 aggregates are placed on a quiet equirectangular land silhouette served from
@@ -1058,7 +1081,7 @@ there is no script, third-party map service, or runtime data fetch.
 
 ### 10.4a Atlas (all tabs, map first)
 
-`/` (and `/atlas`) is the single reading surface: **"Everything, all tabs"** on
+`/` (and `/atlas`) is the single reading surface: every tab combined on
 one page. It is not a second data source. `buildAtlasView` calls the same shared
 builders as the individual views (`buildBoardView`, `buildMapData`,
 `buildWorldData`, `buildHubsData`, `buildCorridorsData`, `buildCoverageData`,
@@ -1084,18 +1107,49 @@ a healthy one.
 Hover and focus cards are CSS-only: the server renders the explanation into
 `title`, `aria-label`, and `data-*` attributes, so hovering a marker costs no
 request. Clicking a marker or corridor line pins that same server-rendered text
-into one detail panel via `/static/atlas.js`; the panel's link opens the full
-view. Target and incident links are fetched from their existing same-origin
-routes and injected as inert markup into an in-page dialog, so no second page
-is shown to the operator. `/static/app.js` subscribes to the existing `/events`
-stream and patches tile state, glyphs, and counts in place; the page is not
-reloaded, so scroll position, filters, and open dialogs survive a state change.
-`/static/atlas.js` mirrors the connection chip into the live pill and renders the
-corridor history graph from the server's 24-point RTT shape and baseline markers.
-The global filter hides matching rows client-side without changing server state.
-The page uses three same-origin script tags, no inline script, no external
-reference, and the bounded projection CSP:
+into one detail panel via `/static/atlas.js`. There is no separate full-map
+page for a browser: `/map` redirects here, and the pin panel does not offer a
+link that would only reload Atlas. Target and incident links are fetched from
+their existing same-origin routes and injected as inert markup into an in-page
+dialog, so no second page is shown to the operator. `/static/app.js` subscribes
+to the existing `/events` stream and patches tile state, glyphs, and counts in
+place; the page is not reloaded, so scroll position and open dialogs survive a
+state change. `/static/atlas.js` mirrors the connection chip into the live pill
+and renders the corridor history graph from the server's 24-point RTT shape and
+baseline markers. The hero's stat boxes size to their labels and wrap inside
+the border. The page uses four same-origin script tags, no inline script, no
+external reference, and the bounded projection CSP:
 `default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+
+**Collapsed up groups.** Up items never hide a problem. A board group that has
+any non up target is open by default and shows every non up tile first; when it
+also has more than 5 up targets (`upCollapseThreshold`), those up tiles move into
+a closed native `<details>` disclosure headed "N up". A group that is entirely
+up stays closed as a whole. Every group header shows its up count next to the
+total, so a collapsed header reads group name, total and "N up". The country
+grids apply the same rule: more than 5 countries whose targets are all up sit in
+a "N countries up" disclosure and countries with a problem stay visible. The
+disclosure is plain `<details>/<summary>`, so it is keyboard and screen reader
+accessible without extra ARIA, and its state is not stored. `app.js` opens every
+enclosing `<details>` when a live update turns an up tile into a problem.
+**Tor exits footer.** Every board surface ends with a native `<details>`
+disclosure, "Tor exits". It is read only and built from facts the monitor already
+stores: each Tor vantage registers as `tor-<cc>` after its exit country was
+verified through the proxy (section 5.7), so the country is the vantage id, the
+target count is the number of `target_state` rows for that vantage, the
+unmeasurable count is how many of those rows carry `measurability =
+'unmeasurable'` for that exit, and last seen is the newest `last_probe_at`. The
+unmeasurable count is shown in parentheses only when non zero, so a fully
+measurable exit stays quiet, and it never changes the target total. A vantage
+that has not probed yet is listed as
+"no probes yet" and never given a time. When no Tor vantage runs the panel says
+"Tor probing is not active." An unpinned single Tor vantage is labelled "Exit
+country not pinned" instead of guessing a country. Only vantages this process is
+configured to run are shown. The panel never reads, stores or renders an exit IP
+or relay fingerprint, and it makes no GeoIP or other external lookup.
+**Last seen up timers.** A target whose confirmed state is DOWN shows "last seen up 3h 12m ago" on its board tile, in the target detail panel, and in the affected targets list of an incident. The time comes from `target_state.last_up_at` (SCHEMA.md, migration 0027): the newest probe that observed the target up. When there is none the text is "no up observation on record", never an invented time. The element is a `<time class="age" datetime="..." title="absolute UTC time">`. The server renders the text and the age in milliseconds at render time (`data-age-ms`), so the page is correct without a script; `static/age.js` adds the time the element has been on the page, measured as a difference on the client's own clock, so a skewed clock cannot change the answer and no request is made per tick. The text is not in a live region, so a screen reader is not interrupted; the tile's `aria-label` carries the same fact as of render time. A live update that turns a tile to any state other than down hides its timer. Group headers show "longest down", measured from the oldest confirmed down `since` among the group's members. Format: "under 1m", "42m", "3h 12m", "2d 4h".
+
+**Flags and icons.** Country flags are bundled SVG assets from flag-icons 7.6.0, not emoji, so they render on Windows and every other platform. The artwork lives in `internal/web/flags/` and is embedded with `go:embed`; `GET /flag/{cc}.svg` serves one file after validating the lower-case code against the embedded file list, case insensitively, so an unknown code or a traversal string is a plain 404 and is never reflected. The route is public like `/static` because the images are bundled artwork, not target or operator data. Responses are `image/svg+xml` with a one day public cache, `nosniff`, and their own `default-src 'none'; style-src 'unsafe-inline'; sandbox` policy. Every page that shows a flag renders a 20 by 15 decorative image (`alt=""`, `aria-hidden="true"`, lazy loaded) followed by the country code as text, so the meaning never depends on the picture. An empty country and a code with no embedded flag, including `XN`, render the code as text when there is one and never request an image. Group headers and the Atlas group table also show a few target favicons, so a collapsed group is not a row of bare names. The credit and full MIT text are in `THIRD_PARTY_NOTICES.md`, with the upstream licence beside the files in `internal/web/flags/LICENSE-flag-icons.txt`. Target icons use the cached favicon at `/logo/<id>` when the background fetcher has verified one, and the generated initial icon of `/icon/<id>.svg` otherwise. The fetcher is a deliberate, bounded exception to the no-stored-body rule (`ACCEPTABLE_USE.md` §2): it asks only the target's own origin for `/favicon.ico`, never follows a cross-origin redirect, rejects SVG and disguised HTML, and keeps at most 64 KB in `target_logo`. It can be turned off with `NETWEATHER_LOGOS=false`; doing so leaves the generated icon as the only mark and stops all outbound logo requests.
 
 ### 10.5 Target drawer
 
@@ -1105,6 +1159,7 @@ Click any tile:
 - **Implemented:** the 24-hour strip's bar shows the healthy share per hour and each cell's title carries the counts and EWMA latency. It is not a p50/p95 chart: the rollups hold EWMAs, not percentiles (`SCHEMA.md` §6.2), and calling the smoothing a percentile would be the quiet lie the project avoids. A true percentile chart waits on the histogram.
 - **Implemented, historical uptime:** the drawer shows bounded 24-hour, 7-day, and 30-day uptime percentages read from the retained hourly and daily rollups. Uptime is the share of judged observations that were up or degraded. Missing buckets, unknown observations, and blocked bot-wall observations are excluded from both numerator and denominator, because none of them is evidence of availability; a window with no judged observations says so instead of drawing a fabricated 0% or 100%. It adds no schema, migration, or background job, and a failed read leaves the panel stating its case rather than taking the target page down.
 - **Implemented:** the metadata block (class, sector, country, probe, port, tier, interval, ASN, prefix, CDN, measurability), the leaf certificate issuer and expiry from the last TLS observation, and the last 20 state transitions with their stored reason. Empty enrichment reads "not learned yet" rather than an empty cell; a non-TLS target states "not a TLS probe" for the certificate rows.
+- **Implemented, per vantage measurability:** the Vantages table adds a measurability column and the stored reason, escaped. A corroborating vantage that is unmeasurable does not change the primary state heading, and an ok row stays quiet.
 - **Implemented:** certificate issuer, expiry, and pin status. Issuer and expiry are recorded per TLS probe (migration `0011`). The agent learns each target's issuer set (migration `0013`, `cert_pin`): the first issuer is a baseline, a new issuer is accepted on first sight and flagged once as `tls_issuer_unexpected`, and only the issuer DN's hash is stored. The drawer says "issuer learned" rather than implying the certificate is certified.
 - **Implemented:** the drawer's Feed corroboration panel lists events from the last 24 hours that match the target's country or ASN, highest severity first. It is a scope match, not a provider match: the panel says "events in this target's country or ASN", never "the operator says it is down". An empty panel, an unconfigured reader, a target with no learned scope, and a failed query each say so explicitly.
 - **Implemented, provider mapping:** a target may declare `status_url:` — the operator's status page in the same shape the Statuspage feed accepts. Its drawer then gains a **Provider status** panel listing that page's incidents from the last 24 hours; it is a provider match, so the panel can say "their report", and it repeats that an incident there is the provider's own. The match key is the page's host, which is what the statuspage adapter stores in `external_id`, so a full `summary.json` URL still matches its host. A target with no declared page has no provider panel at all, because netweather does not guess which company owns a hostname. An unconfigured reader, an empty window, and a failed query each state their case.
@@ -1133,7 +1188,7 @@ Measurable:    99.5% (995/1000)    ✓
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.
 
-**Implemented:** every state has a distinct ring style in `app.css` — solid 1px for `UP` and `UP_REACHABILITY`, dashed for `DEGRADED` and `UNKNOWN`, solid 2px for `DOWN`, dotted for `BLOCKED` and `UNMEASURABLE`, double for `CONFIG_ERROR` — and compact density adds a diagonal fill pattern to `DOWN` and `BLOCKED`. The state glyph and text remain inside every tile, and the tile's `aria-label` carries the state text, so colour is never the only carrier. A Playwright test reads the computed ring style and width for three states and fails if they are identical, and checks the compact pattern is present.
+**Implemented:** every state has a distinct ring style in `app.css` — solid 1px for `UP` and `UP_REACHABILITY`, dashed for `DEGRADED` and `UNKNOWN`, solid 2px for `DOWN`, dotted for `BLOCKED` and `UNMEASURABLE`, double for `CONFIG_ERROR` — and compact density adds a diagonal fill pattern to `DOWN` and `BLOCKED`. The state glyph and text remain inside every tile, and the tile's `aria-label` carries the state text, so colour is never the only carrier. A Playwright test reads the computed ring style and width for three states and fails if they are identical, and checks the compact pattern is present. An offline DOM rules pass in `internal/web/accessibility_test.go` checks Atlas, the board, login, incidents list, incident detail, and target detail for a skip link, one `h1`, scoped table headers, labelled controls, and machine-readable timeline times.
 
 ### 10.8 Live updates
 
@@ -1195,7 +1250,7 @@ Every probe and rollup row carries `vantage_id`, and rollups are keyed `(target_
 | Self-checks | 30d | small |
 | Atypical days (baseline calendar) | forever | one row per day per scope |
 
-Steady state ≈ **640 MB** for the 1000-target field-trial fleet at ~586k probes/day, with a hard ceiling well under 1 GB. The maintenance tick (ten minutes) folds and prunes in batches of ≤5000 rows, and **one write transaction per dispatcher tick** — never one fsync per probe.
+Steady state ≈ **640 MB** for the 1002-target field-trial fleet at ~586k probes/day, with a hard ceiling well under 1 GB. The maintenance tick (ten minutes) folds and prunes in batches of ≤5000 rows, and **one write transaction per dispatcher tick** — never one fsync per probe.
 
 **Implemented, the prune:** `store.Prune` deletes raw probes in 5,000-row batches, then the archive at one year, then the three rollup tiers at 7/30/365 days, then `anomaly`, `external_event`, and `vantage_change` at 90 days, `self_check` at 30 days, and `scope_sample` at the 28-week baseline window. Feed events are aged on `observed_at`, so an event a feed is still reporting keeps refreshing and a long outage is not deleted while it is current; an anomaly is aged on its own timestamp, and an egress move on `changed_at`. Incidents and the atypical-day calendar are never pruned.
 
@@ -1257,7 +1312,7 @@ should use a named volume or secret.
 - ~20 MB image, ~80 MB RSS at field-trial scale
 - Multi-arch: linux/amd64, linux/arm64
 - Egress only; no inbound required except the UI port (2600)
-- **Ships with 14 targets.** `netweather seed` generates sector/country lists for users who want scale
+- **Ships with the full 1002-target field-trial fleet embedded in the binary.** `netweather seed` generates sector and country lists for operators who want a custom board
 
 Base image, hardening, capabilities, and supply chain: see [`IMAGE.md`](IMAGE.md). Network topology, MTU, DNS, SSRF reachability, port choice, and access posture: see [`NETWORKING.md`](NETWORKING.md).
 
@@ -1296,12 +1351,15 @@ sector: financial/banking
 probe: tls                 # reachability only; HTTP is bot-walled
 interval: 600s
 status_url: https://www.chasestatus.com/
+skip_vantages: [tor]       # omit from one vantage, or the whole tor kind
 expect:
   status: [200, 301, 302]
   max_redirects: 3          # 0-20; zero uses the instrument's default of 5
 ```
 
-An override is a **change to a target that already exists**, not a way to add one: an unmatched `target` is a startup error, so a file that silently edits nothing cannot ship. The supported keys are the ones above plus `qname` and `url` for a `doh` override (the question and the HTTPS endpoint, which providers locate differently), `path` for an `http` override (the request path, which is how the robots.txt recipe in §5.3 is expressed), plus `expect`; unknown keys, including a `tags` list the schema does not have, are rejected rather than ignored. `status_min`/`status_max` and a `status` list may coexist; a status admitted by either is accepted.
+An override is a **change to a target that already exists**, not a way to add one: an unmatched `target` is a startup error, so a file that silently edits nothing cannot ship. The supported keys are the ones above plus `qname` and `url` for a `doh` override (the question and the HTTPS endpoint, which providers locate differently), `path` for an `http` override (the request path, which is how the robots.txt recipe in §5.3 is expressed), `skip_vantages` for a target the operator knows one vantage must not probe, plus `expect`; unknown keys, including a `tags` list the schema does not have, are rejected rather than ignored. `status_min`/`status_max` and a `status` list may coexist; a status admitted by either is accepted.
+
+`skip_vantages` accepts vantage ids, the kind `tor` (any `tor` or `tor-*` id), and `local` (the direct vantage). It only removes the target from that vantage's work list; the target row stays enabled and other vantages keep probing it. An empty list is the default, and `skip_vantages: []` in an override clears an earlier list. Entries are validated strictly: empty, duplicate, or unknown ids are a startup error, and during serve or reload an explicit id must be one of the running vantages (`tor-zz` is refused when that exit is not configured; the `tor` kind is always valid). This is a config-only field: there is no database column and no migration.
 
 ### 13.3 Hot reload
 
@@ -1329,8 +1387,9 @@ Config changes apply without a restart. The path is polled every 30 seconds rath
 | Private ranges | RFC1918, loopback, link-local, CGNAT `100.64.0.0/10`, `169.254.169.254`, IPv6 ULA - **blocked after DNS resolution and after every redirect**. In Docker this includes `172.17.0.1` (the host) and `host.docker.internal` — see `NETWORKING.md` §6 |
 | Max targets | 2000 |
 | Max redirects | per target, 0-20, default 5 (`expect.max_redirects`); exhaustion returns the last 3xx rather than an error |
-| Max body read | 32 KB |
-| Daily egress budget | 2 GB default, hard stop with a banner - the backstop for every rate above. **Implemented:** `NETWEATHER_DAILY_MB` wraps the direct dialer's connections, suspends the agent at the limit until UTC midnight, and shows the banner |
+| Max body read | 32 KB, except the bounded 64 KB logo cache |
+| Target logos | Enabled `http` targets only; one GET of the target's own `/favicon.ico`; 5s timeout, 64 KB cap, 2 same-origin redirects, image magic-byte check; at most one fetch per 20s and one refresh per 30 days |
+| Daily egress budget | 2 GB default, hard stop with a banner - the backstop for every rate above. **Implemented:** `NETWEATHER_DAILY_MB` wraps the direct dialer's connections and paces the agent against an even-spend line across the UTC day, so the allowance does not run dry by mid-morning; a burst that still reaches the limit suspends the agent until UTC midnight and shows one banner ("Daily probe budget reached, probing resumes at 00:00 UTC") instead of a `STALE` badge. The default is unchanged. |
 | Maintenance windows | components ≤200 characters, reason ≤500, window ≤30 days, list ≤200 rows; an operator's declaration is context only and never suppresses detection |
 | Default bind | `0.0.0.0:2600`. Non-loopback listen requires auth; `ui.auth: none` + non-loopback refuses to start unless `ui.allow_public: true` is also set (`NETWORKING.md` §7.1) |
 | Container runtime | `/var/run/docker.sock` is never mounted; host networking is never the default |
@@ -1350,7 +1409,7 @@ The living plan — what is now, next, later, and deliberately not planned — i
 | **0** | Service targets, probe ladder, classifier (incl. per-resolver DNS baseline), SQLite, board + overview, reference/LOCAL, baseline health | It is not noise | Implemented |
 | **1** | Country anchors, ASN enrichment, coverage panel, attribution, world view, corridors, optional RIPE Atlas profile, Atlas feed plugin (read-only) | It sees more than a favicon grid | Implemented. The RIPE Atlas **software-probe profile** ships (`docs/RIPE_ATLAS.md`), and the Atlas **feed plugin** now ships as a read-only adapter (`internal/feeds/atlas`) that reads measurements the operator created and never spends credits |
 | **2** | IODA + Radar plugins, Statuspage corroboration, IHI, drawer depth | It detects large events | Implemented |
-| **3** | RIS Live, cert pinning, multi-instance agent, live IODA overlay | It detects tampering and mass events | Cert pinning, both RIS Live adapters (RIPEstat poller plus opt-in real-time WebSocket), the bounded live IODA level overlay, and federation-lite remote agents implemented. Vantages are first-class (direct, Tor, remote); an agent runs the same instruments and reports to `/api/v1/vantages/{id}/reports`. mTLS and signed batches are a hardening item. |
+| **3** | RIS Live, cert pinning, multi-instance agent, live IODA overlay | It detects tampering and mass events | Cert pinning, both RIS Live adapters (RIPEstat poller plus opt-in real-time WebSocket), the bounded live IODA level overlay, and federation-lite remote agents implemented. Vantages are first-class (direct, Tor, remote); an agent runs the same instruments and reports to `/api/v1/vantages/{id}/reports`. mTLS and signed batches are implemented: HMAC-SHA256 batch signatures and an optional agent client certificate, both covered by offline tests. |
 
 Phase 0 is the whole thesis in miniature. If phase 0 is noisy, nothing later saves it.
 
@@ -1369,7 +1428,7 @@ Phase 0 is the whole thesis in miniature. If phase 0 is noisy, nothing later sav
 **Open:**
 
 1. **Federation.** Tor vantages (§5.7) provide a cheap second path today; true multi-operator federation (a public map) is post-v1 and off by default — the privacy cost is real, and a federated instance leaks its target list to its peers.
-2. **Default seed.** Ship a small curated list, or ship a `seed` command that pulls from public lists? Currently: both — 14 curated targets, plus the generator for operators who want scale.
+2. **Default seed.** Ship a small curated list, or ship a `seed` command that pulls from public lists? Currently: both — the full 1002-target field-trial fleet is the default, and the generator remains for operators who want a custom board.
 3. **Corridor endpoints.** With the Atlas profile available, Atlas anchors become the default when it is on; country NS hosts remain the self-contained fallback. Which is authoritative when both exist?
 4. **`DEGRADED` thresholds.** Latency-based degradation needs a per-target EWMA baseline; exact multiplier (3× p50? 2× p95?) needs real data before it is codified.
 5. **Dashboard exposure.** Resolved in `NETWORKING.md` §7.1: bind `0.0.0.0:2600`, require auth, and put it on the tailnet via the optional sidecar profile when it should not be on the LAN at all.

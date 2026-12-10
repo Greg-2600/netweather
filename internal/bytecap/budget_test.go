@@ -107,6 +107,66 @@ func TestBudgetCanBeDisabled(t *testing.T) {
 		if budget.Exhausted() {
 			t.Errorf("limit %d capped the budget", limit)
 		}
+		if wait := budget.Pace(); wait != 0 {
+			t.Errorf("limit %d paced by %v", limit, wait)
+		}
+	}
+}
+
+func TestBudgetPaceSpreadsUsageAcrossTheDay(t *testing.T) {
+	t.Parallel()
+
+	dayStart := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	now := dayStart
+	budget := bytecap.New(86400) // 1 byte per second for one day
+	budget.Now = func() time.Time { return now }
+
+	// A fresh budget has nothing to wait for.
+	if wait := budget.Pace(); wait != 0 {
+		t.Fatalf("fresh budget paced by %v", wait)
+	}
+
+	// One early byte buys about a second of delay: the point is to spend the
+	// allowance steadily, not to let the first hour take the whole day.
+	budget.Add(1)
+	if wait := budget.Pace(); wait <= 0 || wait > 2*time.Second {
+		t.Fatalf("one early byte paced by %v, want about one second", wait)
+	}
+
+	// At 01:00 the line has earned 3,600 bytes. Spending less than that is
+	// still behind schedule, so no delay.
+	now = dayStart.Add(time.Hour)
+	budget.Add(3000)
+	if wait := budget.Pace(); wait != 0 {
+		t.Fatalf("usage behind the line paced by %v", wait)
+	}
+
+	// Spending the rest of an hour's allowance on top puts usage about an hour
+	// ahead of the line, so wait about an hour for the line to catch up.
+	budget.Add(4200)
+	if wait := budget.Pace(); wait < 55*time.Minute || wait > 65*time.Minute {
+		t.Fatalf("an hour ahead paced by %v, want about one hour", wait)
+	}
+}
+
+func TestBudgetPaceWaitsForMidnightAtTheHardLimit(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 23, 0, 0, 0, time.UTC)
+	budget := bytecap.New(10)
+	budget.Now = func() time.Time { return now }
+
+	budget.Add(10)
+	if !budget.Exhausted() {
+		t.Fatal("budget not exhausted")
+	}
+	if wait := budget.Pace(); wait != time.Hour {
+		t.Fatalf("spent budget paced by %v, want one hour until midnight", wait)
+	}
+
+	now = now.Add(time.Hour)
+	if wait := budget.Pace(); wait != 0 {
+		t.Fatalf("new day paced by %v", wait)
 	}
 }
 

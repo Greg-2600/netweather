@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 
+	"github.com/Greg-2600/netweather/internal/board"
 	"github.com/Greg-2600/netweather/internal/region"
 )
 
@@ -39,11 +41,37 @@ type atlasView struct {
 	RecordSample []diagnosticsRecord
 }
 
+// sharedSnapshotSource memoizes one fleet read for a single Atlas render. The
+// page's sections each call Source.Snapshot; sharing one copy keeps every
+// section on the same view of the board and avoids re-reading and re-copying
+// the whole fleet four times per request. The builders only read the returned
+// slice, so handing them the same backing array is safe.
+type sharedSnapshotSource struct {
+	source  board.Source
+	once    sync.Once
+	targets []board.Target
+	err     error
+}
+
+func (s *sharedSnapshotSource) Snapshot(ctx context.Context) ([]board.Target, error) {
+	s.once.Do(func() {
+		s.targets, s.err = s.source.Snapshot(ctx)
+	})
+	return s.targets, s.err
+}
+
 // buildAtlasView assembles the combined page from the shared builders. A hard
 // failure is only possible for the board snapshot, which every section needs;
 // optional providers degrade to an explicit note instead of an empty panel.
 func (s *server) buildAtlasView(ctx context.Context, params boardParams) (atlasView, error) {
 	view := atlasView{Version: s.deps.Version}
+
+	// Every section reads the same fleet. Wrap the source once for this render
+	// so the board, map, world, and hub builders share a single snapshot.
+	shared := *s
+	shared.deps = s.deps
+	shared.deps.Source = &sharedSnapshotSource{source: s.deps.Source}
+	s = &shared
 
 	boardData, err := s.buildBoardView(ctx, params)
 	if err != nil {
@@ -102,7 +130,9 @@ func (s *server) buildAtlasView(ctx context.Context, params boardParams) (atlasV
 		}
 	}
 
-	view.IHI = s.buildIHIView(ctx)
+	// The board built this index for its chip above. Reuse it rather than
+	// reading every component a second time for the atlas section.
+	view.IHI = s.ihiViewFromHealth(boardData.Health)
 	view.Diagnostics = s.buildDiagnosticsView()
 	const recordSample = 10
 	if len(view.Diagnostics.Records) > recordSample {

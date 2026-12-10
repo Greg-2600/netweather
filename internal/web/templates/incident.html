@@ -42,7 +42,7 @@
       {{if .Attribution}}
       <table class="probes" data-testid="attribution">
         <thead>
-          <tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Value</th><th scope="col">Failing</th><th scope="col">Share</th><th scope="col">Score</th></tr>
+          <tr><th scope="col">#</th><th scope="col" data-gloss="kind">Kind</th><th scope="col" data-gloss="value">Value</th><th scope="col" data-gloss="failing">Failing</th><th scope="col" data-gloss="share">Share</th><th scope="col" data-gloss="score">Score</th></tr>
         </thead>
         <tbody>
           {{range .Attribution}}
@@ -64,7 +64,7 @@
       <h2 class="section-title">Affected targets</h2>
       {{if .Targets}}
       <ul class="targets mono" data-testid="incident-targets">
-        {{range .Targets}}<li>{{.}}</li>{{end}}
+        {{range .Targets}}<li data-testid="incident-target" data-target-id="{{.ID}}">{{.Label}} {{template "last-up" .LastUp}}</li>{{end}}
       </ul>
       {{else}}
       <p class="muted">No targets recorded.</p>
@@ -74,7 +74,7 @@
       {{if .Corroboration}}
       <table class="probes" data-testid="incident-corroboration">
         <thead>
-          <tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Place</th><th scope="col">Severity</th><th scope="col">Started</th><th scope="col">Ended</th></tr>
+          <tr><th scope="col" data-gloss="feed">Feed</th><th scope="col" data-gloss="evidence">Evidence</th><th scope="col" data-gloss="kind">Kind</th><th scope="col" data-gloss="place">Place</th><th scope="col" data-gloss="severity">Severity</th><th scope="col" data-gloss="started">Started</th><th scope="col" data-gloss="ended">Ended</th></tr>
         </thead>
         <tbody>
           {{range .Corroboration}}
@@ -98,7 +98,7 @@
       {{if .Archive}}
       <table class="probes" data-testid="incident-probes">
         <thead>
-          <tr><th scope="col">Time</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Class</th><th scope="col">Latency</th><th scope="col">Detail</th></tr>
+          <tr><th scope="col" data-gloss="time">Time</th><th scope="col" data-gloss="state">State</th><th scope="col" data-gloss="stage">Stage</th><th scope="col" data-gloss="class">Class</th><th scope="col" data-gloss="latency">Latency</th><th scope="col" data-gloss="detail">Detail</th></tr>
         </thead>
         <tbody>
           {{range .Archive}}
@@ -142,6 +142,8 @@
       <p><a href="/incidents">← Back to incidents</a></p>
     </article>
   </main>
+  <script src="/static/age.js" defer></script>
+  <script src="/static/tips.js" defer></script>
 </body>
 </html>
 

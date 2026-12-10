@@ -242,8 +242,15 @@ Fuzz targets, implemented:
 - `FuzzParse` (`internal/config`) — arbitrary YAML/TXT must produce a validated file or an error, never a panic. `config.Parse` exists so the parser can be fuzzed without the filesystem.
 - `FuzzRank` (`internal/correlate`) — share stays in [0,1], failures never exceed members, scores are finite and non-negative, ordering is deterministic, and a winner always clears the gates.
 - `FuzzScrubStringIsIdempotent` and `FuzzParseLevel` (`internal/logging`) — redaction is idempotent, and a level parse either succeeds or errors.
+- `FuzzParseCountryAnchors` (`internal/seed`) — arbitrary root-zone text never panics, produces a deterministic sorted list, and every emitted country anchor passes `seed.Validate`; malformed owner labels and nameservers are skipped.
+- `FuzzDecodeJSONBody` (`internal/api`) — arbitrary request bytes either fail cleanly or decode exactly one known-field object; accepted bodies round-trip through JSON and the size cap is enforced.
 
-Each runs for a short time in CI (`.github/workflows/ci.yml`) and locally with `go test -run=^$ -fuzz=<name> ./<package>`.
+All targets run their checked-in seed corpus as part of the normal `go test ./...` run. The older targets also get a short fuzzing pass in CI (`.github/workflows/ci.yml`). To fuzz any target locally for a bounded time:
+
+```sh
+go test -run=^$ -fuzz=FuzzParseCountryAnchors -fuzztime=30s ./internal/seed
+go test -run=^$ -fuzz=FuzzDecodeJSONBody -fuzztime=30s ./internal/api
+```
 
 `rapid` (property-based) is not needed for the attribution scorer: `TestRankRecountsEveryCluster` (`internal/correlate`) generates random failure distributions with the standard library and checks every candidate against an independent recount — `Failing`, `Total`, and `Share` are recomputed from the observations rather than trusted — and checks that a winner exists exactly when some candidate clears the gates and is the highest-scoring one that does. It deliberately does not assert that the winner contains the most failures, because that is false: a 5-of-5 cluster outscores a 6-of-10 cluster while containing fewer failures, and the documented score is the ranking.
 
@@ -416,7 +423,10 @@ What it asserts, and nothing more:
 | `TestKeyboardReachesTiles` | tiles are in the tab order |
 | `TestTargetDetailNavigation` | tile → detail → back works |
 | `TestMobileViewportDoesNotOverflow` | no horizontal overflow at 390 px |
-| `TestAtlasMapFirstHoverAndPin` | `/atlas` renders the combined projection above every detail section, the server-rendered hover card appears on hover, click-to-pin fills the detail panel, unpin restores it, and the page has only same-origin scripts and no external refs |
+| `TestAtlasMapFirstHoverAndPin` | `/atlas` renders the combined projection above every detail section, the server-rendered hover card appears on hover, click-to-pin fills the detail panel, unpin restores it, the page has only same-origin scripts and no external refs, and the removed filter and full-view link stay absent |
+| `TestAtlasStatRailFitsAtPhoneAndDesktop` | hero stat boxes, including the long state labels, verdict, and IHI, stay inside their borders and the viewport at 375px and 1280px, size the long label wider than a short one, and align within each row |
+| `TestAtlasHeaderChipsFitAtPhoneAndDesktop` | the live pill, verdict, health index, version, and board state chips wrap inside their boxes and stay on the page at 1280px, 375px, and 320px |
+| `TestAtlasGlossaryTooltips` | a glossary tip opens on hover and on keyboard focus, closes on Escape, opens on a phone tap, covers a Worst right now reason code, and opening it does not move the decorated element |
 
 It also fails on any `console.error` or uncaught page error, with one documented exception: the deliberate `401` from a failed login, which is asserted by the error box instead.
 
@@ -434,7 +444,8 @@ It also fails on any `console.error` or uncaught page error, with one documented
 | `atlas`, `atlas-projection`, `atlas-pin`, `atlas-unpin` | combined map-first page and pin panel |
 | `atlas-map-country`, `atlas-map-hub`, `atlas-map-corridor`, `atlas-map-line` | markers and links sharing the hero projection |
 | `atlas-group`, `atlas-coverage`, `atlas-incident`, `atlas-feed`, `atlas-ihi`, `atlas-diagnostics` | the detail sections that must stay on one page |
-| `atlas-live`, `atlas-search`, `atlas-detail`, `atlas-detail-close` | live pulse, global filter, and in-page detail dialog |
+| `atlas-live`, `atlas-stat-rail`, `atlas-stat-<state>`, `atlas-verdict-stat`, `atlas-ihi-stat` | live pulse and the hero stat boxes |
+| `atlas-detail`, `atlas-detail-close` | in-page detail dialog |
 | `atlas-corridor-history`, `atlas-corridor-graph` | 24-hour corridor RTT history and baseline markers |
 
 Renaming a test id is a deliberate act; changing a class is not. That asymmetry is the point.
@@ -447,7 +458,7 @@ Renaming a test id is a deliberate act; changing a class is not. That asymmetry 
 
 **Cross-browser.** Chromium is the per-PR gate. **Implemented:** `NETWEATHER_UI_BROWSER` selects the engine (chromium, firefox, or webkit; an unknown value fails loudly), `go run ./internal/devtool ui-all` runs the suite once per engine, and the weekly `browsers` job in `.github/workflows/e2e.yml` installs all three and runs it. A per-PR matrix would triple the gate for near-zero signal on a UI that uses no exotic APIs; a browser-specific bug earns a permanent matrix entry.
 
-**Accessibility.** The suite already asserts accessible names and glyph presence. An offline rules pass in `internal/web/accessibility_test.go` parses the rendered board, login, and incident detail pages and checks one `h1` per page, a first-tab-stop skip link targeting the `main` landmark, `scope="col"` on table headers, labels on visible controls, and RFC3339 `datetime` values on timeline times. It runs with the Go gate, so every change is checked without a browser or network. Triage policy: a rule is promoted only when all three pages pass with additive markup and no visual regression; browser-only perception checks stay in the opt-in Playwright suite. `axe-core` is deliberately not vendored — bundling a script and triaging engine-specific findings would make the default gate slow and non-deterministic.
+**Accessibility.** The suite already asserts accessible names and glyph presence. An offline rules pass in `internal/web/accessibility_test.go` parses the rendered Atlas, board, login, incidents list, incident detail, target detail, map, hubs, world, corridors, coverage, feeds, IHI, and diagnostics pages and checks one `h1` per page, a first-tab-stop skip link targeting the `main` landmark, a `scope` on every table header (`col` for column headings, `row` for row labels), labels on visible controls, and RFC3339 `datetime` values on timeline times. It runs with the Go gate, so every change is checked without a browser or network. Triage policy: a rule is promoted only when all fourteen pages pass with additive markup and no visual regression; browser-only perception checks stay in the opt-in Playwright suite. `axe-core` is deliberately not vendored — bundling a script and triaging engine-specific findings would make the default gate slow and non-deterministic.
 
 **Cost.** A few seconds locally for the suite, ~40 s in CI including browser install. Acceptable for what it catches.
 
@@ -522,6 +533,7 @@ Always `-race -covermode=atomic`. Coverage is uploaded per-PR and diffed, so a P
 | build | `devtool build` (static, `-trimpath`, version stamped via ldflags) | ✅ |
 | reproducibility | `devtool repro`: two builds of the same revision, identical SHA-256 | ✅ |
 | release | `devtool snapshot`: five platforms + `SHA256SUMS`, tags only | ✅ (tags) |
+| CI image | `image-build` on pull requests (build only, no push); `image-publish` on `main` pushes `ghcr.io/<owner>/netweather:sha-<commit>` and `:main` with `GITHUB_TOKEN` (`docs/IMAGE.md` §6.1) | ✅ (PR build) / publish on `main` |
 | image scan | `grype` on the release image; `hadolint` on both Dockerfiles (`.hadolint.yaml` explains its two ignores) | ✅ |
 | sbom + sign | `syft`, `cosign` | ✅ |
 | integration | fake internet | ✅ |
