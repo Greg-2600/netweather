@@ -2402,6 +2402,22 @@ func (m sseStates) list() []sseState {
 }
 
 func (s *server) streamSnapshot(ctx context.Context) (sseStates, error) {
+	// A live delta only carries identity and confirmed state. A Source that
+	// offers the narrow read is preferred so the always-on event tracker does
+	// not run the board's certificate, logo, DNS and detail joins once per
+	// agent batch. Sources without it keep working through the full snapshot.
+	if src, ok := s.deps.Source.(board.StateSource); ok {
+		rows, err := src.StateSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(sseStates, len(rows))
+		for _, t := range rows {
+			out[t.Host] = s.sseState(t.Host, t.Name, t.State, t.Since)
+		}
+		return out, nil
+	}
+
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -2409,17 +2425,22 @@ func (s *server) streamSnapshot(ctx context.Context) (sseStates, error) {
 
 	out := make(sseStates, len(targets))
 	for _, t := range targets {
-		state := sseState{
-			Target: t.Host, Name: t.Name, State: string(t.State),
-			Text: t.State.Text(), Glyph: t.State.Glyph(), Class: t.State.CSSClass(),
-			Vantage: s.vantage(),
-		}
-		if !t.Since.IsZero() {
-			state.Since = t.Since.UTC().Format(time.RFC3339)
-		}
-		out[t.Host] = state
+		out[t.Host] = s.sseState(t.Host, t.Name, t.State, t.Since)
 	}
 	return out, nil
+}
+
+// sseState builds the wire shape shared by the narrow and full snapshot paths.
+func (s *server) sseState(host, name string, st state.State, since time.Time) sseState {
+	item := sseState{
+		Target: host, Name: name, State: string(st),
+		Text: st.Text(), Glyph: st.Glyph(), Class: st.CSSClass(),
+		Vantage: s.vantage(),
+	}
+	if !since.IsZero() {
+		item.Since = since.UTC().Format(time.RFC3339)
+	}
+	return item
 }
 
 func (s *server) vantage() string {
