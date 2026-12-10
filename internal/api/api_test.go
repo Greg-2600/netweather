@@ -21,6 +21,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/api"
 	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/probe"
@@ -3675,22 +3676,30 @@ type fakeCorridors struct {
 	err      error
 }
 
-func (f *fakeCorridors) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeCorridors) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.statuses, f.err
 }
 
-func newCorridorsHandler(t *testing.T, reader api.CorridorReader) http.Handler {
+type fakeCorridorPlans map[string]corridor.Plan
+
+func (f fakeCorridorPlans) CorridorPlans(context.Context) map[string]corridor.Plan { return f }
+
+func newCorridorsHandler(t *testing.T, reader api.CorridorReader, plans ...api.CorridorPlanReader) http.Handler {
 	t.Helper()
 
+	deps := api.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Corridors: reader,
+		Version:   "test",
+		Commit:    "deadbeef",
+		StartedAt: time.Now(),
+	}
+	if len(plans) > 0 {
+		deps.CorridorPlans = plans[0]
+	}
 	h, err := api.New(
 		api.Config{Listen: "127.0.0.1:2600", Token: testToken},
-		api.Deps{
-			Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-			Corridors: reader,
-			Version:   "test",
-			Commit:    "deadbeef",
-			StartedAt: time.Now(),
-		},
+		deps,
 	)
 	if err != nil {
 		t.Fatalf("api.New: %v", err)
@@ -3705,6 +3714,8 @@ func TestCorridorsAPI(t *testing.T) {
 	latest := store.CorridorSample{
 		CorridorID: "nyc-lon", TS: started.Add(time.Hour),
 		RTTMS: 82.5, Loss: 0, OK: true,
+		Vantage: "tor:US", Series: "tor:US|us-nyc.example:443,uk-lon.example:443",
+		NearMS: 20.5, FarMS: 103,
 	}
 	open := store.CorridorEvent{
 		ID: "ce-1", CorridorID: "nyc-lon", Kind: "rtt_step",
@@ -3716,7 +3727,13 @@ func TestCorridorsAPI(t *testing.T) {
 		{Corridor: store.Corridor{ID: "lon-sin", From: "LON", To: "SIN"}},
 	}}
 
-	rec := do(newCorridorsHandler(t, reader), http.MethodGet, "/api/v1/corridors", testToken)
+	plans := fakeCorridorPlans{
+		"nyc-lon": {
+			Endpoints: []string{"us-nyc.example:443", "uk-lon.example:443"}, Vantage: "tor:US",
+			Series: "tor:US|us-nyc.example:443,uk-lon.example:443",
+		},
+	}
+	rec := do(newCorridorsHandler(t, reader, plans), http.MethodGet, "/api/v1/corridors", testToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
 	}
@@ -3726,14 +3743,20 @@ func TestCorridorsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var items []struct {
-		ID     string `json:"id"`
-		From   string `json:"from"`
-		To     string `json:"to"`
-		Latest *struct {
-			TS    string  `json:"ts"`
-			RTTMS float64 `json:"rtt_ms"`
-			Loss  float64 `json:"loss"`
-			OK    bool    `json:"ok"`
+		ID      string  `json:"id"`
+		From    string  `json:"from"`
+		To      string  `json:"to"`
+		Vantage string  `json:"vantage"`
+		Near    string  `json:"near"`
+		Far     string  `json:"far"`
+		NearMS  float64 `json:"near_ms"`
+		FarMS   float64 `json:"far_ms"`
+		Latest  *struct {
+			TS     string  `json:"ts"`
+			RTTMS  float64 `json:"rtt_ms"`
+			Loss   float64 `json:"loss"`
+			OK     bool    `json:"ok"`
+			Series string  `json:"series"`
 		} `json:"latest"`
 		OpenEvent *struct {
 			Kind      string `json:"kind"`
@@ -3754,6 +3777,12 @@ func TestCorridorsAPI(t *testing.T) {
 	}
 	if first.Latest == nil || first.Latest.RTTMS != 82.5 || first.Latest.TS != "2026-11-17T11:00:00Z" {
 		t.Fatalf("latest = %+v", first.Latest)
+	}
+	if first.Vantage != "tor:US" || first.Near != "us-nyc.example:443" || first.Far != "uk-lon.example:443" {
+		t.Fatalf("vantage/near/far = %+v", first)
+	}
+	if first.NearMS != 20.5 || first.FarMS != 103 {
+		t.Fatalf("near/far ms = %v/%v", first.NearMS, first.FarMS)
 	}
 	if first.OpenEvent == nil || first.OpenEvent.Kind != "rtt_step" || first.OpenEvent.Detail == "" {
 		t.Fatalf("open_event = %+v", first.OpenEvent)

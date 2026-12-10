@@ -344,6 +344,19 @@ func serve(lg *logging.Logger) error {
 		}
 	}
 
+	// Corridor vantages are resolved once per process. The same resolver feeds
+	// the sampler, the page, and the API, so a fallback is visible rather than
+	// one surface claiming a Tor exit the sampler is not using.
+	corridorResolve := newCorridorVantageResolver(torSpecs, lg).resolve
+	corridorPlans := configuredCorridorPlans(lg, corridorResolve)
+	corridorProbers := newCorridorProberSet(
+		&tcpProber{tcp: probe.NewTCP(netx.New()), timeout: corridorDirectTimeout},
+		torSpecs, torBudgets, lg)
+	corridorHook := corridorRotationHook(st, lg, corridorResolve, corridorProbers, corridorTraceStep(lg))
+	if rotor != nil {
+		rotor.corridors = corridorHook
+	}
+
 	changes := board.NewBroadcast()
 	// One signal stream for the board, one for the incident log: a state change
 	// and an incident opening are different events even when they share a tick.
@@ -528,6 +541,7 @@ func serve(lg *logging.Logger) error {
 		CountryLevels:       st,
 		Corridors:           st,
 		CorridorEndpoints:   configuredCorridorEndpoints(lg),
+		CorridorPlans:       corridorPlans,
 		DNSObservations:     st,
 		Health:              health,
 		Verdict:             globalVerdict,
@@ -624,6 +638,7 @@ func serve(lg *logging.Logger) error {
 		Maintenance:     st,
 		Corroboration:   st,
 		Corridors:       st,
+		CorridorPlans:   corridorPlans,
 		IHI:             health,
 		Verdict:         globalVerdict,
 		Scopes:          st,
@@ -727,7 +742,8 @@ func serve(lg *logging.Logger) error {
 	}
 	go configLoop(ctx, st, ag, lg.Logger, reloadState, work)
 	go enrichmentLoop(ctx, st, lg)
-	go corridorLoop(ctx, st, ag.Paused, lg, corridorTraceStep(lg))
+	go corridorLoopWithTor(ctx, st, ag.Paused, lg, corridorTraceStep(lg),
+		corridorResolve, corridorProbers, rotor != nil)
 
 	go func() {
 		<-ctx.Done()
@@ -2101,6 +2117,114 @@ func (f corridorEndpointsFunc) CorridorEndpoints(ctx context.Context) map[string
 	return f(ctx)
 }
 
+// corridorPlanFunc adapts a config reader to web.CorridorPlans and
+// api.CorridorPlans.
+type corridorPlanFunc func(context.Context) map[string]corridor.Plan
+
+func (f corridorPlanFunc) CorridorPlans(ctx context.Context) map[string]corridor.Plan {
+	return f(ctx)
+}
+
+// corridorVantageResolver resolves a corridor's via once and keeps that answer
+// for the process life, so the sampler and the page cannot disagree. A tor:CC
+// request that this deployment cannot satisfy falls back to direct and logs the
+// fallback once: the page then says "Direct from monitor" rather than claiming a
+// Tor exit it is not using.
+type corridorVantageResolver struct {
+	available map[string]string // upper-case country -> vantage id
+	lg        *logging.Logger
+	mu        sync.Mutex
+	resolved  map[string]string
+	logged    map[string]bool
+}
+
+func newCorridorVantageResolver(specs []torSpec, lg *logging.Logger) *corridorVantageResolver {
+	available := make(map[string]string, len(specs))
+	for _, spec := range specs {
+		if spec.Country != "" {
+			available[strings.ToUpper(spec.Country)] = spec.ID
+		}
+	}
+	return &corridorVantageResolver{
+		available: available, lg: lg,
+		resolved: make(map[string]string), logged: make(map[string]bool),
+	}
+}
+
+func (r *corridorVantageResolver) resolve(c config.Corridor) string {
+	via := strings.TrimSpace(c.Via)
+	key := c.ID
+	if key == "" {
+		key = via
+	}
+	r.mu.Lock()
+	if vantage, ok := r.resolved[key]; ok {
+		r.mu.Unlock()
+		return vantage
+	}
+	r.mu.Unlock()
+
+	vantage := "direct"
+	if strings.HasPrefix(strings.ToLower(via), "tor:") {
+		cc := strings.ToUpper(strings.TrimSpace(via[len("tor:"):]))
+		if _, ok := r.available[cc]; ok {
+			vantage = "tor:" + cc
+		} else if r.lg != nil {
+			r.mu.Lock()
+			if !r.logged[key] {
+				r.logged[key] = true
+				r.lg.Info("tor corridor vantage unavailable; sampling direct",
+					"event", "corridor_vantage_fallback", "component", "corridor",
+					"corridor", c.ID, "via", via, "vantage", vantage)
+			}
+			r.mu.Unlock()
+		}
+	}
+
+	r.mu.Lock()
+	r.resolved[key] = vantage
+	r.mu.Unlock()
+	return vantage
+}
+
+func corridorPlansFor(f *config.File, resolve func(config.Corridor) string) map[string]corridor.Plan {
+	if f == nil {
+		return nil
+	}
+	out := make(map[string]corridor.Plan, len(f.Corridors))
+	for _, c := range f.Corridors {
+		vantage := resolve(c)
+		out[c.ID] = corridor.Plan{
+			Endpoints: append([]string(nil), c.Endpoints...),
+			Vantage:   vantage,
+			Series:    corridor.Series(vantage, c.Endpoints),
+		}
+	}
+	return out
+}
+
+func configuredCorridorPlans(lg *logging.Logger, resolve func(config.Corridor) string) corridorPlanFunc {
+	return func(context.Context) map[string]corridor.Plan {
+		f, err := configuredFile()
+		if err != nil {
+			if lg != nil {
+				lg.Warn("corridor plan config unavailable",
+					"event", "corridor_plan_config_failed", "component", "http", "error", err)
+			}
+			return nil
+		}
+		return corridorPlansFor(f, resolve)
+	}
+}
+
+func corridorSeriesMap(plans map[string]corridor.Plan) map[string]string {
+	out := make(map[string]string, len(plans))
+	for id, plan := range plans {
+		out[id] = plan.Series
+	}
+	return out
+}
+
 // configuredCorridorEndpoints reads the active corridor config on each page
 // render, so a reload cannot leave the UI naming stale endpoints. A read failure
 // leaves the page with its labels rather than invented hosts, and is logged
@@ -2186,6 +2310,20 @@ func formatTraceHops(res probe.TraceResult) string {
 }
 
 func corridorLoop(ctx context.Context, st *store.Store, paused func() bool, lg *logging.Logger, traceStep func(context.Context, string) (string, error)) {
+	resolve := newCorridorVantageResolver(nil, lg).resolve
+	corridorLoopWithTor(ctx, st, paused, lg, traceStep, resolve,
+		newCorridorProberSet(&tcpProber{tcp: probe.NewTCP(netx.New()), timeout: corridorDirectTimeout}, nil, nil, lg),
+		false)
+}
+
+// corridorLoopWithTor samples direct corridors every five minutes and, in
+// pinned-sidecar mode, Tor corridors through their own budgeted SOCKS dial. In
+// rotation mode the rotor owns the Tor corridors and calls its corridor hook
+// during each country's turn, so this loop skips them.
+func corridorLoopWithTor(ctx context.Context, st *store.Store, paused func() bool, lg *logging.Logger,
+	traceStep func(context.Context, string) (string, error),
+	resolve func(config.Corridor) string, probers *corridorProberSet, rotating bool,
+) {
 	provider := func() ([]config.Corridor, error) {
 		f, err := configuredFile()
 		if err != nil {
@@ -2193,8 +2331,7 @@ func corridorLoop(ctx context.Context, st *store.Store, paused func() bool, lg *
 		}
 		return f.Corridors, nil
 	}
-
-	prober := &tcpProber{tcp: probe.NewTCP(netx.New())}
+	recorder := &corridorRecorder{st: st, lg: lg, traceStep: traceStep, paused: paused}
 
 	run := func() {
 		if paused != nil && paused() {
@@ -2221,7 +2358,20 @@ func corridorLoop(ctx context.Context, st *store.Store, paused func() bool, lg *
 			return
 		}
 
-		statuses, err := st.CorridorStatus(ctx)
+		plans := make(map[string]corridor.Plan, len(corridors))
+		for _, c := range corridors {
+			vantage := resolve(c)
+			plans[c.ID] = corridor.Plan{
+				Endpoints: append([]string(nil), c.Endpoints...),
+				Vantage:   vantage,
+				Series:    corridor.Series(vantage, c.Endpoints),
+			}
+		}
+
+		now := time.Now().UTC()
+		recorder.closeStaleSeries(ctx, now, plans)
+
+		statuses, err := st.CorridorStatus(ctx, corridorSeriesMap(plans))
 		if err != nil {
 			lg.Warn("corridor status failed",
 				"event", "corridor_status_failed", "component", "corridor", "error", err)
@@ -2234,84 +2384,29 @@ func corridorLoop(ctx context.Context, st *store.Store, paused func() bool, lg *
 			}
 		}
 
-		now := time.Now().UTC()
 		for _, c := range corridors {
 			if ctx.Err() != nil {
 				return
 			}
-
-			sample := corridor.Measure(ctx, c.Endpoints, prober)
-			if err := st.RecordCorridorSample(ctx, store.CorridorSample{
-				CorridorID: c.ID, TS: sample.TS, RTTMS: sample.RTTMS,
-				Loss: sample.Loss, OK: sample.OK,
-			}); err != nil {
-				lg.Warn("corridor sample write failed",
-					"event", "corridor_sample_failed", "component", "corridor",
-					"corridor", c.ID, "error", err)
+			plan, ok := plans[c.ID]
+			if !ok {
 				continue
 			}
-
-			stored, err := st.CorridorSamples(ctx, c.ID, now.Add(-corridor.Window))
-			if err != nil {
-				lg.Warn("corridor history read failed",
-					"event", "corridor_history_failed", "component", "corridor",
-					"corridor", c.ID, "error", err)
+			// Rotation samples its own Tor countries during their turn.
+			if rotating && plan.Vantage != "direct" {
 				continue
 			}
-			history := make([]corridor.Sample, 0, len(stored))
-			for _, s := range stored {
-				history = append(history, corridor.Sample{
-					TS: s.TS, RTTMS: s.RTTMS, Loss: s.Loss, OK: s.OK,
-				})
+			prober, budgeted := probers.proberFor(plan.Vantage)
+			if prober == nil {
+				continue
 			}
-
-			verdict := corridor.Evaluate(history)
-			openEvent, wasOpen := open[c.ID]
-
-			switch {
-			case verdict.Step && !wasOpen:
-				// One trace per step change, and only here: a walk touches ~30
-				// third-party routers, so it is evidence captured once rather
-				// than a scheduled action (DESIGN.md §9, §9.1).
-				trace := ""
-				if traceStep != nil && len(c.Endpoints) > 1 {
-					text, err := traceStep(ctx, c.Endpoints[1])
-					if err != nil {
-						lg.Debug("corridor trace unavailable",
-							"event", "corridor_trace_failed", "component", "corridor",
-							"corridor", c.ID, "error", err)
-					} else {
-						trace = text
-					}
-				}
-				event := store.CorridorEvent{
-					ID:         fmt.Sprintf("ce-%d-%s", now.UnixMilli(), c.ID),
-					CorridorID: c.ID, Kind: verdict.Kind,
-					StartedAt: now, Detail: verdict.Detail, Trace: trace,
-				}
-				if err := st.OpenCorridorEvent(ctx, event); err != nil {
-					lg.Warn("corridor event write failed",
-						"event", "corridor_event_failed", "component", "corridor",
-						"corridor", c.ID, "error", err)
-					continue
-				}
-				open[c.ID] = event
-				lg.Warn("corridor step change",
-					"event", "corridor_step", "component", "corridor",
-					"corridor", c.ID, "from", c.From, "to", c.To,
-					"kind", verdict.Kind, "detail", verdict.Detail)
-			case !verdict.Step && wasOpen:
-				if err := st.CloseCorridorEvent(ctx, c.ID, now); err != nil {
-					lg.Warn("corridor event close failed",
-						"event", "corridor_event_close_failed", "component", "corridor",
-						"corridor", c.ID, "error", err)
-					continue
-				}
-				delete(open, c.ID)
-				lg.Info("corridor recovered",
-					"event", "corridor_recovered", "component", "corridor",
-					"corridor", c.ID, "kind", openEvent.Kind)
+			if budgeted && probers.exhausted(plan.Vantage) {
+				lg.Debug("corridor skipped; tor vantage budget exhausted",
+					"event", "corridor_budget_exhausted", "component", "corridor",
+					"corridor", c.ID, "vantage", plan.Vantage)
+				continue
 			}
+			recorder.record(ctx, c, plan, prober, open)
 		}
 	}
 
@@ -2329,15 +2424,298 @@ func corridorLoop(ctx context.Context, st *store.Store, paused func() bool, lg *
 	}
 }
 
+// Corridor attempt timeouts: a Tor circuit can legitimately take longer to
+// build than a direct connect, while the direct value stays the existing 5s.
+const (
+	corridorDirectTimeout = 5 * time.Second
+	corridorTorTimeout    = 10 * time.Second
+	corridorTorTurnBudget = 90 * time.Second
+)
+
+// corridorProberSet holds the direct prober and one budgeted SOCKS prober per
+// Tor vantage. The same bytecap.Budget is shared with that vantage's ordinary
+// probes, so corridor connects stay inside its existing daily allowance.
+type corridorProberSet struct {
+	direct    corridor.Prober
+	byVantage map[string]corridor.Prober
+	budgets   map[string]*bytecap.Budget
+}
+
+func newCorridorProberSet(direct corridor.Prober, specs []torSpec, budgets []*bytecap.Budget, lg *logging.Logger) *corridorProberSet {
+	set := &corridorProberSet{
+		direct:    direct,
+		byVantage: make(map[string]corridor.Prober, len(specs)),
+		budgets:   make(map[string]*bytecap.Budget, len(specs)),
+	}
+	for i, spec := range specs {
+		if spec.Country == "" || i >= len(budgets) || budgets[i] == nil {
+			continue
+		}
+		dial, err := netx.Socks5(spec.Socks)
+		if err != nil {
+			if lg != nil {
+				lg.Warn("corridor tor dial unavailable",
+					"event", "corridor_tor_dial_failed", "component", "corridor",
+					"vantage", spec.ID, "error", err)
+			}
+			continue
+		}
+		budget := budgets[i]
+		tcp := probe.NewTCPWithDial(probe.DialFunc(budget.Wrap(dial)))
+		vantage := "tor:" + strings.ToUpper(spec.Country)
+		set.byVantage[vantage] = &tcpProber{tcp: tcp, timeout: corridorTorTimeout}
+		set.budgets[vantage] = budget
+	}
+	return set
+}
+
+// proberFor returns a prober and whether it is a budgeted Tor vantage.
+func (s *corridorProberSet) proberFor(vantage string) (corridor.Prober, bool) {
+	if s == nil {
+		return nil, false
+	}
+	if vantage == "" || vantage == "direct" {
+		return s.direct, false
+	}
+	prober, ok := s.byVantage[vantage]
+	if !ok {
+		return nil, false
+	}
+	return prober, true
+}
+
+func (s *corridorProberSet) exhausted(vantage string) bool {
+	budget := s.budgets[vantage]
+	return budget != nil && budget.Exhausted()
+}
+
+// corridorRecorder owns the shared "record, compare with the current series,
+// open or close one event, capture at most one trace" path for the direct loop
+// and the rotation hook.
+type corridorRecorder struct {
+	st        *store.Store
+	lg        *logging.Logger
+	traceStep func(context.Context, string) (string, error)
+	paused    func() bool
+}
+
+func (r *corridorRecorder) record(ctx context.Context, c config.Corridor, plan corridor.Plan, prober corridor.Prober, open map[string]store.CorridorEvent) {
+	if r.paused != nil && r.paused() {
+		return
+	}
+	if prober == nil {
+		return
+	}
+
+	sample := corridor.Measure(ctx, c.Endpoints, prober)
+	if ctx.Err() != nil {
+		r.lg.Debug("corridor sample abandoned; vantage context ended",
+			"event", "corridor_sample_abandoned", "component", "corridor",
+			"corridor", c.ID, "vantage", plan.Vantage)
+		return
+	}
+	if sample.VantageDown {
+		r.lg.Warn("corridor vantage down; no sample recorded",
+			"event", "corridor_vantage_down", "component", "corridor",
+			"corridor", c.ID, "vantage", plan.Vantage)
+		return
+	}
+
+	if err := r.st.RecordCorridorSample(ctx, store.CorridorSample{
+		CorridorID: c.ID, TS: sample.TS, RTTMS: sample.RTTMS,
+		Loss: sample.Loss, OK: sample.OK,
+		Vantage: plan.Vantage, Series: plan.Series,
+		NearMS: sample.NearMS, FarMS: sample.FarMS,
+	}); err != nil {
+		r.lg.Warn("corridor sample write failed",
+			"event", "corridor_sample_failed", "component", "corridor",
+			"corridor", c.ID, "error", err)
+		return
+	}
+
+	stored, err := r.st.CorridorSamples(ctx, c.ID, sample.TS.Add(-corridor.Window), plan.Series)
+	if err != nil {
+		r.lg.Warn("corridor history read failed",
+			"event", "corridor_history_failed", "component", "corridor",
+			"corridor", c.ID, "error", err)
+		return
+	}
+	history := make([]corridor.Sample, 0, len(stored))
+	for _, s := range stored {
+		history = append(history, corridor.Sample{
+			TS: s.TS, RTTMS: s.RTTMS, Loss: s.Loss, OK: s.OK,
+		})
+	}
+
+	verdict := corridor.Evaluate(history)
+	openEvent, wasOpen := open[c.ID]
+	now := sample.TS
+
+	switch {
+	case verdict.Step && !wasOpen:
+		// One trace per step change, and only here: a walk touches ~30
+		// third-party routers, so it is evidence captured once rather than a
+		// scheduled action (DESIGN.md §9, §9.1). A walk cannot run through
+		// SOCKS, so a Tor corridor opens the event without one.
+		trace := ""
+		if plan.Vantage != "direct" {
+			r.lg.Debug("trace not captured: tor vantage",
+				"event", "corridor_trace_skipped", "component", "corridor",
+				"corridor", c.ID, "vantage", plan.Vantage)
+		} else if r.traceStep != nil && len(c.Endpoints) > 1 {
+			text, err := r.traceStep(ctx, c.Endpoints[1])
+			if err != nil {
+				r.lg.Debug("corridor trace unavailable",
+					"event", "corridor_trace_failed", "component", "corridor",
+					"corridor", c.ID, "error", err)
+			} else {
+				trace = text
+			}
+		}
+		event := store.CorridorEvent{
+			ID:         fmt.Sprintf("ce-%d-%s", now.UnixMilli(), c.ID),
+			CorridorID: c.ID, Kind: verdict.Kind,
+			StartedAt: now, Detail: verdict.Detail, Trace: trace,
+		}
+		if err := r.st.OpenCorridorEvent(ctx, event); err != nil {
+			r.lg.Warn("corridor event write failed",
+				"event", "corridor_event_failed", "component", "corridor",
+				"corridor", c.ID, "error", err)
+			return
+		}
+		if open != nil {
+			open[c.ID] = event
+		}
+		r.lg.Warn("corridor step change",
+			"event", "corridor_step", "component", "corridor",
+			"corridor", c.ID, "from", c.From, "to", c.To, "vantage", plan.Vantage,
+			"kind", verdict.Kind, "detail", verdict.Detail)
+	case !verdict.Step && wasOpen:
+		if err := r.st.CloseCorridorEvent(ctx, c.ID, now); err != nil {
+			r.lg.Warn("corridor event close failed",
+				"event", "corridor_event_close_failed", "component", "corridor",
+				"corridor", c.ID, "error", err)
+			return
+		}
+		if open != nil {
+			delete(open, c.ID)
+		}
+		r.lg.Info("corridor recovered",
+			"event", "corridor_recovered", "component", "corridor",
+			"corridor", c.ID, "kind", openEvent.Kind)
+	}
+}
+
+// closeStaleSeries closes an open event whose newest evidence belongs to an
+// older series. A series change (endpoint or effective vantage) is a new
+// baseline, so leaving the old event open would mix two different paths.
+func (r *corridorRecorder) closeStaleSeries(ctx context.Context, now time.Time, plans map[string]corridor.Plan) {
+	statuses, err := r.st.CorridorStatus(ctx)
+	if err != nil {
+		r.lg.Warn("corridor status failed",
+			"event", "corridor_status_failed", "component", "corridor", "error", err)
+		return
+	}
+	for _, status := range statuses {
+		if status.Open == nil {
+			continue
+		}
+		plan, ok := plans[status.Corridor.ID]
+		if !ok {
+			continue
+		}
+		if status.Latest != nil && status.Latest.Series == plan.Series {
+			continue
+		}
+		if err := r.st.CloseCorridorEvent(ctx, status.Corridor.ID, now); err != nil {
+			r.lg.Warn("corridor event close failed",
+				"event", "corridor_event_close_failed", "component", "corridor",
+				"corridor", status.Corridor.ID, "error", err)
+			continue
+		}
+		r.lg.Info("corridor series changed; old event closed",
+			"event", "corridor_series_switch", "component", "corridor",
+			"corridor", status.Corridor.ID, "series", plan.Series)
+	}
+}
+
+// corridorRotationHook samples every corridor pinned to the country whose turn
+// the rotor just verified. It runs synchronously and bounded so the agent still
+// gets most of the slot; a corridor not reached before the 90-second deadline is
+// skipped for this turn, never recorded with a short attempt count.
+func corridorRotationHook(st *store.Store, lg *logging.Logger,
+	resolve func(config.Corridor) string, probers *corridorProberSet,
+	traceStep func(context.Context, string) (string, error),
+) func(context.Context, string) {
+	return func(ctx context.Context, cc string) {
+		if ctx.Err() != nil {
+			return
+		}
+		f, err := configuredFile()
+		if err != nil {
+			lg.Warn("corridor config unavailable",
+				"event", "corridor_config_failed", "component", "corridor", "error", err)
+			return
+		}
+		plans := corridorPlansFor(f, resolve)
+		want := "tor:" + strings.ToUpper(strings.TrimSpace(cc))
+		recorder := &corridorRecorder{st: st, lg: lg, traceStep: traceStep}
+
+		now := time.Now().UTC()
+		recorder.closeStaleSeries(ctx, now, plans)
+		statuses, err := st.CorridorStatus(ctx, corridorSeriesMap(plans))
+		if err != nil {
+			lg.Warn("corridor status failed",
+				"event", "corridor_status_failed", "component", "corridor", "error", err)
+			return
+		}
+		open := make(map[string]store.CorridorEvent, len(statuses))
+		for _, status := range statuses {
+			if status.Open != nil {
+				open[status.Corridor.ID] = *status.Open
+			}
+		}
+
+		turnCtx, cancel := context.WithTimeout(ctx, corridorTorTurnBudget)
+		defer cancel()
+		for _, c := range f.Corridors {
+			if turnCtx.Err() != nil {
+				return
+			}
+			plan, ok := plans[c.ID]
+			if !ok || plan.Vantage != want {
+				continue
+			}
+			prober, budgeted := probers.proberFor(plan.Vantage)
+			if prober == nil {
+				continue
+			}
+			if budgeted && probers.exhausted(plan.Vantage) {
+				lg.Debug("corridor skipped; tor vantage budget exhausted",
+					"event", "corridor_budget_exhausted", "component", "corridor",
+					"corridor", c.ID, "vantage", plan.Vantage)
+				continue
+			}
+			recorder.record(turnCtx, c, plan, prober, open)
+		}
+	}
+}
+
 // tcpProber adapts the TCP instrument to the corridor Prober seam, so the
 // detection package needs no probe dependency.
 type tcpProber struct {
-	tcp *probe.TCP
+	tcp     *probe.TCP
+	timeout time.Duration
 }
 
 func (p *tcpProber) Probe(ctx context.Context, address string) (time.Duration, bool) {
 	if p == nil || p.tcp == nil {
 		return 0, false
+	}
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
 	}
 	res := p.tcp.Do(ctx, address)
 	if res.Failed() {

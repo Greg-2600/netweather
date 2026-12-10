@@ -44,11 +44,15 @@ type File struct {
 
 // Corridor is one operator-defined path pair (DESIGN.md §9). Endpoints are
 // host:port strings; the corridor samples them with TCP, which works in a
-// container without raw sockets.
+// container without raw sockets. Endpoint order is meaningful: endpoints[0] is
+// the near anchor in the From city and endpoints[1] is the far anchor in the To
+// city. Via optionally selects the vantage: "" or "direct" samples from the
+// monitor host; "tor:CC" samples through a Tor exit pinned to that country.
 type Corridor struct {
 	ID        string   `yaml:"id"`
 	From      string   `yaml:"from"`
 	To        string   `yaml:"to"`
+	Via       string   `yaml:"via"`
 	Endpoints []string `yaml:"endpoints"`
 }
 
@@ -541,6 +545,7 @@ func validateCorridor(c *Corridor) error {
 	c.ID = strings.ToLower(strings.TrimSpace(c.ID))
 	c.From = strings.TrimSpace(c.From)
 	c.To = strings.TrimSpace(c.To)
+	c.Via = strings.TrimSpace(c.Via)
 
 	if c.ID == "" {
 		return errors.New("id is required")
@@ -550,6 +555,19 @@ func validateCorridor(c *Corridor) error {
 	}
 	if c.From == "" || c.To == "" {
 		return errors.New("from and to are required")
+	}
+	switch {
+	case c.Via == "":
+	case strings.EqualFold(c.Via, "direct"):
+		c.Via = "direct"
+	case strings.HasPrefix(strings.ToLower(c.Via), "tor:"):
+		cc := strings.ToUpper(strings.TrimSpace(c.Via[len("tor:"):]))
+		if len(cc) != 2 || !alphaUpper(cc) {
+			return fmt.Errorf("via %q must be empty, \"direct\", or \"tor:CC\" with a two-letter country code", c.Via)
+		}
+		c.Via = "tor:" + cc
+	default:
+		return fmt.Errorf("via %q must be empty, \"direct\", or \"tor:CC\" with a two-letter country code", c.Via)
 	}
 	if len(c.Endpoints) != 2 {
 		return fmt.Errorf("needs exactly two endpoints, got %d", len(c.Endpoints))
@@ -610,6 +628,18 @@ func alphaLower(s string) bool {
 	}
 	for _, r := range s {
 		if r < 'a' || r > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func alphaUpper(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < 'A' || r > 'Z' {
 			return false
 		}
 	}

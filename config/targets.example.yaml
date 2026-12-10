@@ -128,8 +128,12 @@ targets:
   #   tier: 3
   #   interval_s: 120
 # Corridors (DESIGN.md §9) are an operator-defined pair of in-region endpoints,
-# sampled with TCP every five minutes. A step change is judged against the
-# corridor's own six-hour baseline and must persist for two samples.
+# sampled with TCP every five minutes. endpoints[0] is the near anchor in the
+# from city, endpoints[1] is the far anchor in the to city. `via` is optional:
+# empty or "direct" samples from the monitor host, "tor:CC" samples through a
+# Tor exit pinned to that country when this deployment runs it. A step change is
+# judged against the corridor's own six-hour baseline and must persist for two
+# samples.
 #
 # There is no shipped default list: inventing endpoints would fabricate the
 # measurement. Provide two hosts you can reach on 80 or 443, one at each end.
@@ -137,4 +141,5 @@ targets:
 #   - id: nyc-lon
 #     from: NYC
 #     to: LON
+#     via: tor:US
 #     endpoints: ["anchor.us.example:443", "anchor.uk.example:443"]

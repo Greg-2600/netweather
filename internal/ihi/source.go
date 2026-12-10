@@ -36,7 +36,7 @@ type Store interface {
 	Coverage(ctx context.Context, vantageID string, now time.Time) (store.Coverage, error)
 	StateCounts(ctx context.Context, vantageID string) (map[state.State]int, error)
 	ExternalEvents(ctx context.Context, limit int) ([]store.ExternalEvent, error)
-	CorridorStatus(ctx context.Context) ([]store.CorridorStatus, error)
+	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
 	RecentDNSDivergences(ctx context.Context, limit int) ([]store.DNSDivergenceRecord, error)
 	// FeedStates is how the index knows whether the external evidence is
 	// current. A dead feed must be dropped rather than scored as quiet

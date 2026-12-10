@@ -20,6 +20,28 @@ func targetByID(t *testing.T, f *config.File, id string) *config.Target {
 	return nil
 }
 
+func TestFieldtrialCorridorsUseAtlasAnchors(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+	for _, c := range f.Corridors {
+		if len(c.Endpoints) != 2 {
+			t.Fatalf("%s has %d endpoints, want near and far", c.ID, len(c.Endpoints))
+		}
+		for i, endpoint := range c.Endpoints {
+			if !strings.Contains(endpoint, ".anchors.atlas.ripe.net:443") {
+				t.Fatalf("%s endpoint %d = %q, want a RIPE Atlas anchor on 443", c.ID, i, endpoint)
+			}
+		}
+		if !strings.HasPrefix(c.Via, "tor:") || len(c.Via) != len("tor:CC") {
+			t.Fatalf("%s via = %q, want a Tor exit country", c.ID, c.Via)
+		}
+	}
+}
+
 func TestFieldtrialFileIsTheFullFleet(t *testing.T) {
 	t.Parallel()
 

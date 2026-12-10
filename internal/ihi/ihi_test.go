@@ -153,7 +153,7 @@ func (f *fakeStore) ExternalEvents(context.Context, int) ([]store.ExternalEvent,
 	return f.events, f.err
 }
 
-func (f *fakeStore) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeStore) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.corridors, f.err
 }
 
@@ -370,7 +370,7 @@ type readErrorStore struct {
 	err error
 }
 
-func (r *readErrorStore) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (r *readErrorStore) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return nil, r.err
 }
 

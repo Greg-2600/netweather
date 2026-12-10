@@ -66,7 +66,7 @@ The honest table. Every row is a way the tool can lie.
 | `tcpping` | NAT'd TCP SYN; `RST` from a closed port still proves reachability | none | — |
 | `ntp` | UDP 123 out through NAT | Some networks block outbound 123 | Report `EGRESS_BLOCKED_123`, never `DOWN` |
 | `trace` | First hop is the bridge gateway; ICMP time-exceeded is conntrack-translated | Truncated traces look like a broken path | Label hop 0; treat "stopped after hop 1" as a container artifact (§8) |
-| `corridor` | Two in-region endpoints, both egress from the same box | Corridor is a path *from you*, not a cable measurement | Already stated in `DESIGN.md` §9 |
+| `corridor` | Near and far anchors reached from the same vantage (monitor or one Tor exit) | The path estimate is the absolute difference of the two medians, not a cable measurement | Already stated in `DESIGN.md` §9 |
 | Tor `socks5` | Container → `tor:9050` over TCP | A `127.0.0.1:9050` torrc is unreachable across containers | Bind `0.0.0.0:9050` inside the sidecar (§7) |
 
 ---
@@ -288,6 +288,8 @@ so the monitor probes through the six pinned exits. The optional unpinned
 trusted only after the app verifies the real exit through the matching proxy.
 
 For a country-labelled vantage, one Tor process cannot be steered per stream: `ExitNodes {cc}` is a process-wide setting. The field trial therefore runs six separate client-only sidecars (`tor-de`, `tor-jp`, `tor-au`, `tor-sg`, `tor-cl`, `tor-mx`), each with its own baked torrc and DataDirectory. `NETWEATHER_TOR_VANTAGES` maps each code to that sidecar's SOCKS endpoint. The monitor fetches the exit IP through that hop, then asks the same Tor process's internal control port (`GETINFO ip-to-country/<ip>`) where that address is. Tor's own GeoIP database is authoritative for the label; Cymru still supplies the ASN but its registrar country can disagree with the relay location. The control port stays on `egress` and is never published. One exit with no healthy circuits is skipped; the other continents keep probing.
+
+A rotation deployment uses one process and `NETWEATHER_TOR_EXIT_COUNTRIES`; it defaults to `US,DE,NL,JP,SG,AU,ZA` (BR was replaced because Onionoo showed zero running exits on 2026-12-07, while ZA had ten). Corridor sampling through a Tor vantage is a TCP connect only, with the same near/far subtraction as the direct sampler, and it shares that vantage's existing `NETWEATHER_TOR_DAILY_MB` budget; when the budget is exhausted the corridor tick is skipped rather than recorded. A pinned corridor is sampled every five minutes. A rotation corridor is sampled during the country's turn, after verification and before the agent steps, so with seven countries at five-minute slots one sample arrives about every 35 minutes and two consecutive samples about every 70 minutes.
 
 And one thing to verify, not assume: **DNS must resolve at the exit.** `socks5h://` (remote DNS) is required; `socks5://` resolves locally and defeats the entire vantage. Config validation rejects `socks5://` for a vantage - only `socks5h://` is accepted. The `socks5h` dialer is what guarantees the name is sent to the proxy rather than resolved here; `netweather doctor` does not separately observe the local resolver, because that assertion would need a resolver the doctor controls, and the dialer's form is the enforceable part.
 

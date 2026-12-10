@@ -423,7 +423,11 @@ CREATE TABLE corridor_sample (
     ts           INTEGER NOT NULL,
     rtt_ms       REAL,
     loss         REAL NOT NULL,
-    ok           INTEGER NOT NULL
+    ok           INTEGER NOT NULL,
+    vantage      TEXT NOT NULL DEFAULT 'direct', -- migration 0032: direct or tor:CC
+    series       TEXT NOT NULL DEFAULT '',       -- migration 0032: vantage|near,far
+    near_ms      REAL,                           -- migration 0032: near anchor median
+    far_ms       REAL                            -- migration 0032: far anchor median
 );
 
 CREATE INDEX corridor_sample_recent ON corridor_sample(corridor_id, ts DESC);
@@ -441,7 +445,7 @@ CREATE TABLE corridor_event (
 CREATE INDEX corridor_event_recent ON corridor_event(corridor_id, started_at DESC);
 ```
 
-A corridor removed from the config is disabled, never deleted: its samples and events are history, and a later re-add should not start from nothing. **Migration `0018`** added `corridor_event.trace`, the one traceroute captured when the event opened; it is empty when the walk could not start, never "the path was short".
+A corridor removed from the config is disabled, never deleted: its samples and events are history, and a later re-add should not start from nothing. **Migration `0018`** added `corridor_event.trace`, the one traceroute captured when the event opened; it is empty when the walk could not start, never "the path was short". **Migration `0032`** added `corridor_sample.vantage` (default `direct`), `series` (default `''`), `near_ms`, and `far_ms`. It is additive with no data rewrite and no index change: old rows keep the empty series so they never mix with a new anchor/vantage baseline. The series key is `vantage + "|" + endpoints[0] + "," + endpoints[1]`; readers filter history and the newest sample by the corridor's current series.
 
 **Migration `0026` — operator maintenance windows:**
 
@@ -481,6 +485,8 @@ The row is replaced on every attempt and never stores a request body other than 
 **Migration `0030` — drop the target measurability alias:** `ALTER TABLE target DROP COLUMN measurability`. After migration `0029` copied the old value onto the `local` `target_state` row and every reader and writer moved to `target_state`, the target-level column was only a derived copy that could disagree with the source. No other table, index, or view references it. The pre-migration backup is again the rollback point.
 
 **Migration `0031` — retention indexes:** eight indexes on the columns the retention pass deletes by: `probe_archive(ts)`, `rollup_5m(bucket)`, `rollup_1h(bucket)`, `rollup_1d(bucket)`, `external_event(observed_at)`, `self_check(ts)`, `scope_sample(bucket)`, and `dns_observation(last_seen)`. The rollup tables and `scope_sample` are keyed by target/scope before the bucket, so `WHERE bucket < ?` could not use their primary key and scanned the whole retained window every ten minutes. The other three tables had indexes that led with a different column. The indexes make age-out work proportional to the rows deleted rather than the rows retained; the trade-off is a small per-row storage cost, included in the sizing table in §16. The pre-migration backup is the rollback point.
+
+**Migration `0032` — corridor vantages and series:** four additive columns on `corridor_sample`: `vantage TEXT NOT NULL DEFAULT 'direct'`, `series TEXT NOT NULL DEFAULT ''`, and nullable `near_ms` and `far_ms`. No row is rewritten and no index changes. Existing rows keep `series = ''`, so the first anchor/Tor sample starts a new series instead of joining the old CDN-era line; the detector needs `MinSamples + 2` samples in the new series before a step can fire. The pre-migration backup is the rollback point.
 
 ---
 

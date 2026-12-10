@@ -25,9 +25,10 @@
   <main id="main">
     <h1 class="page-title">Corridors</h1>
     <p class="muted" data-testid="corridors-summary">
-      One row per configured path pair. A step change is judged against the
-      corridor's own six-hour baseline and must persist for two samples; a
-      single spike is noise.
+      One row per configured path pair, timed from near the first city to a
+      server in the second with the local part subtracted. A step change is
+      judged against the corridor's own six-hour baseline and must persist for
+      two samples; a single spike is noise.
     </p>
 
     {{if or .MapPoints .MapLines}}
@@ -85,7 +86,7 @@
     <table class="probes" id="corridor-table" data-testid="corridors">
       <thead>
         <tr>
-          <th scope="col">Corridor</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
+          <th scope="col">Corridor</th><th scope="col">Vantage</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
           <th scope="col">24h</th><th scope="col">Loss</th><th scope="col">Sampled</th><th scope="col">State</th>
           <th scope="col">Since</th><th scope="col">Detail</th>
         </tr>
@@ -97,6 +98,7 @@
             <span class="corridor-name">{{.Name}}</span>
             <span class="muted small corridor-id">{{.ID}}</span>
           </td>
+          <td class="corridor-vantage" title="{{.VantageTitle}}">{{.Vantage}}</td>
           <td class="corridor-path" title="{{.PathTitle}}" aria-label="{{.PathTitle}}">{{.Path}}</td>
           <td class="mono">{{.RTT}}</td>
           <td class="mono">{{.Baseline}}</td>
