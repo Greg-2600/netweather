@@ -144,6 +144,90 @@ func (f *fakeProber) Probe(_ context.Context, address string) (time.Duration, bo
 	return values[i], true
 }
 
+func TestEvaluateIgnoresFailedSamples(t *testing.T) {
+	t.Parallel()
+
+	// A failed sample carries no RTT to compare, so it can never be an rtt
+	// step even when its placeholder RTT differs wildly from the baseline.
+	history := baseSamples(corridor.MinSamples+2, 100, 0)
+	history[len(history)-2] = corridor.Sample{RTTMS: 500, Loss: 0, OK: false}
+	history[len(history)-1] = corridor.Sample{RTTMS: 500, Loss: 0, OK: false}
+
+	if got := corridor.Evaluate(history); got.Step {
+		t.Fatalf("failed samples produced a step: %+v", got)
+	}
+}
+
+func TestEvaluateIgnoresAMoveInsideTheSigmaBand(t *testing.T) {
+	t.Parallel()
+
+	// A noisy baseline has a wide sigma band; a small move inside it is not
+	// a step even though it clears the material floor's percentage.
+	history := baseSamples(corridor.MinSamples+2, 100, 0)
+	for i := 0; i < corridor.MinSamples; i++ {
+		if i%2 == 0 {
+			history[i].RTTMS = 80
+		} else {
+			history[i].RTTMS = 120
+		}
+	}
+	history[len(history)-2] = corridor.Sample{RTTMS: 110, Loss: 0, OK: true}
+	history[len(history)-1] = corridor.Sample{RTTMS: 111, Loss: 0, OK: true}
+
+	if got := corridor.Evaluate(history); got.Step {
+		t.Fatalf("a move inside the sigma band alerted: %+v", got)
+	}
+}
+
+func TestMeasureRejectsAnIncompleteEndpointPair(t *testing.T) {
+	t.Parallel()
+
+	prober := &fakeProber{}
+	for _, endpoints := range [][]string{nil, {"only.example:443"}} {
+		got := corridor.Measure(context.Background(), endpoints, prober)
+		if !got.VantageDown {
+			t.Fatalf("endpoints %v were not flagged as a dead vantage: %+v", endpoints, got)
+		}
+		if got.OK || got.RTTMS != 0 || got.Loss != 0 {
+			t.Fatalf("incomplete endpoints produced a sample: %+v", got)
+		}
+	}
+	if len(prober.calls) != 0 {
+		t.Fatalf("incomplete endpoints still probed %d times", len(prober.calls))
+	}
+}
+
+type cancellingProber struct {
+	cancel context.CancelFunc
+	calls  []string
+}
+
+func (p *cancellingProber) Probe(_ context.Context, address string) (time.Duration, bool) {
+	p.calls = append(p.calls, address)
+	p.cancel()
+	return 20 * time.Millisecond, true
+}
+
+func TestMeasureStopsBetweenEndpointsWhenCancelled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	near, far := "near.example:443", "far.example:443"
+	prober := &cancellingProber{cancel: cancel}
+
+	got := corridor.Measure(ctx, []string{near, far}, prober)
+
+	if len(prober.calls) != 1 || prober.calls[0] != near {
+		t.Fatalf("calls = %v, want only the near endpoint", prober.calls)
+	}
+	if got.VantageDown {
+		t.Fatalf("a successful near attempt was called a dead vantage: %+v", got)
+	}
+	if got.NearMS != 20 || got.FarMS != 0 || got.RTTMS != 0 || got.OK {
+		t.Fatalf("sample = %+v, want the near median and no path estimate", got)
+	}
+}
+
 func TestMeasureAlternatesNearAndFarAndSubtractsTheNearMedian(t *testing.T) {
 	t.Parallel()
 
