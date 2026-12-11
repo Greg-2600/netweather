@@ -261,9 +261,9 @@ record without a separate status-page service or schema migration.
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`) |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
-| Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Planned (Greg, Dec 7, 2026):** show this as a compact list or table with ranks starting at 1, a status pill colored by severity, and a flag beside each name. Use plain language reasons with the raw code in a tooltip, a labeled duration, and a layout that is accessible and works on mobile. |
-| US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Planned (Greg, Dec 7, 2026):** bundle the public domain US state flags locally as optimized SVGs, with the source and license recorded in the notices. Show the state flag for every US hub target wherever country flags appear today, and use official city flags where they are public domain, falling back to the state flag. |
-| Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Planned (Greg, Dec 7, 2026):** add plain language explanations on every technical term, status, reason code, column header, metric and section across the Atlas, each saying what it means and why it matters without jargon. Tips must work on hover, keyboard focus, tap and screen readers, fit the strict CSP, and come from one glossary source so the wording stays consistent. |
+| Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
+| US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
+| Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
 
 OIDC and subscriptions are not present merely because public incident detail
 pages exist. Public incident timeline records, bounded historical uptime, and
@@ -312,7 +312,7 @@ stays open, limited to what the evidence showed.
 ### 7.1 Tor exit rotation: **Implemented (PR #75)**
 
 One Tor process cycles through real exit countries. `NETWEATHER_TOR_EXIT_COUNTRIES`
-defaults to `US,DE,NL,JP,SG,AU,BR`, and `NETWEATHER_TOR_EXIT_SLOT` defaults to
+defaults to `US,DE,NL,JP,SG,AU,ZA`, and `NETWEATHER_TOR_EXIT_SLOT` defaults to
 `5m`. Rotation is country level only, uses Tor's own GeoIP, stores no exit IPs,
 and leaves memory unchanged.
 
@@ -472,8 +472,8 @@ filled cap, an empty calibration, and the per-vantage store read.
 
 | Item | Status |
 |---|---|
-| Corridors on real in-city endpoints ([#159](https://github.com/Greg-2600/netweather/issues/159)) | **Planned:** replace the CDN-fronted websites with servers that really sit in the named cities, RIPE Atlas anchors first as DESIGN.md section 9 already recommends, and require TCP on 80 or 443. Keep corridor ids stable so history continues, handle the baseline change cleanly, add a plain one sentence explanation above the table, show the vantage used for each row, and update DESIGN.md section 9 and the README. |
-| Tor exit use in prod and corridors ([#160](https://github.com/Greg-2600/netweather/issues/160)) | **Planned:** verify in prod that all six pinned Tor exits are up, carrying probe traffic, and producing results, and fix any that sit idle or broken. For corridors, time the path through a pinned exit in or near the "from" region toward an anchor in the "to" region where one fits, otherwise use the direct path labeled honestly, keep the baseline on the same exit and path, and respect docs/ACCEPTABLE_USE.md and the daily byte budget without changing NETWEATHER_DAILY_MB. |
+| Corridors on real in-city endpoints ([#159](https://github.com/Greg-2600/netweather/issues/159)) | **Implemented (PR #163):** field-trial corridors point at RIPE Atlas anchors that sit in the named cities on TCP/443, keep stable ids, and record the near/far path difference with a fresh baseline per endpoint and vantage series, plus the table explanation and per-row vantage column |
+| Tor exit use in prod and corridors ([#160](https://github.com/Greg-2600/netweather/issues/160)) | **Implemented (PR #163):** corridors sample through a pinned Tor exit near the from city where the deployment runs one and otherwise fall back to direct with the label and log stating so, with the baseline bound to the same exit and path; the default rotation list moved from BR to ZA after Onionoo showed zero running BR exits |
 
 ---
 
