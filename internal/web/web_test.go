@@ -1117,6 +1117,93 @@ func TestBoardFeedHealthStatesAreExplicit(t *testing.T) {
 	}
 }
 
+func TestBoardGroupHeaderShowsSectorHealth(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	m := board.NewMemory(
+		board.Target{ID: "a", Name: "A Up", Host: "a.example", Sector: "airline", State: board.StateUp},
+		board.Target{ID: "b", Name: "B Reach", Host: "b.example", Sector: "airline", State: board.StateUpReachability},
+		board.Target{ID: "c", Name: "C Slow", Host: "c.example", Sector: "airline", State: board.StateDegraded},
+		board.Target{ID: "d", Name: "D Down", Host: "d.example", Sector: "airline", State: board.StateDown, Stage: "http", LastUp: now},
+		board.Target{ID: "e", Name: "E Never", Host: "e.example", Sector: "airline", State: board.StateDown, Stage: "http"},
+		board.Target{ID: "f", Name: "F Wall", Host: "f.example", Sector: "airline", State: board.StateBlocked},
+		board.Target{ID: "g", Name: "G New", Host: "g.example", Sector: "dns", State: board.StateUnknown},
+		board.Target{ID: "h", Name: "H Blind", Host: "h.example", Sector: "cloud", State: board.StateBlocked, Measurability: "unmeasurable"},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	// 3 healthy of 4 judged is 75%. The never-up target is not a fifth down,
+	// and the blocked target stays out of the percentage.
+	airline := sectionAfter(page, `data-sector="airline"`)
+	for _, want := range []string{
+		`data-testid="sector-health" title="Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded." data-health="75.0%"`,
+		`data-testid="sector-down">1 down`,
+		`data-testid="sector-blocked">1 blocked`,
+	} {
+		if !strings.Contains(airline, want) {
+			t.Errorf("airline header missing %q\n%s", want, airline)
+		}
+	}
+	if strings.Contains(airline, ">2 down<") {
+		t.Error("the never-up target was counted as down")
+	}
+
+	dns := sectionAfter(page, `data-sector="dns"`)
+	if strings.Contains(dns, `data-testid="sector-health"`) || strings.Contains(dns, `data-health=`) {
+		t.Errorf("a group with no judged targets invented a percentage:\n%s", dns)
+	}
+
+	quiet := sectionAfter(page, `data-sector="unmeasurable"`)
+	if strings.Contains(quiet, `data-testid="sector-health"`) {
+		t.Errorf("the unmeasurable group invented a percentage:\n%s", quiet)
+	}
+	if !strings.Contains(quiet, `data-testid="sector-blocked">1 blocked`) {
+		t.Errorf("unmeasurable group missing its blocked count:\n%s", quiet)
+	}
+
+	row := sectionAfter(page, `data-atlas-sector="airline"`)
+	if !strings.Contains(row, `data-testid="group-health" data-health="75.0%"`) ||
+		!strings.Contains(row, `data-testid="group-down">1<`) ||
+		!strings.Contains(row, `data-testid="group-blocked">1<`) {
+		t.Errorf("atlas group row missing the health columns:\n%s", row)
+	}
+
+	resp, err = client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := body(t, resp)
+	if !strings.Contains(sectionAfter(legacy, `data-sector="airline"`), `data-health="75.0%"`) {
+		t.Fatal("the legacy board header omitted the sector health")
+	}
+}
+
+// sectionAfter returns the page from marker up to the next element that
+// repeats the marker's attribute name, so one group's header can be checked
+// without the next group's numbers.
+func sectionAfter(page, marker string) string {
+	start := strings.Index(page, marker)
+	if start < 0 {
+		return ""
+	}
+	attr := marker[:strings.Index(marker, "=")]
+	rest := page[start+len(marker):]
+	next := strings.Index(rest, attr+"=")
+	if next < 0 {
+		return page[start:]
+	}
+	return page[start : start+len(marker)+next]
+}
+
 func TestBoardHealthySectorsStartCollapsed(t *testing.T) {
 	t.Parallel()
 
