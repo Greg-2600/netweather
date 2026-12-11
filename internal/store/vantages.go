@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// vantageNow is the clock for the corroboration freshness cutoff. Tests can
+// replace it to exercise an old row without waiting.
+var vantageNow = time.Now
+
+const vantageFreshness = 24 * time.Hour
+
 // VantageState is one vantage's confirmed state for a target. The primary
 // vantage is what the board shows; a corroborating vantage that disagrees is how
 // REGIONAL is told apart from a service outage (DESIGN.md §7.1).
@@ -75,8 +81,10 @@ func (s *Store) VantageMeasurability(ctx context.Context, targetID string) ([]Va
 //
 // Each target's rows are primary first and then by id, matching TargetVantages.
 // A target with no state row is absent from the map rather than present with
-// an empty slice.
+// an empty slice. Disabled vantages and corroborating rows older than 24 hours
+// are omitted; primary rows are always kept.
 func (s *Store) AllTargetVantages(ctx context.Context) (map[string][]VantageState, error) {
+	cutoff := vantageNow().Add(-vantageFreshness).UnixMilli()
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT ts.target_id, v.id, COALESCE(v.kind, ''), COALESCE(v.role, ''),
 		       ts.state, ts.since, ts.last_probe_at,
@@ -87,9 +95,11 @@ func (s *Store) AllTargetVantages(ctx context.Context) (map[string][]VantageStat
 		JOIN target t ON t.id = ts.target_id
 		JOIN vantage v ON v.id = ts.vantage_id
 		WHERE t.enabled = 1
+		  AND (v.role = 'primary'
+		       OR (v.enabled = 1 AND ts.last_probe_at >= ?))
 		ORDER BY ts.target_id,
 		         CASE v.role WHEN 'primary' THEN 0 ELSE 1 END,
-		         v.id`)
+		         v.id`, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("store: all target vantages: %w", err)
 	}
@@ -128,10 +138,13 @@ func (s *Store) AllTargetVantages(ctx context.Context) (map[string][]VantageStat
 	return out, nil
 }
 
-// TargetVantages returns every vantage's confirmed state for one target,
+// TargetVantages returns every live vantage's confirmed state for one target,
 // primary first and then by id so the output is stable. A target with only the
-// direct vantage returns one row; a deployment with Tor returns two.
+// direct vantage returns one row; a deployment with Tor returns two. Disabled
+// vantages and corroborating rows older than 24 hours are omitted; primary rows
+// are always kept.
 func (s *Store) TargetVantages(ctx context.Context, targetID string) ([]VantageState, error) {
+	cutoff := vantageNow().Add(-vantageFreshness).UnixMilli()
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT v.id, COALESCE(v.kind, ''), COALESCE(v.role, ''),
 		       ts.state, ts.since, ts.last_probe_at,
@@ -141,7 +154,9 @@ func (s *Store) TargetVantages(ctx context.Context, targetID string) ([]VantageS
 		FROM target_state ts
 		JOIN vantage v ON v.id = ts.vantage_id
 		WHERE ts.target_id = ?
-		ORDER BY CASE v.role WHEN 'primary' THEN 0 ELSE 1 END, v.id`, targetID)
+		  AND (v.role = 'primary'
+		       OR (v.enabled = 1 AND ts.last_probe_at >= ?))
+		ORDER BY CASE v.role WHEN 'primary' THEN 0 ELSE 1 END, v.id`, targetID, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("store: target vantages: %w", err)
 	}

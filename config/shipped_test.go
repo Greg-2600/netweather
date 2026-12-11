@@ -115,12 +115,78 @@ func TestBotWallTargetsUseRobotsTxt(t *testing.T) {
 		"svc-booking",
 		"svc-reddit",
 		"svc-wayfair",
-		"svc-ap",
-		"svc-vodafone",
-		"svc-acer",
+		"svc-microsoft",
+		"svc-airbnb",
+		"svc-amazon",
 	} {
 		if got := targetByID(t, f, id).Path; got != "/robots.txt" {
 			t.Errorf("%s path = %q, want /robots.txt", id, got)
+		}
+	}
+}
+
+func TestTorFriendlySwaps(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+
+	swaps := []struct {
+		id     string
+		host   string
+		sector string
+	}{
+		{"svc-allianceair", "www.allianceair.in", "airline"},
+		{"svc-npmregistry", "registry.npmjs.org", "developer"},
+		{"svc-edinburgh", "www.ed.ac.uk", "education"},
+		{"svc-uwa", "www.uwa.edu.au", "education"},
+		{"svc-uwaterloo", "uwaterloo.ca", "education"},
+		{"svc-gcis", "www.gcis.gov.za", "government"},
+		{"svc-wto", "www.wto.org", "government"},
+		{"svc-qwant", "www.qwant.com", "news"},
+		{"svc-magenta", "www.magenta.at", "telecom"},
+		{"svc-a1group", "www.a1.group", "telecom"},
+		{"svc-o2uk", "www.o2.co.uk", "telecom"},
+		{"svc-amaysim", "www.amaysim.com.au", "telecom"},
+		{"svc-free", "www.free.fr", "telecom"},
+		{"svc-claro", "www.claro.com.br", "telecom"},
+		{"svc-iinet", "www.iinet.net.au", "telecom"},
+		{"svc-halifax", "www.halifax.co.uk", "financial/banking"},
+		{"svc-rbc", "www.rbc.com", "financial/banking"},
+		{"svc-virginmoney", "www.virginmoney.com", "financial/banking"},
+		{"svc-natwest", "www.natwest.com", "financial/banking"},
+		{"svc-postman", "www.postman.com", "developer"},
+		{"svc-otto", "www.otto.de", "retail"},
+		{"svc-unc", "www.unc.edu", "education"},
+		{"svc-uchicagomed", "www.uchicagomedicine.org", "health"},
+		{"svc-sfmta", "www.sfmta.com", "us/hub"},
+		{"svc-epb", "www.epb.com", "us/hub"},
+		{"svc-mdmta", "www.mta.maryland.gov", "us/hub"},
+		{"svc-soundtransit", "www.soundtransit.org", "us/hub"},
+	}
+	for _, swap := range swaps {
+		target := targetByID(t, f, swap.id)
+		if target.Host != swap.host || target.Sector != swap.sector {
+			t.Errorf("%s = host %q sector %q, want %s %s",
+				swap.id, target.Host, target.Sector, swap.host, swap.sector)
+		}
+	}
+
+	old := []string{
+		"svc-akasa", "svc-npm", "svc-oxford", "svc-unimelb", "svc-acer",
+		"svc-govza", "svc-oecd", "svc-ecosia", "svc-a1austria", "svc-a1bulgaria",
+		"svc-vodafone", "svc-vodafoneau", "svc-airtelin", "svc-americamovil",
+		"svc-att", "svc-ally", "svc-amex", "svc-bbva", "svc-barclays",
+		"svc-atlassian", "svc-aldi", "svc-asus", "svc-anthropic", "svc-ap",
+		"svc-adidas", "svc-akamai", "svc-anz",
+	}
+	for _, id := range old {
+		for i := range f.Targets {
+			if f.Targets[i].ID == id {
+				t.Errorf("retired target %s is still in the fleet", id)
+			}
 		}
 	}
 }

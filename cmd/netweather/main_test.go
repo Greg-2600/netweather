@@ -423,6 +423,52 @@ targets:
 	}
 }
 
+func TestStartupLoadRetiresRemovedTargets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "targets.yaml")
+	yaml := `version: 1
+targets:
+  - name: B
+    host: b.example
+    port: 443
+    probe: http
+    class: service
+`
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NETWEATHER_CONFIG", path)
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "startup.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	for _, target := range []store.Target{
+		{ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
+			Name: "A", Class: "service", Tier: 2, IntervalS: 300},
+		{ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
+			Name: "B", Class: "service", Tier: 2, IntervalS: 300},
+	} {
+		if err := st.UpsertTarget(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := loadStartupTargets(ctx, st, logger); err != nil {
+		t.Fatalf("loadStartupTargets: %v", err)
+	}
+
+	if exists, err := st.TargetExists(ctx, "a-example-http"); err != nil || exists {
+		t.Fatalf("removed target a-example-http exists = %v, err = %v", exists, err)
+	}
+	if exists, err := st.TargetExists(ctx, "b-example-http"); err != nil || !exists {
+		t.Fatalf("configured target b-example-http exists = %v, err = %v", exists, err)
+	}
+}
+
 func TestLoadTargetsAcceptsADNSAnchor(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dns.yaml")
 	yaml := `version: 1

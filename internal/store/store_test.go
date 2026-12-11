@@ -3575,7 +3575,7 @@ func TestTargetVantagesReportsBothPaths(t *testing.T) {
 	seed(t, s)
 	ctx := context.Background()
 
-	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Truncate(time.Millisecond)
 	if err := s.EnsureVantage(ctx, "tor-1", "socks5", "corroboration"); err != nil {
 		t.Fatal(err)
 	}
@@ -3645,7 +3645,7 @@ func TestAllTargetVantagesMatchesPerTargetReads(t *testing.T) {
 	seed(t, s)
 	ctx := context.Background()
 
-	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Truncate(time.Millisecond)
 	if err := s.EnsureVantage(ctx, "tor-1", "socks5", "corroboration"); err != nil {
 		t.Fatal(err)
 	}
@@ -3703,6 +3703,67 @@ func TestAllTargetVantagesMatchesPerTargetReads(t *testing.T) {
 	}
 	if _, ok := all["t2"]; ok {
 		t.Fatal("a disabled target appeared in the fleet map")
+	}
+}
+
+func TestVantageRowsHideDisabledAndFrozenCorroboration(t *testing.T) {
+	t.Parallel()
+
+	s, path := openTest(t)
+	seed(t, s)
+	ctx := context.Background()
+
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	fresh := now.Add(-time.Hour)
+	stale := now.Add(-25 * time.Hour)
+
+	for _, id := range []string{"tor-fresh", "tor-stale", "tor-disabled"} {
+		if err := s.EnsureVantage(ctx, id, "socks5", "corroboration"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probes := []store.Probe{
+		probeAt(stale, state.Down),
+		{TargetID: "t1", VantageID: "tor-fresh", TS: fresh, State: state.Up, Stage: "http", Confidence: "high"},
+		{TargetID: "t1", VantageID: "tor-stale", TS: stale, State: state.Down, Stage: "http", Confidence: "high"},
+		{TargetID: "t1", VantageID: "tor-disabled", TS: fresh, State: state.Up, Stage: "http", Confidence: "high"},
+	}
+	if err := s.Record(ctx, probes); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx,
+		`UPDATE vantage SET enabled = 0 WHERE id = ?`, "tor-disabled"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.TargetVantages(ctx, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "local" || got[1].ID != "tor-fresh" {
+		t.Fatalf("vantages = %+v, want a stale primary and the fresh Tor row", got)
+	}
+	if !got[0].LastProbe.Equal(stale) {
+		t.Fatalf("primary last probe = %v, want the stale %v", got[0].LastProbe, stale)
+	}
+
+	all, err := s.AllTargetVantages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all["t1"]) != len(got) {
+		t.Fatalf("fleet rows = %+v, want %+v", all["t1"], got)
+	}
+	for i := range got {
+		if all["t1"][i] != got[i] {
+			t.Fatalf("fleet row %d = %+v, want %+v", i, all["t1"][i], got[i])
+		}
 	}
 }
 
