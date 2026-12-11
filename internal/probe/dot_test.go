@@ -446,6 +446,37 @@ func TestDoTHandshakeFailure(t *testing.T) {
 	}
 }
 
+func TestDoTHandshakeTimeoutIsClassified(t *testing.T) {
+	t.Parallel()
+
+	// The server accepts the TCP connection but never answers the TLS hello.
+	// A stalled handshake is a timeout, not a target TLS failure.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		_ = ln.Close()
+		close(done)
+	})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		<-done
+	}()
+
+	d := dotInstrument()
+	d.Timeout = 200 * time.Millisecond
+	got := d.Do(t.Context(), ln.Addr().String(), "example.com")
+	if got.ErrorClass != "dot_timeout" || got.Err == nil {
+		t.Fatalf("class = %q, want dot_timeout (%v)", got.ErrorClass, got.Err)
+	}
+}
+
 func TestDoTAcceptsAServerWithoutAPort(t *testing.T) {
 	t.Parallel()
 
