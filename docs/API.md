@@ -1116,7 +1116,7 @@ Rules:
   - `405` carries `Allow` and a JSON body
   - request ID echoed and logged
   - non-loopback bind without a token refuses to start
-- Every registered `/api/v1` route must appear in this document, and every documented `/api/v1` path must be registered; `cmd/netweather/api_docs_test.go` fails on either drift, including a subtree whose concrete child is undocumented.
+- Every registered `/api/v1` route must appear in this document, and every documented `/api/v1` path must be registered; `cmd/netweather/api_docs_test.go` scans the registrations in `internal/api` and `internal/web` and fails on either drift, including a subtree whose concrete child is undocumented. Subtree suffixes are read from the handlers, so a new action inside `/api/v1/targets/` or `/api/v1/incidents/` needs its own path here.
 - A JSON Schema per response type lives beside the handlers once there is more than one consumer.
 
 ---
