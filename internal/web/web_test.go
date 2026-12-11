@@ -4497,6 +4497,47 @@ func TestSpentBudgetReplacesTheStaleBadge(t *testing.T) {
 	}
 }
 
+func TestBotChallengeTileShowsTheFirstBlockedDate(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{
+			ID: "sf", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			State: board.StateBlocked, HTTPStatus: 202,
+			Detail: "challenge: header:x-amzn-waf-action",
+			Since:  time.Date(2026, 12, 1, 23, 12, 32, 0, time.UTC),
+		},
+		board.Target{
+			ID: "plain", Name: "Plain wall", Host: "wall.example",
+			State: board.StateBlocked, HTTPStatus: 403, Detail: "forbidden (403)",
+			Since: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
+		},
+		board.Target{ID: "up", Name: "Up", Host: "up.example", State: board.StateUp},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if got := strings.Count(page, `data-testid="tile-first-blocked"`); got != 1 {
+		t.Fatalf("visible first-blocked dates = %d, want 1 (only the bot challenge)", got)
+	}
+	if !strings.Contains(page, `data-testid="tile-first-blocked">since 2026-12-01 23:12 UTC`) {
+		t.Fatal("the bot challenge tile did not show when the block started")
+	}
+	if strings.Contains(page, `data-testid="tile-first-blocked">since 2026-12-02`) {
+		t.Fatal("a plain blocked tile showed a first-blocked date")
+	}
+	if !strings.Contains(page, ">Bot challenge</span>") {
+		t.Fatal("the bot challenge label was lost")
+	}
+}
+
 func TestBoardWithoutSpentBudgetHasNoBanner(t *testing.T) {
 	t.Parallel()
 
