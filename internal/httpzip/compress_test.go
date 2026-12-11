@@ -1,4 +1,4 @@
-package api //nolint:testpackage // white-box tests cover writer internals
+package httpzip //nolint:testpackage // white-box tests cover writer internals
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 func serveCompressed(t *testing.T, contentType, body string, accept string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	h := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if contentType != "" {
 			w.Header().Set("Content-Type", contentType)
 		}
@@ -71,6 +71,44 @@ func TestCompressionGzipsLargeJSON(t *testing.T) {
 	}
 }
 
+func TestCompressionGzipsLargeStaticTypes(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("body{color:#111}\n", 512)
+	for _, ct := range []string{
+		"text/css; charset=utf-8",
+		"text/javascript; charset=utf-8",
+		"application/javascript",
+		"image/svg+xml",
+		"application/xml",
+		"text/xml",
+		"text/plain; charset=utf-8",
+	} {
+		rec := serveCompressed(t, ct, body, "gzip")
+		if rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Errorf("%s was not compressed", ct)
+		}
+	}
+}
+
+// TestCompressionNeverTouchesHTML pins the BREACH guardrail: every rendered
+// application page carries a CSRF token, and the login page also carries the
+// access token, so no HTML may be compressed even when it is large.
+func TestCompressionNeverTouchesHTML(t *testing.T) {
+	t.Parallel()
+
+	body := `<html><body>` + strings.Repeat("x", 4096) + `</body></html>`
+	for _, ct := range []string{"text/html; charset=utf-8", "application/xhtml+xml"} {
+		rec := serveCompressed(t, ct, body, "gzip")
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s was compressed", ct)
+		}
+		if rec.Body.String() != body {
+			t.Errorf("%s body was altered", ct)
+		}
+	}
+}
+
 func TestCompressionHonoursAcceptEncoding(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +122,9 @@ func TestCompressionHonoursAcceptEncoding(t *testing.T) {
 		if rec.Body.Len() != len(body) {
 			t.Errorf("Accept-Encoding %q changed the body length", accept)
 		}
+		if got := rec.Header().Get("Vary"); got != "Accept-Encoding" {
+			t.Errorf("Accept-Encoding %q: Vary = %q", accept, got)
+		}
 	}
 
 	rec := serveCompressed(t, "application/json", body, "br, gzip;q=0.8")
@@ -95,7 +136,7 @@ func TestCompressionHonoursAcceptEncoding(t *testing.T) {
 func TestCompressionNeverTouchesEventStreams(t *testing.T) {
 	t.Parallel()
 
-	h := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 		_, _ = io.WriteString(w, "event: state\ndata: "+strings.Repeat("x", 4096)+"\n\n")
 	}))
@@ -116,7 +157,7 @@ func TestCompressionNeverTouchesEventStreams(t *testing.T) {
 func TestCompressionFlushesStreamingBodies(t *testing.T) {
 	t.Parallel()
 
-	h := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "retry: 1000\n\n")
 		w.(http.Flusher).Flush()
@@ -140,7 +181,7 @@ func TestCompressionSkipsHeadAndEncodedResponses(t *testing.T) {
 
 	body := strings.Repeat("b", 4096)
 
-	h := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, body)
 	}))
@@ -152,7 +193,7 @@ func TestCompressionSkipsHeadAndEncodedResponses(t *testing.T) {
 		t.Error("HEAD response was compressed")
 	}
 
-	pre := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	pre := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Encoding", "br")
 		_, _ = io.WriteString(w, body)
@@ -166,6 +207,43 @@ func TestCompressionSkipsHeadAndEncodedResponses(t *testing.T) {
 	}
 }
 
+// TestCompressionSkipsPartialResponses protects static-file range serving:
+// Content-Range describes the identity bytes, so a compressed 206 would hand
+// the client a range of the wrong representation.
+func TestCompressionSkipsPartialResponses(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("c", 4096)
+
+	for name, handler := range map[string]http.HandlerFunc{
+		"status-206": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Range", "bytes 0-4095/8192")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, body)
+		},
+		"range-request": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+		},
+	} {
+		h := WithCompression(handler)
+		req := httptest.NewRequest(http.MethodGet, "/static/asset.js", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		if name == "range-request" {
+			req.Header.Set("Range", "bytes=0-4095")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Content-Encoding"); got != "" {
+			t.Errorf("%s was compressed: %q", name, got)
+		}
+		if rec.Body.String() != body {
+			t.Errorf("%s body was altered", name)
+		}
+	}
+}
+
 func TestCompressibleType(t *testing.T) {
 	t.Parallel()
 
@@ -174,6 +252,15 @@ func TestCompressibleType(t *testing.T) {
 		"application/json; charset=utf-8": true,
 		"application/problem+json":        true,
 		"text/plain":                      true,
+		"text/css":                        true,
+		"text/javascript":                 true,
+		"application/javascript":          true,
+		"image/svg+xml":                   true,
+		"application/xml":                 true,
+		"text/xml":                        true,
+		"text/html":                       false,
+		"text/html; charset=utf-8":        false,
+		"application/xhtml+xml":           false,
 		"text/event-stream":               false,
 		"text/csv":                        false,
 		"application/octet-stream":        false,
@@ -216,7 +303,7 @@ func TestCompressionOverARealServerKeepsJSONReadable(t *testing.T) {
 	t.Parallel()
 
 	body := `{"data":"` + strings.Repeat("x", 4096) + `"}`
-	srv := httptest.NewServer(withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, body)
 	})))

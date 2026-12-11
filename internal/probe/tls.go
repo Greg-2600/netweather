@@ -6,11 +6,17 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"net"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/netx"
 )
+
+// DefaultTLSTimeout bounds one TLS exchange end to end. Without it a server
+// that accepts the TCP connection and then never completes the handshake would
+// stall the sequential probe loop indefinitely.
+const DefaultTLSTimeout = 10 * time.Second
 
 // TLS performs a handshake and reads the certificate. It never sends
 // application data, and it never disables verification.
@@ -19,6 +25,8 @@ type TLS struct {
 	// Config is for tests and for a future custom root store. ServerName is
 	// always overwritten from the target address.
 	Config *tls.Config
+	// Timeout bounds the dial and handshake. Zero uses DefaultTLSTimeout.
+	Timeout time.Duration
 }
 
 // NewTLS returns a TLS instrument over the guarded dialer.
@@ -74,6 +82,13 @@ func (p *TLS) Do(ctx context.Context, address string) TLSResult {
 		dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
 	}
 
+	timeout := p.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTLSTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	conn, err := dial(ctx, "tcp", address)
 	if err != nil {
 		return TLSResult{Latency: time.Since(start), ErrorClass: ClassifyDialError(err), Err: err}
@@ -91,7 +106,7 @@ func (p *TLS) Do(ctx context.Context, address string) TLSResult {
 
 	client := tls.Client(conn, config)
 	if err := client.HandshakeContext(ctx); err != nil {
-		return TLSResult{Latency: time.Since(start), ErrorClass: ClassifyError(err), Err: err}
+		return TLSResult{Latency: time.Since(start), ErrorClass: classifyTLSError(err), Err: err}
 	}
 
 	res := TLSResult{Latency: time.Since(start)}
@@ -117,4 +132,18 @@ func (p *TLS) Do(ctx context.Context, address string) TLSResult {
 		}
 	}
 	return res
+}
+
+// classifyTLSError names a handshake timeout as tls_timeout rather than the
+// HTTP-shaped http_timeout that the shared classifier produces, so the board
+// and the measurability rules can tell a stalled handshake from a slow response.
+func classifyTLSError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "tls_timeout"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "tls_timeout"
+	}
+	return ClassifyError(err)
 }

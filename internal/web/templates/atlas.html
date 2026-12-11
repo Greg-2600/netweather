@@ -370,6 +370,7 @@
         {{range .Hubs.Sectors}}
         <section class="map-sector hub {{.WorstCls}}" data-testid="atlas-hub"
                  data-city="{{.City}}" data-state="{{.WorstCls}}"
+                 aria-label="{{.City}}, {{.State}}: {{.Count}} target(s), worst {{.Worst}}{{if .ScoreNote}}; {{.ScoreNote}}{{end}}"
                  style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;">
           {{if .ShowHead}}
           <header class="map-sector-head" style="background:{{.Color}};">
