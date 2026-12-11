@@ -9,6 +9,35 @@ import (
 	"time"
 )
 
+func TestBackupBeforeMigrationSkipsMemoryDatabases(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	for _, path := range []string{"", ":memory:", "file:test?mode=memory&cache=shared"} {
+		s := &Store{path: path}
+		dest, err := s.backupBeforeMigration(ctx, 1, 2, now)
+		if err != nil || dest != "" {
+			t.Errorf("path %q = (%q, %v), want no copy", path, dest, err)
+		}
+	}
+}
+
+func TestBackupBeforeMigrationReportsACopyFailure(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s, _ := openInternalTest(t)
+	if err := s.writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	if _, err := s.backupBeforeMigration(ctx, 1, 2, now); err == nil {
+		t.Fatal("a failed rollback copy was reported as success")
+	}
+}
+
 func TestBackupBeforeMigration(t *testing.T) {
 	t.Parallel()
 
