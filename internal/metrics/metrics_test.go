@@ -121,6 +121,47 @@ func TestZeroCountsStillExposeEveryState(t *testing.T) {
 	}
 }
 
+func TestReusedScratchDoesNotLeakPreviousScrape(t *testing.T) {
+	t.Parallel()
+
+	first := &fakeSource{fleet: store.FleetStats{
+		ByClass: map[string]int{"alpha": 1},
+		TopASN:  64500, TopASNName: "First, Inc.", TopASNShare: 0.25,
+	}}
+	if body := scrape(t, first).Body.String(); !strings.Contains(body, `class="alpha"`) {
+		t.Fatalf("first scrape missing its class:\n%s", body)
+	}
+
+	second := &fakeSource{fleet: store.FleetStats{
+		ByClass: map[string]int{"beta": 2},
+	}}
+	body := scrape(t, second).Body.String()
+	if strings.Contains(body, "alpha") || strings.Contains(body, "First") {
+		t.Fatalf("second scrape reused the first scratch contents:\n%s", body)
+	}
+	if !strings.Contains(body, `class="beta"`) {
+		t.Fatalf("second scrape missing its class:\n%s", body)
+	}
+}
+
+func TestExpositionQuotesLabels(t *testing.T) {
+	t.Parallel()
+
+	src := &fakeSource{fleet: store.FleetStats{
+		ByClass: map[string]int{"odd\"class\\name": 1},
+		TopASN:  64500, TopASNName: "Odd \"Name\"", TopASNShare: 1,
+	}}
+	body := scrape(t, src).Body.String()
+	for _, want := range []string{
+		`netweather_targets_class{class="odd\"class\\name"} 1`,
+		`netweather_top_asn{asn="64500",name="Odd \"Name\""} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("exposition missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestUnmeasurableGaugeUsesTheHandlerVantage(t *testing.T) {
 	t.Parallel()
 

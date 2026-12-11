@@ -6,9 +6,10 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
+	"sync"
 
 	"github.com/Greg-2600/netweather/internal/state"
 	"github.com/Greg-2600/netweather/internal/store"
@@ -26,6 +27,27 @@ type Source interface {
 var stateOrder = []state.State{
 	state.Up, state.UpReachability, state.Degraded, state.Down,
 	state.Blocked, state.Unknown, state.ConfigError, state.Unmeasurable,
+}
+
+// maxPooledScratch bounds what a scrape may leave in the pool. The usual
+// exposition is a few kilobytes; an unusually large class set can allocate a
+// bigger buffer, but it is not worth pinning between scrapes.
+const maxPooledScratch = 64 << 10
+
+// scrapeScratch is the reusable render buffer. classes holds map keys while
+// rendering, so it is cleared before the scratch goes back to the pool.
+type scrapeScratch struct {
+	body    []byte
+	classes []string
+}
+
+var scrapePool = sync.Pool{
+	New: func() any {
+		return &scrapeScratch{
+			body:    make([]byte, 0, 2048),
+			classes: make([]string, 0, 16),
+		}
+	},
 }
 
 // Handler returns the /metrics handler for one vantage.
@@ -49,61 +71,104 @@ func Handler(src Source, vantage string) http.Handler {
 
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_targets Number of targets by state.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_targets gauge")
+		// Render the exposition into one pooled buffer and write it once. A
+		// scrape is dozens of short lines; one ResponseWriter write keeps the
+		// body a single piece and avoids a formatting pass per line. Reusing
+		// the buffer keeps a periodic scrape out of the allocation path.
+		sc := scrapePool.Get().(*scrapeScratch)
+		out := sc.body[:0]
+		classes := sc.classes[:0]
+
+		out = append(out, "# HELP netweather_targets Number of targets by state.\n"...)
+		out = append(out, "# TYPE netweather_targets gauge\n"...)
 		for _, s := range stateOrder {
-			_, _ = fmt.Fprintf(w, "netweather_targets{state=%q} %d\n", string(s), counts[s])
+			out = append(out, "netweather_targets{state="...)
+			out = strconv.AppendQuote(out, string(s))
+			out = append(out, "} "...)
+			out = strconv.AppendInt(out, int64(counts[s]), 10)
+			out = append(out, '\n')
 		}
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_incidents_open Unclosed incidents.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_incidents_open gauge")
-		_, _ = fmt.Fprintf(w, "netweather_incidents_open %d\n", open)
+		out = append(out, "# HELP netweather_incidents_open Unclosed incidents.\n"...)
+		out = append(out, "# TYPE netweather_incidents_open gauge\n"...)
+		out = append(out, "netweather_incidents_open "...)
+		out = strconv.AppendInt(out, int64(open), 10)
+		out = append(out, '\n')
 
 		// DESIGN.md §6.4: enough to judge an interval choice without per-target
 		// labels. Classes are sorted so two scrapes diff cleanly.
-		_, _ = fmt.Fprintln(w, "# HELP netweather_targets_class Enabled targets by class.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_targets_class gauge")
-		classes := make([]string, 0, len(fleet.ByClass))
+		out = append(out, "# HELP netweather_targets_class Enabled targets by class.\n"...)
+		out = append(out, "# TYPE netweather_targets_class gauge\n"...)
 		for class := range fleet.ByClass {
 			classes = append(classes, class)
 		}
 		sort.Strings(classes)
 		for _, class := range classes {
-			_, _ = fmt.Fprintf(w, "netweather_targets_class{class=%q} %d\n", class, fleet.ByClass[class])
+			out = append(out, "netweather_targets_class{class="...)
+			out = strconv.AppendQuote(out, class)
+			out = append(out, "} "...)
+			out = strconv.AppendInt(out, int64(fleet.ByClass[class]), 10)
+			out = append(out, '\n')
 		}
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_probe_rate_per_second Scheduled probes per second (sum of 1/interval).")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_probe_rate_per_second gauge")
-		_, _ = fmt.Fprintf(w, "netweather_probe_rate_per_second %g\n", fleet.EffectivePerSecond)
+		out = append(out, "# HELP netweather_probe_rate_per_second Scheduled probes per second (sum of 1/interval).\n"...)
+		out = append(out, "# TYPE netweather_probe_rate_per_second gauge\n"...)
+		out = append(out, "netweather_probe_rate_per_second "...)
+		out = strconv.AppendFloat(out, fleet.EffectivePerSecond, 'g', -1, 64)
+		out = append(out, '\n')
 
 		blockedShare := 0.0
 		if fleet.Total > 0 {
 			blockedShare = float64(fleet.Blocked) / float64(fleet.Total)
 		}
-		_, _ = fmt.Fprintln(w, "# HELP netweather_blocked_share Share of enabled targets currently BLOCKED.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_blocked_share gauge")
-		_, _ = fmt.Fprintf(w, "netweather_blocked_share %g\n", blockedShare)
+		out = append(out, "# HELP netweather_blocked_share Share of enabled targets currently BLOCKED.\n"...)
+		out = append(out, "# TYPE netweather_blocked_share gauge\n"...)
+		out = append(out, "netweather_blocked_share "...)
+		out = strconv.AppendFloat(out, blockedShare, 'g', -1, 64)
+		out = append(out, '\n')
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_unmeasurable_targets Enabled targets currently UNMEASURABLE.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_unmeasurable_targets gauge")
-		_, _ = fmt.Fprintf(w, "netweather_unmeasurable_targets %d\n", fleet.Unmeasurable)
+		out = append(out, "# HELP netweather_unmeasurable_targets Enabled targets currently UNMEASURABLE.\n"...)
+		out = append(out, "# TYPE netweather_unmeasurable_targets gauge\n"...)
+		out = append(out, "netweather_unmeasurable_targets "...)
+		out = strconv.AppendInt(out, int64(fleet.Unmeasurable), 10)
+		out = append(out, '\n')
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_asn_coverage Distinct learned origin ASNs.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_asn_coverage gauge")
-		_, _ = fmt.Fprintf(w, "netweather_asn_coverage %d\n", fleet.ASNCount)
+		out = append(out, "# HELP netweather_asn_coverage Distinct learned origin ASNs.\n"...)
+		out = append(out, "# TYPE netweather_asn_coverage gauge\n"...)
+		out = append(out, "netweather_asn_coverage "...)
+		out = strconv.AppendInt(out, int64(fleet.ASNCount), 10)
+		out = append(out, '\n')
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_countries Distinct learned countries.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_countries gauge")
-		_, _ = fmt.Fprintf(w, "netweather_countries %d\n", fleet.CountryCount)
+		out = append(out, "# HELP netweather_countries Distinct learned countries.\n"...)
+		out = append(out, "# TYPE netweather_countries gauge\n"...)
+		out = append(out, "netweather_countries "...)
+		out = strconv.AppendInt(out, int64(fleet.CountryCount), 10)
+		out = append(out, '\n')
 
-		_, _ = fmt.Fprintln(w, "# HELP netweather_top_asn_share Share of enabled targets in the most common ASN.")
-		_, _ = fmt.Fprintln(w, "# TYPE netweather_top_asn_share gauge")
-		_, _ = fmt.Fprintf(w, "netweather_top_asn_share %g\n", fleet.TopASNShare)
+		out = append(out, "# HELP netweather_top_asn_share Share of enabled targets in the most common ASN.\n"...)
+		out = append(out, "# TYPE netweather_top_asn_share gauge\n"...)
+		out = append(out, "netweather_top_asn_share "...)
+		out = strconv.AppendFloat(out, fleet.TopASNShare, 'g', -1, 64)
+		out = append(out, '\n')
 		if fleet.TopASN > 0 {
-			_, _ = fmt.Fprintln(w, "# HELP netweather_top_asn The most common origin ASN.")
-			_, _ = fmt.Fprintln(w, "# TYPE netweather_top_asn gauge")
-			_, _ = fmt.Fprintf(w, "netweather_top_asn{asn=%q,name=%q} %g\n",
-				fmt.Sprintf("%d", fleet.TopASN), fleet.TopASNName, fleet.TopASNShare)
+			out = append(out, "# HELP netweather_top_asn The most common origin ASN.\n"...)
+			out = append(out, "# TYPE netweather_top_asn gauge\n"...)
+			out = append(out, `netweather_top_asn{asn="`...)
+			out = strconv.AppendInt(out, int64(fleet.TopASN), 10)
+			out = append(out, `",name=`...)
+			out = strconv.AppendQuote(out, fleet.TopASNName)
+			out = append(out, "} "...)
+			out = strconv.AppendFloat(out, fleet.TopASNShare, 'g', -1, 64)
+			out = append(out, '\n')
+		}
+
+		_, _ = w.Write(out)
+
+		if cap(out) <= maxPooledScratch {
+			clear(classes)
+			sc.body = out
+			sc.classes = classes
+			scrapePool.Put(sc)
 		}
 	})
 }
