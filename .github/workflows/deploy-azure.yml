@@ -1,9 +1,12 @@
 name: deploy azure
 
-# Deploy a released image tag to the existing Azure k3s VM. The only credential
-# is a short-lived GitHub Actions OIDC token exchanged for the netweather-gha
-# managed identity, so no Azure secret is stored in GitHub. The job runs the
-# deploy through az vm run-command; SSH and the Kubernetes API stay closed.
+# Deploy a released image to Azure. DEPLOY_TARGET selects the path.
+# azure-k3s (the default) swaps the image on the existing k3s VM.
+# azure-arm pulls pinned digests onto the VM named by AZURE_ARM_VM_NAME and
+# starts deploy/arm/docker-compose.yml. Both paths use the azure-production
+# environment, so the approval gate stays in front of either target.
+# The only credential is a short-lived GitHub Actions OIDC token exchanged
+# for the netweather-gha managed identity. SSH and the Kubernetes API stay closed.
 on:
   workflow_dispatch:
     inputs:
@@ -27,11 +30,16 @@ jobs:
   deploy:
     name: deploy azure production
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: azure-production
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
+    env:
+      DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET || 'azure-k3s' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: resolve version
         env:
           RAW_VERSION: >-
@@ -47,14 +55,28 @@ jobs:
           fi
           printf 'VERSION=%s\n' "$raw" >> "$GITHUB_ENV"
 
+      - name: check deploy target
+        run: |
+          set -euo pipefail
+          case "$DEPLOY_TARGET" in
+            azure-k3s|azure-arm)
+              echo "deploy target: ${DEPLOY_TARGET}"
+              ;;
+            *)
+              echo "::error::DEPLOY_TARGET must be azure-k3s or azure-arm (default azure-k3s)"
+              exit 1
+              ;;
+          esac
+
       - name: sign in with OIDC
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94c3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: deploy released version
+      - name: deploy released version to k3s
+        if: env.DEPLOY_TARGET == 'azure-k3s'
         run: |
           set -euo pipefail
 
@@ -93,3 +115,86 @@ jobs:
           fi
 
           echo "deployed ${VERSION} and the public health check passed"
+
+      - name: resolve release digests
+        id: digests
+        if: env.DEPLOY_TARGET == 'azure-arm'
+        run: |
+          set -euo pipefail
+
+          fetch_digest() {
+            local repo="$1"
+            local tag="$2"
+            local token hdr digest
+            token="$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"], end="")')"
+            hdr="$(curl -fsSI \
+              -H "Authorization: Bearer ${token}" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
+              "https://ghcr.io/v2/${repo}/manifests/${tag}")"
+            digest="$(printf '%s\n' "$hdr" | tr -d '\r' \
+              | awk 'tolower($1)=="docker-content-digest:" { print $2; found=1; exit } END { if (!found) exit 1 }')"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::no digest for ${repo}:${tag}"
+              exit 1
+            fi
+            printf '%s\n' "$digest"
+          }
+
+          app="$(fetch_digest greg-2600/netweather "$VERSION")"
+          tor="$(fetch_digest greg-2600/netweather-tor "$VERSION")"
+          echo "app=${app}" >> "$GITHUB_OUTPUT"
+          echo "tor=${tor}" >> "$GITHUB_OUTPUT"
+          echo "app digest ${app}"
+          echo "tor digest ${tor}"
+
+      - name: deploy released version to the arm host
+        if: env.DEPLOY_TARGET == 'azure-arm'
+        env:
+          AZURE_ARM_VM_NAME: ${{ vars.AZURE_ARM_VM_NAME }}
+          APP_DIGEST: ${{ steps.digests.outputs.app }}
+          TOR_DIGEST: ${{ steps.digests.outputs.tor }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${AZURE_ARM_VM_NAME}" ]]; then
+            echo "::error::set the AZURE_ARM_VM_NAME repository variable to the ARM VM name"
+            exit 1
+          fi
+          if [[ ! "$AZURE_ARM_VM_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::AZURE_ARM_VM_NAME contains unexpected characters"
+            exit 1
+          fi
+
+          app_ref="ghcr.io/greg-2600/netweather@${APP_DIGEST}"
+          tor_ref="ghcr.io/greg-2600/netweather-tor@${TOR_DIGEST}"
+          compose_b64="$(base64 -w 0 deploy/arm/docker-compose.yml)"
+          caddy_b64="$(base64 -w 0 deploy/arm/Caddyfile)"
+
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          {
+            printf '%s\n' '#!/usr/bin/env bash'
+            printf 'export VERSION=%q\n' "$VERSION"
+            printf 'export APP_REF=%q\n' "$app_ref"
+            printf 'export TOR_REF=%q\n' "$tor_ref"
+            printf 'export COMPOSE_B64=%q\n' "$compose_b64"
+            printf 'export CADDY_B64=%q\n' "$caddy_b64"
+            cat deploy/arm/deploy.sh
+          } > "$script"
+
+          output="$(az vm run-command invoke \
+            --resource-group netweather-rg \
+            --name "$AZURE_ARM_VM_NAME" \
+            --command-id RunShellScript \
+            --scripts "@${script}" \
+            --query 'value[].message' \
+            --output tsv)"
+
+          if ! grep -qx 'deploy: OK' <<<"$output"; then
+            echo "::error::deploy, migration, or health check failed on the ARM VM"
+            printf '%s\n' "$output" | grep -E '^(deploy:|.*(error|Error|ERROR|failed|Failed).*)$' || true
+            exit 1
+          fi
+
+          echo "deployed ${VERSION} on ${AZURE_ARM_VM_NAME} and the health check passed"

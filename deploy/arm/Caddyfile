@@ -1,0 +1,12 @@
+{
+	email greg@westcountytech.com
+}
+
+# No request limiter. deploy/k8s/ingress.yaml and the Traefik HelmChartConfig
+# do not set one. Limits stay in the process: API 60/minute with burst 20,
+# login 5/minute per client and 30/minute for the whole process.
+
+netweather.westcountytech.com {
+	encode gzip
+	reverse_proxy netweather:2600
+}

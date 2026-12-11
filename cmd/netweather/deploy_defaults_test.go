@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -684,5 +685,168 @@ func TestUptimeWorkflowIsPublicAndScheduled(t *testing.T) {
 		if strings.Contains(workflow, forbidden) {
 			t.Errorf("uptime.yml contains %q", forbidden)
 		}
+	}
+}
+
+func TestArmEnvPreservesKubernetesSettings(t *testing.T) {
+	t.Parallel()
+
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string          `yaml:"name"`
+						Env  []deploymentEnv `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &dep); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+	var env map[string]deploymentEnv
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		if c.Name != "netweather" {
+			continue
+		}
+		env = make(map[string]deploymentEnv, len(c.Env))
+		for _, e := range c.Env {
+			env[e.Name] = e
+		}
+	}
+	if len(env) == 0 {
+		t.Fatal("netweather container not found")
+	}
+
+	got := map[string]string{}
+	for _, line := range strings.Split(readRepoFile(t, "deploy/arm/.env.example"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Fatalf("env example line %q has no value", line)
+		}
+		got[key] = val
+	}
+	for name, spec := range env {
+		val, ok := got[name]
+		if !ok {
+			t.Errorf("arm env example is missing %s", name)
+			continue
+		}
+		if spec.ValueFrom.SecretKeyRef.Name != "" {
+			if val != "" {
+				t.Errorf("%s = %q in the example; secret values stay empty", name, val)
+			}
+			continue
+		}
+		if val != spec.Value {
+			t.Errorf("%s = %q, want the deployment value %q", name, val, spec.Value)
+		}
+	}
+	raw := readRepoFile(t, "deploy/arm/.env.example")
+	for _, name := range []string{"NETWEATHER_DAILY_MB", "NETWEATHER_TOR_DAILY_MB", "NETWEATHER_METRICS"} {
+		if !strings.Contains(raw, name) {
+			t.Errorf("env example does not mention %s", name)
+		}
+	}
+	if got["NETWEATHER_METRICS"] != "true" {
+		t.Fatalf("NETWEATHER_METRICS = %q, want true", got["NETWEATHER_METRICS"])
+	}
+}
+
+func TestArmComposeFitsTheSmallHost(t *testing.T) {
+	t.Parallel()
+
+	var compose struct {
+		Services map[string]struct {
+			Image       string `yaml:"image"`
+			MemLimit    string `yaml:"mem_limit"`
+			NetworkMode string `yaml:"network_mode"`
+			EnvFile     any    `yaml:"env_file"`
+			Ports       []any  `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/arm/docker-compose.yml")), &compose); err != nil {
+		t.Fatalf("docker-compose.yml: %v", err)
+	}
+	for _, name := range []string{"netweather", "tor", "caddy"} {
+		svc, ok := compose.Services[name]
+		if !ok {
+			t.Fatalf("missing service %s", name)
+		}
+		if svc.MemLimit == "" {
+			t.Errorf("%s has no mem_limit", name)
+		}
+		if strings.Contains(strings.ToLower(svc.Image), "postgres") {
+			t.Errorf("%s uses postgres; the application stores SQLite", name)
+		}
+	}
+	if compose.Services["tor"].NetworkMode != "service:netweather" {
+		t.Fatalf("tor network_mode = %q, want the pod-style shared namespace", compose.Services["tor"].NetworkMode)
+	}
+	if compose.Services["netweather"].EnvFile == nil {
+		t.Fatal("netweather does not read the host env file")
+	}
+	if !strings.Contains(compose.Services["caddy"].Image, "@sha256:") {
+		t.Fatalf("caddy image %q is not digest pinned", compose.Services["caddy"].Image)
+	}
+	for _, port := range compose.Services["netweather"].Ports {
+		if strings.Contains(fmt.Sprint(port), "0.0.0.0:2600") {
+			t.Fatalf("app publishes 2600 on all interfaces: %v", port)
+		}
+	}
+	caddyfile := readRepoFile(t, "deploy/arm/Caddyfile")
+	if !strings.Contains(caddyfile, "netweather.westcountytech.com") {
+		t.Fatal("Caddyfile does not serve the production host")
+	}
+	if strings.Contains(caddyfile, "rate_limit") {
+		t.Fatal("Caddyfile adds an edge rate limit the k3s ingress does not have")
+	}
+}
+
+func TestAzureDeploySelectsK3sOrArm(t *testing.T) {
+	t.Parallel()
+
+	raw := readRepoFile(t, ".github/workflows/deploy-azure.yml")
+	for _, want := range []string{
+		"environment: azure-production",
+		"vars.DEPLOY_TARGET || 'azure-k3s'",
+		"azure-k3s",
+		"azure-arm",
+		"AZURE_ARM_VM_NAME",
+		"deploy/arm/deploy.sh",
+		"https://netweather.westcountytech.com/healthz",
+		"contents: read",
+		"id-token: write",
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("deploy-azure.yml lacks %q", want)
+		}
+	}
+	if strings.Contains(raw, "secrets.") {
+		t.Error("deploy-azure.yml reads a GitHub secret; OIDC uses repository variables")
+	}
+	if strings.Count(raw, "az vm run-command invoke") != 2 {
+		t.Fatalf("run-command invocations = %d, want one per target", strings.Count(raw, "az vm run-command invoke"))
+	}
+	remote := readRepoFile(t, "deploy/arm/deploy.sh")
+	for _, want := range []string{"rollback", "prune_repo", "pre-migration", "/healthz", "deploy: OK"} {
+		if !strings.Contains(remote, want) {
+			t.Errorf("deploy.sh lacks %q", want)
+		}
+	}
+	bootstrap := readRepoFile(t, "deploy/arm/bootstrap.sh")
+	for _, want := range []string{"1024", "2048", "ufw allow 80/tcp", "ufw allow 443/tcp"} {
+		if !strings.Contains(bootstrap, want) {
+			t.Errorf("bootstrap.sh lacks %q", want)
+		}
+	}
+	if strings.Contains(bootstrap, "az vm delete") || strings.Contains(bootstrap, "public-ip") {
+		t.Error("bootstrap must not move the public IP or delete a VM")
 	}
 }

@@ -1,0 +1,110 @@
+# ARM production stack for a Standard_B2pts_v2 (about 944 MB usable).
+#
+# The database is the SQLite file the netweather process opens under
+# NETWEATHER_DATA. Migrations run inside that process. There is no Postgres
+# server: the binary has no Postgres driver, and a second database would not
+# fit this host. See docs/MIGRATION_ARM.md.
+#
+# Memory limits (mem_limit is RAM, memswap_limit is RAM plus swap):
+#   netweather  384m / 768m
+#   tor         128m / 256m
+#   caddy        64m / 128m
+# Container RAM limits sum to 576 MB. The runbook budgets about 250 MB more
+# for Ubuntu and dockerd, about 826 MB of the 944 MB usable, inside the
+# 850 MB envelope. The host swap file (1 to 2 GB) is the overflow.
+
+name: netweather-arm
+
+services:
+  netweather:
+    image: ${NETWEATHER_IMAGE:?set NETWEATHER_IMAGE to a pinned digest}
+    pull_policy: always
+    mem_limit: 384m
+    memswap_limit: 768m
+    env_file:
+      - .env
+    networks: [proxy]
+    # Loopback only, so the deploy health check can read /healthz without
+    # publishing the app port. Public traffic enters through Caddy.
+    ports:
+      - "127.0.0.1:2600:2600"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "/netweather", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 600s
+
+  # One client-only Tor sidecar, the same shape as deploy/k8s/deployment.yaml.
+  # NETWEATHER_TOR_SOCKS is 127.0.0.1:9050, so this container shares the app
+  # network namespace. Rotation uses that one process; six regional sidecars
+  # do not fit this host.
+  tor:
+    image: ${NETWEATHER_TOR_IMAGE:?set NETWEATHER_TOR_IMAGE to a pinned digest}
+    pull_policy: always
+    network_mode: "service:netweather"
+    mem_limit: 128m
+    memswap_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - netweather
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # TLS for netweather.westcountytech.com. Automatic HTTPS is Caddy's default
+  # for a public hostname. The k3s Ingress and Traefik chart configure no edge
+  # rate limit, so this proxy does not add one. The process keeps the API
+  # limit (60 requests per minute, burst 20) and the login limit (5 per minute
+  # per client, 30 per minute for the process).
+  caddy:
+    image: caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
+    pull_policy: missing
+    mem_limit: 64m
+    memswap_limit: 128m
+    networks: [proxy]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+    depends_on:
+      netweather:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    driver: bridge

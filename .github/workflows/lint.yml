@@ -37,7 +37,7 @@ jobs:
           tar -xJf /tmp/shellcheck.tar.xz -C /tmp
           sudo install /tmp/shellcheck-v0.10.0/shellcheck /usr/local/bin/shellcheck
       - name: shellcheck
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh deploy/arm/*.sh
 
   yaml:
     runs-on: ubuntu-latest
