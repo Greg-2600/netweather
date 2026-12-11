@@ -94,6 +94,10 @@ func (s *Store) UpsertCorridors(ctx context.Context, corridors []Corridor) error
 			stale = append(stale, id)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("store: corridors: %w", err)
+	}
 	_ = rows.Close()
 	for _, id := range stale {
 		if _, err := tx.ExecContext(ctx,
@@ -290,6 +294,10 @@ func (s *Store) CorridorStatus(ctx context.Context, current ...map[string]string
 			latest[sample.CorridorID] = sample
 		}
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, fmt.Errorf("store: corridor latest: %w", err)
+	}
 	_ = rows.Close()
 
 	open := make(map[string]CorridorEvent, len(corridors))
@@ -314,6 +322,10 @@ func (s *Store) CorridorStatus(ctx context.Context, current ...map[string]string
 			event.EndedAt = time.UnixMilli(ended).UTC()
 		}
 		open[event.CorridorID] = event
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, fmt.Errorf("store: corridor open events: %w", err)
 	}
 	_ = rows.Close()
 
