@@ -311,6 +311,10 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// A logout form is a few hundred bytes. Cap the body so the same 8 KiB
+	// ceiling as the other browser POSTs applies before ParseForm reads it
+	// (THREAT_MODEL.md T10).
+	r.Body = http.MaxBytesReader(w, r.Body, maxActionBody)
 	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
