@@ -220,8 +220,13 @@ func (r *RISLiveWS) runOnce(ctx context.Context, logger *slog.Logger) (time.Dura
 
 	// A reader goroutine keeps the store flush on the ticker even during a quiet
 	// stream. Closing the connection below unblocks a Read stuck on the wire.
+	// runDone closes when runOnce returns so a reader parked on a full frame
+	// queue also exits: the parent context can outlive one connection, and a
+	// reconnect must not leave the previous reader behind.
 	frames := make(chan []byte, 8)
 	readErr := make(chan error, 1)
+	runDone := make(chan struct{})
+	defer close(runDone)
 	go func() {
 		buf := make([]byte, defaultWSReadBuffer)
 		for {
@@ -234,6 +239,8 @@ func (r *RISLiveWS) runOnce(ctx context.Context, logger *slog.Logger) (time.Dura
 			select {
 			case frames <- frame:
 			case <-ctx.Done():
+				return
+			case <-runDone:
 				return
 			}
 		}
