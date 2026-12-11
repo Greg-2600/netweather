@@ -94,6 +94,11 @@ type Deps struct {
 	// Fleet supplies the overview line's judged health and learned band. Nil
 	// omits the line rather than inventing a band.
 	Fleet FleetReader
+	// ScopeBaselines supplies hour-of-week sample counts so a sector or
+	// country group can say it is still learning when the fleet baseline is
+	// already usable (DESIGN.md §6.5). Nil omits the note rather than calling
+	// every group mature.
+	ScopeBaselines ScopeBaselineReader
 	// VantageChanges supplies the newest egress move, so the board can explain
 	// why its baselines reset. Nil omits the note.
 	VantageChanges VantageChangeReader
@@ -335,6 +340,12 @@ type HostResolver interface {
 // line; a nil band is shown as "learning n/28" rather than a guessed range.
 type FleetReader interface {
 	FleetHealth(ctx context.Context, vantageID string, now time.Time) (store.FleetHealth, error)
+}
+
+// ScopeBaselineReader supplies hour-of-week sample counts for one scope kind.
+// The map is keyed by the stored scope value; a missing key means zero samples.
+type ScopeBaselineReader interface {
+	ScopeBaselineCounts(ctx context.Context, scope string, at time.Time) (map[string]int, error)
 }
 
 // VantageChangeReader supplies the newest detected egress move so the board can

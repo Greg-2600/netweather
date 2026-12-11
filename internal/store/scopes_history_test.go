@@ -81,3 +81,67 @@ func TestScopeHistoryKeepsOnlyTheMatchingHourOfWeek(t *testing.T) {
 		t.Fatalf("history = %v, want only the two matching 1 samples", history)
 	}
 }
+
+// TestScopeBaselineCountsMatchesTheHourOfWeekWindow pins the one-query count
+// the board uses for per-group learning notes. A neighbouring hour and a
+// different scope must not count, and a full window plus the extra boundary
+// bucket reads as Window, the same cap ScopeHistory applies.
+func TestScopeBaselineCountsMatchesTheHourOfWeekWindow(t *testing.T) {
+	t.Parallel()
+
+	s, _ := openTest(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	for _, weeks := range []int{0, 1, 2} {
+		if err := store.InsertScopeSampleForTest(ctx, s, "sector", "airline", at.AddDate(0, 0, -7*weeks), 1, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.InsertScopeSampleForTest(ctx, s, "sector", "airline", at.Add(-time.Hour), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= baseline.Window; i++ {
+		if err := store.InsertScopeSampleForTest(ctx, s, "sector", "cloud", at.AddDate(0, 0, -7*i), 1, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.InsertScopeSampleForTest(ctx, s, "country", "US", at, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ScopeBaselineCounts(ctx, "sector", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["airline"] != 3 {
+		t.Fatalf("airline = %d, want the three matching weeks and not the neighbouring hour", got["airline"])
+	}
+	if got["cloud"] != baseline.Window {
+		t.Fatalf("cloud = %d, want the window cap %d", got["cloud"], baseline.Window)
+	}
+	if _, ok := got["US"]; ok {
+		t.Fatal("a country row leaked into the sector count")
+	}
+	if _, ok := got["dns"]; ok {
+		t.Fatal("a sector with no rows was invented")
+	}
+
+	countries, err := s.ScopeBaselineCounts(ctx, "country", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(countries) != 1 || countries["US"] != 1 {
+		t.Fatalf("countries = %v, want only US", countries)
+	}
+
+	if _, err := s.ScopeBaselineCounts(ctx, "cdn", at); err == nil {
+		t.Fatal("an unknown scope was accepted")
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.ScopeBaselineCounts(cancelled, "sector", at); err == nil {
+		t.Fatal("a cancelled read succeeded")
+	}
+}

@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- A sector or country group says `learning n/28` on the board header and in the
+  Atlas group table when that group's own hour-of-week baseline is still below
+  21 of 28 samples. The health percentage stays the current judged share. A
+  mature group omits the note, so a new sector does not look as settled as the
+  rest of the fleet. CDN, state, region, stage, and ASN lenses are not given a
+  count: the first four are not baselines, and ASN rows are not sampled.
 - An active maintenance window is now listed on the board, not only on the
   incidents page. A target page lists it when a component token equals that
   target's id, host, sector, class, or CDN, either as a bare token or as
