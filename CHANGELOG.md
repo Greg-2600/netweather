@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- The incidents list now has an Atom 1.0 feed at `GET /incidents.atom` for the
+  newest 50 incidents. Each entry links to the incident page and summarizes
+  the open or closed state and the affected component names. The feed uses the
+  same session access as the incidents page. It does not include annotation
+  text, target addresses, probe detail, or vantage data. Email and webhook
+  subscriptions remain later.
 - A sector or country group says `learning n/28` on the board header and in the
   Atlas group table when that group's own hour-of-week baseline is still below
   21 of 28 samples. The health percentage stays the current judged share. A
