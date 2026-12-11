@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- The Atlas page, which is what a browser shows in place of `/incidents`,
+  lists the five most recently closed incidents next to the open ones and
+  links the incident Atom feed. When maintenance windows are configured it
+  also links the maintenance calendar. A resolved outage stays on the
+  timeline instead of disappearing from the only page a browser renders.
+  The incidents list shows the same links in the page.
 - A target's 30-day daily uptime strip can be downloaded at
   `GET /targets/{id}/history.csv`. The file is the same daily rollup the strip
   draws: date, judged observations, up, degraded, and down counts, and the

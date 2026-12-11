@@ -150,6 +150,9 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 		`data-live-count-state="down"`,
 		`data-testid="atlas-coverage"`,
 		`data-testid="atlas-incident"`,
+		`data-testid="incident-feed-link"`,
+		`href="/incidents.atom"`,
+		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
 		`data-testid="atlas-feed"`,
 		`data-testid="atlas-ihi"`,
 		`data-testid="atlas-diagnostics"`,
@@ -172,6 +175,13 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 	}
 	if got := strings.Count(page, `data-testid="atlas-corridor-spark"`); got != 1 {
 		t.Errorf("atlas corridor sparklines = %d, want 1", got)
+	}
+	// This fixture has one open incident and no maintenance reader. A resolved
+	// timeline and a calendar link would be invented.
+	if strings.Contains(page, `data-testid="atlas-closed-incident"`) ||
+		strings.Contains(page, `data-testid="maintenance-calendar-link"`) ||
+		strings.Contains(page, `text/calendar`) {
+		t.Fatalf("atlas invented a closed incident or a calendar link:\n%s", page)
 	}
 	// With no health builder, the board omits the IHI chip. The atlas must not
 	// invent one from the /ihi "not configured" note.
@@ -291,6 +301,102 @@ func TestAtlasStatesMissingOptionalProviders(t *testing.T) {
 			t.Errorf("atlas missing note %q", want)
 		}
 	}
+	if strings.Contains(page, `data-testid="atlas-incident-feeds"`) ||
+		strings.Contains(page, `incidents.atom`) {
+		t.Fatalf("an unconfigured incident log advertised a feed:\n%s", page)
+	}
+}
+
+func TestAtlasShowsRecentlyClosedIncidentsAndFeeds(t *testing.T) {
+	t.Parallel()
+
+	opened := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	history := &fakeIncidentHistory{items: []store.Incident{
+		{
+			ID: "inc-open", OpenedAt: opened, Scope: "sector", ScopeValue: "airline",
+			Headline: "Airline targets failing", Confidence: "high",
+		},
+		{ID: "c-drop", OpenedAt: opened, ClosedAt: opened.Add(time.Hour), Headline: "Dropped close"},
+		{ID: "c-tie-a", OpenedAt: opened, ClosedAt: opened.Add(4 * time.Hour), Headline: "Tie A"},
+		{
+			ID: "c-new", OpenedAt: opened, ClosedAt: opened.Add(5 * time.Hour),
+			Headline: "Newest close", ClosedReason: "cluster cleared",
+		},
+		{ID: "c-old", OpenedAt: opened, ClosedAt: opened.Add(2 * time.Hour), Headline: "Older close"},
+		{ID: "c-mid", OpenedAt: opened, ClosedAt: opened.Add(3 * time.Hour), Headline: "Middle close"},
+		{ID: "c-tie-b", OpenedAt: opened, ClosedAt: opened.Add(4 * time.Hour), Headline: "Tie B"},
+	}}
+	m := atlasFixture()
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    m,
+		Watcher:   m,
+		Incidents: history,
+		Maintenance: &fakeMaintenanceReader{rows: []store.MaintenanceWindow{{
+			ID: 1, Components: "dns", Reason: "switch upgrade",
+			StartsAt: opened, EndsAt: opened.Add(2 * time.Hour),
+		}}},
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/atlas") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if got := elementAttr(t, page, "atlas-incident", "data-incident"); len(got) != 1 || got[0] != "inc-open" {
+		t.Fatalf("open incidents = %v, want [inc-open]", got)
+	}
+	wantClosed := []string{"c-new", "c-tie-b", "c-tie-a", "c-mid", "c-old"}
+	if got := elementAttr(t, page, "atlas-closed-incident", "data-incident"); strings.Join(got, ",") != strings.Join(wantClosed, ",") {
+		t.Fatalf("closed incidents = %v, want %v", got, wantClosed)
+	}
+	if strings.Contains(page, "Dropped close") {
+		t.Fatal("the sixth closed incident was rendered")
+	}
+	for _, want := range []string{
+		"cluster cleared",
+		"Closed incidents stay on the timeline",
+		"Showing the 5 most recently closed",
+		`data-testid="incident-feed-link"`,
+		`href="/incidents.atom"`,
+		`data-testid="maintenance-calendar-link"`,
+		`href="/maintenance.ics"`,
+		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
+		`<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`,
+		`data-utc="2026-11-17 17:00"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("atlas missing %q", want)
+		}
+	}
+}
+
+func elementAttr(t *testing.T, page, testid, attr string) []string {
+	t.Helper()
+	root, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse page: %v", err)
+	}
+	var got []string
+	eachHTMLNode(root, func(n *html.Node) {
+		if n.Type == html.ElementNode && htmlAttr(n, "data-testid") == testid {
+			got = append(got, htmlAttr(n, attr))
+		}
+	})
+	return got
 }
 
 func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {

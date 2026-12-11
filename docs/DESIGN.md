@@ -1106,7 +1106,12 @@ so counts, states, notes, and drill-down links cannot drift. The board lens
 defaults to sector and honours the same query parameters as the old board.
 Browsers requesting `/map`, `/world`, `/hubs`, `/corridors`, `/coverage`,
 `/incidents`, `/feeds`, `/ihi`, `/diagnostics`, or `/board` get a 303 to `/`;
-non-browser clients keep those routes for compatibility.
+non-browser clients keep those routes for compatibility. The Atlas attention
+panel is the incident list for that browser. It shows open incidents and the
+five most recently closed from the same read, newest close first, and links
+`/incidents.atom`. It links `/maintenance.ics` when a maintenance reader is
+configured. The legacy incidents document keeps visible links to the same
+feeds for non-browser clients.
 
 The hero is the largest element: one equirectangular silhouette carries country
 circles, US hub-label diamonds, and corridor-label markers plus the configured
