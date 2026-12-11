@@ -396,9 +396,6 @@ changed between two images without it.
 - Serve startup now disables targets that are absent from the loaded config,
   matching the reload path, so a renamed target cannot keep an enabled row and
   a frozen state. History is retained.
-- Corroboration rows now hide a disabled vantage and a Tor row whose last probe
-  is older than 24 hours. The primary row is always returned, so a real direct
-  outage stays visible.
 - Board and Atlas tiles now carry only the fields their templates read. The
   per-tile view no longer copies certificate issuer, expiry, pin and chain
   details, DNS divergence, ASN, prefix, CDN, probe, port, tier, or interval;

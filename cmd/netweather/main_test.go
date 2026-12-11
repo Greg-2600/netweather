@@ -1058,6 +1058,43 @@ targets:
 	}
 }
 
+// A config file that parses to zero targets is an empty, non-nil slice. It must
+// not be read as "every target was removed" and disable the whole fleet.
+func TestRetireRemovedTargetsKeepsTheFleetOnEmptyConfig(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	for _, target := range []store.Target{
+		{ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
+			Name: "A", Class: "service", Tier: 2, IntervalS: 300},
+		{ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
+			Name: "B", Class: "service", Tier: 2, IntervalS: 300},
+	} {
+		if err := st.UpsertTarget(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if err := retireRemovedTargets(ctx, st, []agent.Target{}, logger); err != nil {
+		t.Fatalf("retireRemovedTargets: %v", err)
+	}
+
+	for _, id := range []string{"a-example-http", "b-example-http"} {
+		exists, err := st.TargetExists(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			t.Fatalf("target %s was disabled by an empty config", id)
+		}
+	}
+}
+
 func TestSeedCommand(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "targets.yaml")

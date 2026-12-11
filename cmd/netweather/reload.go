@@ -62,9 +62,10 @@ func reloadTargetsWith(ctx context.Context, st *store.Store, ag *agent.Agent, lg
 // retireRemovedTargets disables store targets that are no longer in the loaded
 // config. It runs on both startup and reload. A nil target set means no config
 // file was loaded (NETWEATHER_SEED=none), so nothing is retired and history is
-// left untouched.
+// left untouched. An empty target set is also a no-op: a config file that loads
+// zero targets must never disable the whole fleet.
 func retireRemovedTargets(ctx context.Context, st *store.Store, targets []agent.Target, lg *slog.Logger) error {
-	if targets == nil {
+	if len(targets) == 0 {
 		return nil
 	}
 
