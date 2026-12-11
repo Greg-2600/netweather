@@ -1046,7 +1046,13 @@ names its 42 US hub targets as `City, ST hub — site` in sector `us/hub`, so
 25. The view reuses the `/map` treemap one level down: each city is a sector
 block, each public endpoint is a tile, and the same severity × duration area
 and diverging health colour make unhappy hubs dominate the picture. Cities and
-the sites inside them are packed and linked worst-first. A malformed name is
+the sites inside them are packed and linked worst-first. The city colour and
+marker are the worst endpoint that is a real measurement: a bot challenge, an
+unmeasurable path, and a never-up target keep their own tiles but do not paint
+the city while another endpoint can be judged. When every endpoint is in that
+set, the city keeps that state and says so, so a wall is not relabelled as
+healthy. A plain `BLOCKED` result that is not a bot challenge still counts.
+A malformed name is
 reported as unplaced rather than grouped under a guessed city, and a
 non-`us/hub` target never appears. Each site tile keeps its identity, state,
 and status reason in its title and hover card and opens its target drawer;
