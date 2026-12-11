@@ -446,10 +446,14 @@ targets:
 	defer func() { _ = st.Close() }()
 
 	for _, target := range []store.Target{
-		{ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
-			Name: "A", Class: "service", Tier: 2, IntervalS: 300},
-		{ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
-			Name: "B", Class: "service", Tier: 2, IntervalS: 300},
+		{
+			ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
+			Name: "A", Class: "service", Tier: 2, IntervalS: 300,
+		},
+		{
+			ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
+			Name: "B", Class: "service", Tier: 2, IntervalS: 300,
+		},
 	} {
 		if err := st.UpsertTarget(ctx, target); err != nil {
 			t.Fatal(err)
@@ -1069,10 +1073,14 @@ func TestRetireRemovedTargetsKeepsTheFleetOnEmptyConfig(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	for _, target := range []store.Target{
-		{ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
-			Name: "A", Class: "service", Tier: 2, IntervalS: 300},
-		{ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
-			Name: "B", Class: "service", Tier: 2, IntervalS: 300},
+		{
+			ID: "a-example-http", Host: "a.example", Port: 443, Probe: "http",
+			Name: "A", Class: "service", Tier: 2, IntervalS: 300,
+		},
+		{
+			ID: "b-example-http", Host: "b.example", Port: 443, Probe: "http",
+			Name: "B", Class: "service", Tier: 2, IntervalS: 300,
+		},
 	} {
 		if err := st.UpsertTarget(ctx, target); err != nil {
 			t.Fatal(err)
