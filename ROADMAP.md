@@ -261,7 +261,7 @@ record without a separate status-page service or schema migration.
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
 | Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list, with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
-| Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
+| Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
@@ -269,8 +269,9 @@ record without a separate status-page service or schema migration.
 
 OIDC and subscriptions are not present merely because public incident detail
 pages exist. Public incident timeline records, the Atom feed, bounded historical
-uptime, and operator-declared maintenance windows are implemented; email and
-webhook subscriptions remain later and need their own delivery boundary.
+uptime (percentages and the 30-day daily strip), and operator-declared
+maintenance windows are implemented; email and webhook subscriptions remain
+later and need their own delivery boundary.
 
 ---
 

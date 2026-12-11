@@ -1940,10 +1940,11 @@ func uptimeWindow(label string, points []store.Rollup) uptimeWindowView {
 
 // buildTargetUptime reads the three bounded windows the drawer can defend from
 // the retention policy: hourly rollups for 24 hours and 7 days, daily rollups
-// for 30 days. A failed read is a missing panel, not a missing target.
-func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, string) {
+// for 30 days. The daily read is also the 30-cell strip, so a day is not
+// queried on its own. A failed read is a missing panel, not a missing target.
+func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, []uptimeDayView, string) {
 	if s.deps.Series == nil {
-		return nil, "Historical uptime is not configured on this instance."
+		return nil, nil, "Historical uptime is not configured on this instance."
 	}
 	windows := []struct {
 		label      string
@@ -1955,17 +1956,21 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 		{"30d", "1d", 30 * 24 * time.Hour},
 	}
 	out := make([]uptimeWindowView, 0, len(windows))
+	var days []uptimeDayView
 	for _, w := range windows {
 		points, err := s.deps.Series.Series(ctx, targetID, vantage, w.resolution, now.Add(-w.span), now)
 		if err != nil {
 			s.deps.Logger.Warn("uptime series failed",
 				"event", "uptime_series_failed", "component", "http",
 				"target_id", targetID, "window", w.label, "error", err)
-			return nil, "Historical uptime is temporarily unavailable."
+			return nil, nil, "Historical uptime is temporarily unavailable."
 		}
 		out = append(out, uptimeWindow(w.label, points))
+		if w.resolution == "1d" {
+			days = uptimeDays(now, points)
+		}
 	}
-	return out, ""
+	return out, days, ""
 }
 
 type metaRow struct {
@@ -2057,8 +2062,10 @@ type targetView struct {
 	StripNote string
 	// Uptime is the bounded 24h/7d/30d history from retained rollups. Unknown,
 	// blocked, and missing observations are excluded from the denominator
-	// because they are not availability signals.
+	// because they are not availability signals. UptimeDays is one cell per
+	// UTC day in that same 30-day read.
 	Uptime     []uptimeWindowView
+	UptimeDays []uptimeDayView
 	UptimeNote string
 	Meta       []metaRow
 	Changes    []changeRow
@@ -2375,7 +2382,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 			view.Strip = toStrip(points)
 		}
 	}
-	view.Uptime, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
+	view.Uptime, view.UptimeDays, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
 
 	// An active window is shown only when a component token names this
 	// target. A failed read is stated; a window that does not match is

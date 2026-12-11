@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- The target page now draws a 30-day daily uptime strip next to the existing
+  24h, 7d, and 30d percentages. Each cell is one UTC day from the same daily
+  rollups. A day is up when every judged observation was up or degraded,
+  degraded when some were down but at least half were up or degraded, and down
+  when fewer than half were. Unknown, blocked, and missing observations stay
+  out of the percentage. A day with no judged observations, or outside the
+  one-year daily retention, is no data and is never shown as up. The three
+  percentages are unchanged.
 - The incidents list now has an Atom 1.0 feed at `GET /incidents.atom` for the
   newest 50 incidents. Each entry links to the incident page and summarizes
   the open or closed state and the affected component names. The feed uses the
