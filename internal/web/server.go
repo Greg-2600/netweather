@@ -299,16 +299,20 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // --- board -----------------------------------------------------------------
 
+// tileView is the per-target tile. It carries only the fields the board and
+// target templates read: the drawer's certificate, DNS, ASN, prefix, probe,
+// port and interval details come from the board.Target on the target page, so
+// keeping copies here made every 1,000-target render allocate about 300 KB
+// that no template ever read.
 type tileView struct {
-	ID     string
-	Name   string
-	Host   string
-	Sector string
-	State  string
-	Text   string
-	Glyph  string
-	Class  string
-	Since  string
+	ID    string
+	Name  string
+	Host  string
+	State string
+	Text  string
+	Glyph string
+	Class string
+	Since string
 	// LastUp is the "last seen up" timer, set only for a down target.
 	LastUp ageView
 	Aria   string
@@ -320,33 +324,11 @@ type tileView struct {
 	Country string
 	// StateTitle explains a label that is more specific than the stored state,
 	// such as a bot challenge that is still stored as blocked.
-	StateTitle           string
-	Badge                string
-	BadgeTitle           string
-	Quarantined          bool
-	Icon                 string
-	Port                 int
-	Probe                string
-	Tier                 int
-	IntervalS            int
-	ASN                  int
-	Prefix               string
-	CDN                  string
-	ASCountry            string
-	ASName               string
-	IXNames              string
-	Measurability        string
-	CertIssuer           string
-	CertNotAfter         string
-	CertPinned           bool
-	CertChainLen         int
-	CertIntermediateSPKI string
-	CertLeafFingerprint  string
-	// DNS divergence is the newest advisory verdict. It never changes State.
-	DNSVerdict    string
-	DNSConfidence string
-	DNSDetail     string
-	DNSAt         string
+	StateTitle  string
+	Badge       string
+	BadgeTitle  string
+	Quarantined bool
+	Icon        string
 	// Spark is the 24-hour healthy-share shape, rendered only in comfortable
 	// density. Empty means "no history", which the tile shows as nothing rather
 	// than a fabricated line.
@@ -1553,23 +1535,11 @@ func toTile(t board.Target) tileView {
 	}
 
 	return tileView{
-		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
+		ID: t.ID, Name: t.Name, Host: t.Host,
 		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
 		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
-		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
-		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
-		ASCountry: t.ASCountry, ASName: t.ASName, IXNames: t.IXNames,
-		CertIssuer: t.CertIssuer, CertNotAfter: formatCertExpiry(t.CertNotAfter),
-		CertPinned:           t.CertPinned,
-		CertChainLen:         t.CertChainLen,
-		CertIntermediateSPKI: t.CertIntermediateSPKI,
-		CertLeafFingerprint:  t.CertLeafFingerprint,
-		DNSVerdict:           t.DNSVerdict,
-		DNSConfidence:        t.DNSConfidence,
-		DNSDetail:            t.DNSDetail,
-		DNSAt:                formatTimestamp(t.DNSAt),
 	}
 }
 

@@ -358,6 +358,14 @@ changed between two images without it.
 
 ### Changed
 
+- Board and Atlas tiles now carry only the fields their templates read. The
+  per-tile view no longer copies certificate issuer, expiry, pin and chain
+  details, DNS divergence, ASN, prefix, CDN, probe, port, tier, or interval;
+  the target drawer already reads those from the full target row. The tile
+  shrinks from 640 to 336 bytes, so on the 1,000-target hermetic Atlas
+  benchmark one render falls from 3.72 MB to 3.37 MB per op (about 9% less) and
+  grouping the same fleet falls from 1.09 MB to 0.75 MB per op (about 32%
+  less), with allocation count unchanged and no response shape change.
 - The board render now orders and partitions the fleet through index slices
   instead of copying every `board.Target` twice. The one Atlas snapshot is
   shared and never mutated, and only the small int slice moves during the
