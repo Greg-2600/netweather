@@ -151,9 +151,14 @@ func (s *Store) Record(ctx context.Context, probes []Probe) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	stmts, err := prepareBatchStatements(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	var transitions []Transition
 	for _, p := range probes {
-		transition, err := recordOne(ctx, tx, p)
+		transition, err := recordOne(ctx, tx, stmts, p)
 		if err != nil {
 			return err
 		}
@@ -176,32 +181,37 @@ func (s *Store) Record(ctx context.Context, probes []Probe) error {
 	return nil
 }
 
-func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
-	ts := p.TS.UnixMilli()
-	detail := sanitizeDetail(p.Detail)
+// batchStatements are the two INSERTs every probe in a batch runs. Preparing
+// them once per transaction instead of once per probe removes the SQL parse and
+// query-plan cost from all but the first row: a scheduler step normally records
+// several due targets, and each row is otherwise re-planned from the same text.
+type batchStatements struct {
+	probe  *sql.Stmt
+	rollup *sql.Stmt
+}
 
-	res, err := tx.ExecContext(ctx, `
+func prepareBatchStatements(ctx context.Context, tx *sql.Tx) (*batchStatements, error) {
+	probe, err := tx.PrepareContext(ctx, insertProbeSQL)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepare probe: %w", err)
+	}
+	rollup, err := tx.PrepareContext(ctx, insertRollupSQL)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepare rollup: %w", err)
+	}
+	return &batchStatements{probe: probe, rollup: rollup}, nil
+}
+
+const insertProbeSQL = `
 		INSERT INTO probe (
 			target_id, vantage_id, ts, bucket_30s, state, stage, error_class,
 			http_status, latency_ms, family, cdn, asn, confidence, detail,
 			cert_issuer, cert_not_after
 		) VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0),
 		          NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, 0), ?, NULLIF(?, ''),
-		          NULLIF(?, ''), NULLIF(?, 0))`,
-		p.TargetID, p.VantageID, ts, ts/30000, string(p.State), p.Stage,
-		p.ErrorClass, p.HTTPStatus, p.LatencyMS, p.Family, p.CDN, p.ASN,
-		confidenceOrDefault(p.Confidence), detail,
-		p.CertIssuer, certExpiry(p.CertNotAfter))
-	if err != nil {
-		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
-	}
-	probeID, err := res.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
-	}
+		          NULLIF(?, ''), NULLIF(?, 0))`
 
-	up, degraded, down, blocked, unknown := counters(p.State)
-	if _, err := tx.ExecContext(ctx, `
+const insertRollupSQL = `
 		INSERT INTO rollup_5m (
 			target_id, vantage_id, bucket, n, up, degraded, down, blocked, unknown, ewma50_ms, ewma95_ms
 		) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
@@ -224,7 +234,27 @@ func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
 				WHEN excluded.ewma95_ms IS NULL THEN ewma95_ms
 				WHEN ewma95_ms IS NULL THEN excluded.ewma95_ms
 				ELSE CAST(0.3*excluded.ewma95_ms + 0.7*ewma95_ms AS INTEGER)
-			END`,
+			END`
+
+func recordOne(ctx context.Context, tx *sql.Tx, stmts *batchStatements, p Probe) (*Transition, error) {
+	ts := p.TS.UnixMilli()
+	detail := sanitizeDetail(p.Detail)
+
+	res, err := stmts.probe.ExecContext(ctx,
+		p.TargetID, p.VantageID, ts, ts/30000, string(p.State), p.Stage,
+		p.ErrorClass, p.HTTPStatus, p.LatencyMS, p.Family, p.CDN, p.ASN,
+		confidenceOrDefault(p.Confidence), detail,
+		p.CertIssuer, certExpiry(p.CertNotAfter))
+	if err != nil {
+		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
+	}
+	probeID, err := res.LastInsertId()
+	if err != nil {
+		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
+	}
+
+	up, degraded, down, blocked, unknown := counters(p.State)
+	if _, err := stmts.rollup.ExecContext(ctx,
 		p.TargetID, p.VantageID, ts/300000,
 		up, degraded, down, blocked, unknown,
 		nullInt(p.LatencyMS), nullInt(p.LatencyMS)); err != nil {
