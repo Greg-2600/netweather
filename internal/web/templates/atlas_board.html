@@ -192,6 +192,23 @@
     <p class="muted small" data-testid="happening-note">{{.HappeningNote}}</p>
     {{end}}
 
+    {{if .Maintenance}}
+    <section class="happening" aria-label="Active maintenance" data-testid="board-maintenance">
+      <h2 class="section-title">Planned maintenance</h2>
+      <p class="muted small">Declared work is context, not an outage verdict.</p>
+      <ul>
+        {{range .Maintenance}}
+        <li data-testid="board-maintenance-row">
+          <span class="mono">{{.Components}}</span> — {{.Reason}}
+          <span class="muted small">{{.Window}} UTC</span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{else if .MaintenanceNote}}
+    <p class="muted small" data-testid="board-maintenance-note">{{.MaintenanceNote}}</p>
+    {{end}}
+
     <section class="board density-{{.Density}}" aria-label="Target status"
              data-testid="board" data-density="{{.Density}}">
       {{if not .Groups}}

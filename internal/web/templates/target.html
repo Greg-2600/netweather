@@ -26,6 +26,20 @@
         {{template "last-up" .Tile.LastUp}}
       </p>
 
+      {{if .Maintenance}}
+      <section data-testid="target-maintenance">
+        <h2 class="section-title">Planned maintenance</h2>
+        <p class="muted small">This target matches a declared window. That is context, not an outage verdict.</p>
+        <ul>
+          {{range .Maintenance}}
+          <li data-testid="target-maintenance-row"><span class="mono">{{.Components}}</span> — {{.Reason}} <span class="muted">{{.Window}} UTC</span></li>
+          {{end}}
+        </ul>
+      </section>
+      {{else if .MaintenanceNote}}
+      <p class="muted" data-testid="target-maintenance-note">{{.MaintenanceNote}}</p>
+      {{end}}
+
       {{if .Compare}}
       <p class="compare" data-testid="compare-verdict">{{.Compare}}</p>
       {{end}}

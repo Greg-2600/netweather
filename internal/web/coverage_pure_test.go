@@ -677,3 +677,46 @@ func TestTargetControlFuncAdaptsTheInterface(t *testing.T) {
 		t.Fatalf("DisableTarget(unknown) = %v %v", found, err)
 	}
 }
+
+func TestMaintenanceWindowMatchIsExactAndActive(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	target := board.Target{
+		ID: "2", Host: "united.com", Sector: "financial/banking",
+		Class: "service", CDN: "akamai",
+	}
+	window := store.MaintenanceWindow{
+		StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour),
+	}
+	if !maintenanceActive(window, now) {
+		t.Fatal("a window covering now was inactive")
+	}
+	if maintenanceActive(window, window.StartsAt.Add(-time.Nanosecond)) {
+		t.Fatal("a window was active before it started")
+	}
+	if !maintenanceActive(window, window.StartsAt) {
+		t.Fatal("a window was inactive at its start")
+	}
+	if maintenanceActive(window, window.EndsAt) {
+		t.Fatal("a window stayed active at its end")
+	}
+	done := window
+	done.CompletedAt = now
+	if maintenanceActive(done, now) {
+		t.Fatal("a completed window stayed active")
+	}
+
+	for _, token := range []string{
+		"2", "United.com", "financial/banking", "SERVICE", "akamai",
+		"id=2", "host=UNITED.COM", "sector=financial/banking", "class=service",
+		"cdn=Akamai", " airline , id=2 ",
+	} {
+		if !maintenanceMatchesTarget(token, target) {
+			t.Errorf("token %q did not match", token)
+		}
+	}
+	for _, token := range []string{"", "banking", "united", "foo=airline", "cdn=", "sector=banking", "id=3"} {
+		if maintenanceMatchesTarget(token, target) {
+			t.Errorf("token %q matched", token)
+		}
+	}
+}

@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- An active maintenance window is now listed on the board, not only on the
+  incidents page. A target page lists it when a component token equals that
+  target's id, host, sector, class, or CDN, either as a bare token or as
+  `field=value`. Future and completed windows stay on the incidents page. A
+  window remains context: it does not change a verdict or suppress detection.
 - Corridors now measure the path they name. The field-trial endpoints are RIPE
   Atlas anchors physically in each city (near first, far second), not CDN
   fronted websites, and an optional `via: tor:CC` times the pair through a Tor
