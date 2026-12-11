@@ -8,6 +8,9 @@
   let chips = [];
 
   function tileState(el) {
+    // The server counts an unmeasurable target as unmeasurable even when its
+    // stored state is blocked, so the live summary must use the same priority.
+    if (el.dataset.measurability === "unmeasurable") return "unmeasurable";
     return el.dataset.quarantine === "true" ? "quarantined" : el.dataset.state;
   }
 

@@ -421,32 +421,46 @@
       {{if .World.HubUnmapped}}<p class="muted small">{{.World.HubUnmapped}} hub label(s) have no anchor coordinate.</p>{{end}}
     </section>
 
+    {{define "atlas-hub-card"}}
+    <article class="hub-card {{.WorstCls}}" id="{{.Anchor}}"
+             data-testid="atlas-hub" data-city="{{.City}}" data-state="{{.WorstCls}}"
+             aria-label="{{.City}}, {{.State}}: {{.Count}} target(s), worst {{.Worst}}{{if .ScoreNote}}; {{.ScoreNote}}{{end}}">
+      <header class="hub-card-head">
+        {{if .StateFlag}}<img class="flag" src="{{flagURL .StateFlag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{end}}
+        <span class="hub-city">{{.Label}}</span>
+        <span class="hub-status {{.WorstCls}}"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Worst}}</span>
+      </header>
+      <p class="hub-count muted small">{{.Count}} endpoint(s)</p>
+      {{if .ScoreNote}}<p class="hub-note muted small">{{.ScoreNote}}</p>{{end}}
+      <ul class="hub-endpoints">
+        {{range .Tiles}}
+        <li>
+          <a class="hub-endpoint {{.StateCls}}" href="/targets/{{.Target}}" data-testid="atlas-hub-tile" title="{{.Tip}}">
+            <span class="hub-endpoint-name">{{.Label}}</span>
+            <span class="hub-endpoint-state">{{.StateLabel}}</span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </article>
+    {{end}}
+
     <section class="atlas-section" id="atlas-hubs" data-testid="atlas-hubs" aria-labelledby="atlas-hubs-title">
       <h2 id="atlas-hubs-title">US hubs</h2>
       {{if .Hubs.Sectors}}
       <div class="hub-grid" data-testid="atlas-hub-treemap">
-        {{range .Hubs.Sectors}}
-        <article class="hub-card {{.WorstCls}}" id="{{.Anchor}}"
-                 data-testid="atlas-hub" data-city="{{.City}}" data-state="{{.WorstCls}}"
-                 aria-label="{{.City}}, {{.State}}: {{.Count}} target(s), worst {{.Worst}}{{if .ScoreNote}}; {{.ScoreNote}}{{end}}">
-          <header class="hub-card-head">
-            {{if .StateFlag}}<img class="flag" src="{{flagURL .StateFlag}}" alt="" aria-hidden="true" width="20" height="15" loading="lazy">{{end}}
-            <span class="hub-city">{{.Label}}</span>
-            <span class="hub-status {{.WorstCls}}"><span class="glyph" aria-hidden="true">{{.Glyph}}</span> {{.Worst}}</span>
-          </header>
-          <p class="hub-count muted small">{{.Count}} endpoint(s)</p>
-          {{if .ScoreNote}}<p class="hub-note muted small">{{.ScoreNote}}</p>{{end}}
-          <ul class="hub-endpoints">
-            {{range .Tiles}}
-            <li>
-              <a class="hub-endpoint {{.StateCls}}" href="/targets/{{.Target}}" data-testid="atlas-hub-tile" title="{{.Tip}}">
-                <span class="hub-endpoint-name">{{.Label}}</span>
-                <span class="hub-endpoint-state">{{.StateLabel}}</span>
-              </a>
-            </li>
+        {{range .Hubs.ProblemSectors}}
+        {{template "atlas-hub-card" .}}
+        {{end}}
+        {{if .Hubs.HealthySectors}}
+        <details class="hub-healthy" data-testid="atlas-hub-healthy" open>
+          <summary data-testid="atlas-hub-healthy-summary">Show {{len .Hubs.HealthySectors}} healthy hubs</summary>
+          <div class="hub-grid hub-grid-healthy" data-testid="atlas-hub-healthy-grid">
+            {{range .Hubs.HealthySectors}}
+            {{template "atlas-hub-card" .}}
             {{end}}
-          </ul>
-        </article>
+          </div>
+        </details>
         {{end}}
       </div>
       {{else}}
