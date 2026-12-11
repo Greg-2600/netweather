@@ -160,6 +160,13 @@ type MaintenanceWindowReader interface {
 	MaintenanceWindows(ctx context.Context, limit int) ([]store.MaintenanceWindow, error)
 }
 
+// maintenanceCalendarReader is the bounded query behind GET /maintenance.ics.
+// *store.Store implements it. A reader that only has the incidents-page list
+// still feeds the calendar: the handler applies the same selection itself.
+type maintenanceCalendarReader interface {
+	MaintenanceCalendar(ctx context.Context, now time.Time, limit int) ([]store.MaintenanceWindow, error)
+}
+
 // Coverage supplies the blind-spot panel. Nil means the page says so rather
 // than rendering an empty panel that looks like full visibility.
 type Coverage interface {
