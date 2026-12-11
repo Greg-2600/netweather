@@ -299,6 +299,250 @@ func TestCompressionPooledWritersStayIndependent(t *testing.T) {
 	}
 }
 
+// TestCompressionSkipsBodylessStatuses covers the 204/304 branch: those
+// responses carry no body, so the middleware must not add an encoding or
+// discard the handler's Content-Length.
+func TestCompressionSkipsBodylessStatuses(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusNoContent, http.StatusNotModified} {
+		h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", "123")
+			w.WriteHeader(status)
+		}))
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if got := rec.Header().Get("Content-Encoding"); got != "" {
+			t.Errorf("status %d was compressed: %q", status, got)
+		}
+		if rec.Code != status {
+			t.Errorf("status = %d, want %d", rec.Code, status)
+		}
+		if got := rec.Header().Get("Content-Length"); got != "123" {
+			t.Errorf("status %d: Content-Length = %q, want 123", status, got)
+		}
+	}
+}
+
+// TestCompressionIgnoresRepeatedWriteHeader pins that a handler calling
+// WriteHeader more than once keeps the first status and still compresses.
+func TestCompressionIgnoresRepeatedWriteHeader(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("d", 4096)
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, body)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("decompress: %v", err)
+	}
+	if string(got) != body {
+		t.Fatal("round-trip mismatch")
+	}
+}
+
+// TestCompressionCompressesAtExactThreshold exercises the boundary where the
+// first write is exactly compressionThreshold bytes: the buffered portion is
+// the whole write and nothing is left to forward.
+func TestCompressionCompressesAtExactThreshold(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("e", compressionThreshold)
+	rec := serveCompressed(t, "application/json", body, "gzip")
+
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("decompress: %v", err)
+	}
+	if string(got) != body {
+		t.Fatal("round-trip mismatch")
+	}
+}
+
+// TestCompressionKeepsCompressingAfterThreshold checks a second write after
+// the compressor is already active; it must go straight to the gzip stream.
+func TestCompressionKeepsCompressingAfterThreshold(t *testing.T) {
+	t.Parallel()
+
+	first := strings.Repeat("f", 2048)
+	second := strings.Repeat("g", 512)
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, first)
+		_, _ = io.WriteString(w, second)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("decompress: %v", err)
+	}
+	if string(got) != first+second {
+		t.Fatal("round-trip mismatch across two writes")
+	}
+}
+
+// TestCompressionFlushBeforeWriteSendsIdentity covers a handler that flushes
+// before writing any body. The status is committed as identity and later
+// bytes pass through untouched.
+func TestCompressionFlushBeforeWriteSendsIdentity(t *testing.T) {
+	t.Parallel()
+
+	body := `{"ok":true}`
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.(http.Flusher).Flush()
+		_, _ = io.WriteString(w, body)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("a flushed response was compressed: %q", got)
+	}
+	if rec.Body.String() != body {
+		t.Fatalf("body = %q, want %q", rec.Body.String(), body)
+	}
+}
+
+// TestCompressionFlushBelowThresholdSendsBufferedIdentity covers flushing a
+// compressible response below the threshold: the buffered bytes become an
+// identity response instead of being held until Close.
+func TestCompressionFlushBelowThresholdSendsBufferedIdentity(t *testing.T) {
+	t.Parallel()
+
+	body := `{"ok":true}`
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+		w.(http.Flusher).Flush()
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("a below-threshold flush was compressed: %q", got)
+	}
+	if rec.Body.String() != body {
+		t.Fatalf("body = %q, want %q", rec.Body.String(), body)
+	}
+}
+
+// TestCompressionFlushAfterThresholdKeepsGzip covers flushing a response that
+// has already started compressing; the pending compressed bytes must reach the
+// client before the stream is closed.
+func TestCompressionFlushAfterThresholdKeepsGzip(t *testing.T) {
+	t.Parallel()
+
+	body := strings.Repeat("h", 4096)
+	h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+		w.(http.Flusher).Flush()
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("decompress: %v", err)
+	}
+	if string(got) != body {
+		t.Fatal("round-trip mismatch after flush")
+	}
+}
+
+func TestCompressWriterCloseIsIdempotent(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	cw := &compressWriter{ResponseWriter: rec}
+	if err := cw.Close(); err != nil {
+		t.Fatalf("first Close: %v", err)
+	}
+	if err := cw.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestCompressWriterUnwrapReturnsNext(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	cw := &compressWriter{ResponseWriter: rec}
+	if got := cw.Unwrap(); got != rec {
+		t.Fatalf("Unwrap() = %v, want the wrapped writer", got)
+	}
+}
+
+func TestCompressWriterCommitHeaderDefaultsToOK(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	cw := &compressWriter{ResponseWriter: rec}
+	cw.commitHeader()
+	cw.commitHeader()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+}
+
 func TestCompressionOverARealServerKeepsJSONReadable(t *testing.T) {
 	t.Parallel()
 
