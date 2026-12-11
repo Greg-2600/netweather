@@ -62,7 +62,7 @@
         </div>
       </div>
       <p class="muted small projection-legend">
-        <span class="legend-diamond">◆</span> worst city state;
+        <span class="legend-diamond">◆</span> scored city state;
         <span aria-hidden="true">1–2</span> endpoints in that city
       </p>
       {{if .MapUnmapped}}
@@ -80,7 +80,7 @@
         {{range .Sectors}}
         <section id="hub-{{.Anchor}}" class="map-sector hub {{.WorstCls}}" data-testid="hub"
                  data-city="{{.City}}" data-state="{{.WorstCls}}"
-                 aria-label="{{.City}}, {{.State}}: {{.Count}} target(s), worst {{.Worst}}"
+                 aria-label="{{.City}}, {{.State}}: {{.Count}} target(s), worst {{.Worst}}{{if .ScoreNote}}; {{.ScoreNote}}{{end}}"
                  style="left:{{printf "%.2f" .X}}%;top:{{printf "%.2f" .Y}}%;width:{{printf "%.2f" .W}}%;height:{{printf "%.2f" .H}}%;">
           {{if .ShowHead}}
           <header class="map-sector-head" style="background:{{.Color}};">
@@ -126,7 +126,7 @@
     <p class="muted map-legend" style="margin-top:0.5rem;font-size:11px;">
       <span class="legend-scale" aria-hidden="true"></span>
       down <span aria-hidden="true">→</span> degraded / blocked <span aria-hidden="true">→</span> up
-      <span style="margin-left:0.75rem;">Box area = severity × time in state. Block borders separate cities; the header tint is the city's worst state.</span>
+      <span style="margin-left:0.75rem;">Box area = severity × time in state. Block borders separate cities; the header tint is the city's scored state. A bot challenge, an unmeasurable path, or a never-up target does not paint the city while another endpoint can be judged.</span>
     </p>
 
     <p class="muted small">
