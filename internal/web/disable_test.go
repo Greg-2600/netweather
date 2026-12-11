@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -167,6 +168,108 @@ func TestTargetDisableRequiresCSRF(t *testing.T) {
 	}
 	if control.last() != "" {
 		t.Fatal("a CSRF-less request disabled the target")
+	}
+}
+
+func TestTargetDisableRejectsBadRequests(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		control    web.TargetControl
+		method     string
+		path       string
+		withCSRF   bool
+		wantStatus int
+		wantCalls  int
+	}{
+		{
+			name:       "method must be POST",
+			control:    &fakeDisableControl{found: true},
+			method:     http.MethodGet,
+			path:       "/targets/2/disable",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:       "target id cannot contain a slash",
+			control:    &fakeDisableControl{found: true},
+			method:     http.MethodPost,
+			path:       "/targets/a/b/disable",
+			withCSRF:   true,
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "no target control is configured",
+			method:     http.MethodPost,
+			path:       "/targets/2/disable",
+			withCSRF:   true,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "control failure is surfaced",
+			control:    &fakeDisableControl{found: true, err: errors.New("control unavailable")},
+			method:     http.MethodPost,
+			path:       "/targets/2/disable",
+			withCSRF:   true,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCalls:  1,
+		},
+		{
+			name:       "unknown target is not found",
+			control:    &fakeDisableControl{found: false},
+			method:     http.MethodPost,
+			path:       "/targets/2/disable",
+			withCSRF:   true,
+			wantStatus: http.StatusNotFound,
+			wantCalls:  1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ts := serverWithDisable(t, tc.control != nil, tc.control)
+			client, _ := newClient(t)
+			login(t, ts, client, testToken)
+
+			csrf := ""
+			if tc.withCSRF {
+				// The board always carries the logout form, even when target
+				// control is not wired, so its token works for this check.
+				resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+				if err != nil {
+					t.Fatal(err)
+				}
+				csrf = csrfFrom(t, body(t, resp))
+			}
+
+			var resp *http.Response
+			var err error
+			if tc.method == http.MethodPost {
+				resp, err = client.PostForm(ts.URL+tc.path, url.Values{"csrf": {csrf}}) //nolint:bodyclose // body() closes it
+			} else {
+				resp, err = client.Get(ts.URL + tc.path) //nolint:bodyclose // body() closes it
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := body(t, resp)
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+			if !strings.Contains(page, `data-testid="error-page"`) {
+				t.Fatalf("a rejected request did not render the generic page:\n%s", page)
+			}
+
+			control, _ := tc.control.(*fakeDisableControl)
+			calls := 0
+			if control != nil && control.last() != "" {
+				calls = 1
+			}
+			if calls != tc.wantCalls {
+				t.Fatalf("control calls = %d, want %d", calls, tc.wantCalls)
+			}
+		})
 	}
 }
 
