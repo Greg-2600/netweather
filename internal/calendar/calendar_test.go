@@ -2,8 +2,10 @@ package calendar_test
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Greg-2600/netweather/internal/calendar"
@@ -125,5 +127,90 @@ func TestParseRejectsOversizedInput(t *testing.T) {
 
 	if _, err := calendar.Parse(oversizedCalendar()); err == nil {
 		t.Fatal("oversized calendar input was accepted")
+	}
+}
+
+// TestParseDedupesRegions keeps a file that repeats a region in mixed case
+// equivalent to one that lists it once; the region is a country code, not a
+// case-sensitive label.
+func TestParseDedupesRegions(t *testing.T) {
+	t.Parallel()
+
+	entries, err := calendar.Parse([]byte(`
+dates:
+  - date: 2026-12-25
+    regions: [us, US, de]
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("entries = %+v", entries)
+	}
+	regions := entries[0].Regions
+	if len(regions) != 2 || regions[0] != "DE" || regions[1] != "US" {
+		t.Fatalf("regions = %v, want one sorted copy of each code", regions)
+	}
+}
+
+func TestLoadReportsStatErrors(t *testing.T) {
+	t.Parallel()
+
+	// A path below a regular file cannot be stat-ed and is not the absent-file
+	// case, so it must be surfaced rather than treated as "no calendar".
+	file := filepath.Join(t.TempDir(), "calendar.yaml")
+	if err := os.WriteFile(file, []byte("dates: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := calendar.Load(filepath.Join(file, "child")); err == nil {
+		t.Fatal("a path below a regular file was accepted")
+	}
+}
+
+func TestLoadReportsOpenErrors(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix sockets")
+	}
+	// A Unix socket stats cleanly and is small, but open(2) refuses it without
+	// blocking. That exercises the error path after the size check.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "calendar.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Skipf("Unix sockets are unavailable here: %v", err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	if _, err := calendar.Load(path); err == nil {
+		t.Fatal("a Unix socket was accepted as a calendar")
+	}
+}
+
+func TestLoadReportsReadErrors(t *testing.T) {
+	t.Parallel()
+
+	// A directory passes Stat and Open, then fails when it is read.
+	if _, err := calendar.Load(t.TempDir()); err == nil {
+		t.Fatal("a directory was accepted as a calendar")
+	}
+}
+
+func TestLoadRejectsFileLargerThanStatReported(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no /dev/zero")
+	}
+	// /dev/zero reports a size of zero (passing the Stat check) but reads
+	// without end. The bounded read must stop and reject it, mirroring a file
+	// that grew after Stat.
+	info, err := os.Stat("/dev/zero")
+	if err != nil || info.Size() > calendar.MaxFileBytes {
+		t.Skip("/dev/zero is unavailable or reports a large size")
+	}
+	if _, err := calendar.Load("/dev/zero"); err == nil {
+		t.Fatal("a stream larger than the limit was accepted")
 	}
 }
