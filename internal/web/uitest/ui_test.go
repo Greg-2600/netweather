@@ -277,6 +277,38 @@ func TestLoginRejectsWrongTokenThenAccepts(t *testing.T) {
 	}
 }
 
+type learningCounts map[string]int
+
+func (c learningCounts) ScopeBaselineCounts(context.Context, string, time.Time) (map[string]int, error) {
+	return map[string]int(c), nil
+}
+
+func TestGroupLearningBadgeIsPerScope(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{ID: "1", Name: "Young Air", Host: "young.example", Sector: "airline", State: board.StateUp},
+		board.Target{ID: "2", Name: "Old Cloud", Host: "cloud.example", Sector: "cloud", State: board.StateUp},
+	)
+	h := newHarnessWithDeps(t, m, func(d *web.Deps) {
+		d.ScopeBaselines = learningCounts{"airline": 3, "cloud": 28}
+	})
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	young := h.page.Locator(`[data-sector="airline"] [data-testid="sector-learning"]`)
+	if err := expect.Locator(young).ToBeVisible(); err != nil {
+		t.Fatalf("young sector learning note: %v", err)
+	}
+	if err := expect.Locator(young).ToContainText("learning 3/28"); err != nil {
+		t.Fatal(err)
+	}
+	mature := h.page.Locator(`[data-sector="cloud"] [data-testid="sector-learning"]`)
+	if err := expect.Locator(mature).ToHaveCount(0); err != nil {
+		t.Fatalf("mature sector showed a learning note: %v", err)
+	}
+}
+
 func TestBoardRendersStatesAccessibly(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

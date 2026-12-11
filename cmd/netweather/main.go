@@ -550,6 +550,7 @@ func serve(lg *logging.Logger) error {
 		Provenance:          st,
 		Logos:               st,
 		Fleet:               st,
+		ScopeBaselines:      st,
 		VantageChanges:      st,
 		ConfigReload:        reloadState,
 		TraceEnabled:        traceEnabled,

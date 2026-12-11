@@ -603,12 +603,19 @@ body.auth {
 }
 .sector-title .sector-health,
 .sector-title .sector-down,
-.sector-title .sector-blocked {
+.sector-title .sector-blocked,
+.sector-title .sector-learning {
   font-size: 0.72rem; font-weight: 500; text-transform: none;
 }
 .sector-title .sector-health { color: var(--text); }
 .sector-title .sector-down { color: var(--down); }
 .sector-title .sector-blocked { color: var(--muted); }
+.sector-learning {
+  color: var(--muted);
+  white-space: nowrap;
+  text-transform: none;
+  font-weight: 500;
+}
 .up-collapse { margin-top: 0.6rem; }
 .up-collapse > summary {
   cursor: pointer; display: flex; align-items: center; gap: 0.45rem;

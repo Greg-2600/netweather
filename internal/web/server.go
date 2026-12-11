@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
 	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/httpzip"
@@ -626,8 +627,16 @@ type groupView struct {
 	// beside that percentage. Never-up targets are left out of both.
 	Health      string
 	HealthTitle string
-	Down        int
-	Blocked     int
+	// Learning is set when this group is a sampled sector or country whose
+	// own hour-of-week history is still below the usable baseline. Empty
+	// means the group is mature, not a sampled scope, or the count could
+	// not be read. It does not replace Health: the percentage is the current
+	// judged share, and this note says that share is not a learned normal
+	// (DESIGN.md §6.5).
+	Learning      string
+	LearningTitle string
+	Down          int
+	Blocked       int
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -858,6 +867,79 @@ func groupHealth(targets []board.Target, members []int) (pct, title string, down
 	pct = fmt.Sprintf("%.1f%%", float64(up+degraded)/float64(judged)*100)
 	title = "Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded."
 	return pct, title, down, blocked
+}
+
+// scopeLearningTitle explains a short per-group baseline. It is the same fact
+// on every young group, so the header does not invent a different reason per
+// sector.
+const scopeLearningTitle = "This group's own hour-of-week baseline is still short, so its health percentage is not a learned normal. Anomaly detection stays on the absolute floor until 21 of 28 weekly samples."
+
+// baselineScope is a grouping lens that has its own hour-of-week sample series.
+// ASN is a detector scope in the API, but SampleScopes does not write ASN rows,
+// so an ASN group is not labelled learning 0/28 forever. CDN, state, region,
+// and stage are presentation lenses, not baselines.
+func baselineScope(mode string) (string, bool) {
+	mode = normaliseGroupMode(mode)
+	switch mode {
+	case "sector", "country":
+		return mode, true
+	default:
+		return "", false
+	}
+}
+
+// scopeMember is the stored scope_value for a group, or false when the group
+// is a synthetic bucket the sampler never writes ("other", "none").
+func scopeMember(mode, name string) (string, bool) {
+	switch normaliseGroupMode(mode) {
+	case "sector":
+		if name == "" || name == "other" {
+			return "", false
+		}
+	case "country":
+		if name == "" || name == "none" {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	return name, true
+}
+
+// annotateScopeLearning marks sector and country groups whose own baseline is
+// still below 21 of 28 samples. A usable baseline, a failed read, and a
+// missing reader each leave the note empty: absence is not a claim that the
+// group is mature, and a failed read is not evidence the group is young
+// (DESIGN.md §6.5).
+func (s *server) annotateScopeLearning(ctx context.Context, groups []groupView, mode string) {
+	scope, ok := baselineScope(mode)
+	if !ok || s.deps.ScopeBaselines == nil {
+		return
+	}
+	counts, err := s.deps.ScopeBaselines.ScopeBaselineCounts(ctx, scope, s.now())
+	if err != nil {
+		s.deps.Logger.Warn("scope baseline counts failed",
+			"event", "scope_learning_failed", "component", "http", "scope", scope, "error", err)
+		return
+	}
+	for i := range groups {
+		if groups[i].Muted {
+			continue
+		}
+		value, ok := scopeMember(mode, groups[i].Name)
+		if !ok {
+			continue
+		}
+		n := counts[value]
+		if n < 0 {
+			n = 0
+		}
+		if n >= baseline.MinSamples {
+			continue
+		}
+		groups[i].Learning = fmt.Sprintf("learning %d/%d", n, baseline.Window)
+		groups[i].LearningTitle = scopeLearningTitle
+	}
 }
 
 // AttentionTargets are the tiles that stay visible. For a group that does not
@@ -1188,6 +1270,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	if len(unmeasurable) > 0 {
 		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
+	s.annotateScopeLearning(ctx, groups, params.Group)
 
 	// Comfortable tiles are large, so each group shows one page at a time
 	// (DESIGN.md §10.2). The paging links carry every other view control.

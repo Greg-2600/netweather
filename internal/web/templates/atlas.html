@@ -282,7 +282,7 @@
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
             <td data-label="Group">{{template "group-mark" .}}<span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
             <td class="mono" data-label="Targets">{{.Count}}</td>
-            <td class="mono" data-label="Health" data-testid="group-health"{{if .Health}} data-health="{{.Health}}"{{end}}>{{if .Health}}{{.Health}}{{else}}—{{end}}</td>
+            <td class="mono" data-label="Health" data-testid="group-health"{{if .Health}} data-health="{{.Health}}"{{end}}>{{if .Health}}{{.Health}}{{else}}—{{end}} {{template "group-learning" .}}</td>
             <td class="mono" data-label="Down" data-testid="group-down">{{.Down}}</td>
             <td class="mono" data-label="Blocked" data-testid="group-blocked">{{.Blocked}}</td>
             <td class="{{.WorstCls}}" data-label="Worst">{{.Worst}}</td>
@@ -318,6 +318,7 @@
             <span class="sector-count">{{.Count}}</span>
             {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}
             {{if .Health}}<span class="sector-health" data-testid="sector-health" title="{{.HealthTitle}}" data-health="{{.Health}}">{{.Health}}</span>{{end}}
+            {{template "group-learning" .}}
             {{if .Down}}<span class="sector-down" data-testid="sector-down">{{.Down}} down</span>{{end}}
             {{if .Blocked}}<span class="sector-blocked" data-testid="sector-blocked">{{.Blocked}} blocked</span>{{end}}
             {{with .LongestDown}}{{if .Known}}<span class="sector-down-age" data-testid="sector-longest-down">longest down <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="since {{.Title}}">{{.Ago}}</time></span>{{end}}{{end}}
