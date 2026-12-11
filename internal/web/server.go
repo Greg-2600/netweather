@@ -595,6 +595,14 @@ type groupView struct {
 	// LongestDown is the longest down duration among the group's members, for
 	// the header. It is the zero value when nothing is down.
 	LongestDown ageView
+	// Health is the judged share from DESIGN.md §10.1: up and degraded over
+	// up, degraded, and down. Empty means the group has no judged targets, so
+	// the header does not invent 0% or 100%. Down and Blocked are the counts
+	// beside that percentage. Never-up targets are left out of both.
+	Health      string
+	HealthTitle string
+	Down        int
+	Blocked     int
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -795,6 +803,38 @@ func isUpState(st board.State) bool {
 	return st == board.StateUp || st == board.StateUpReachability
 }
 
+// groupHealth is the sector line from DESIGN.md §10.1. The percentage is the
+// same judged share the fleet overview uses: up and degraded over up,
+// degraded, and down. Blocked, unknown, unmeasurable, and never-up targets are
+// excluded from that share, because none of them is evidence of availability,
+// and a group with no judged targets returns an empty percentage rather than
+// a fabricated 0% or 100%.
+func groupHealth(targets []board.Target, members []int) (pct, title string, down, blocked int) {
+	var up, degraded int
+	for _, i := range members {
+		t := targets[i]
+		switch {
+		case neverUp(t):
+			continue
+		case isUpState(t.State):
+			up++
+		case t.State == board.StateDegraded:
+			degraded++
+		case t.State == board.StateDown:
+			down++
+		case t.State == board.StateBlocked:
+			blocked++
+		}
+	}
+	judged := up + degraded + down
+	if judged == 0 {
+		return "", "", down, blocked
+	}
+	pct = fmt.Sprintf("%.1f%%", float64(up+degraded)/float64(judged)*100)
+	title = "Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded."
+	return pct, title, down, blocked
+}
+
 // AttentionTargets are the tiles that stay visible. For a group that does not
 // collapse its up tiles it is every tile.
 func (g groupView) AttentionTargets() []tileView {
@@ -881,6 +921,7 @@ func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupV
 			}
 		}
 
+		health, healthTitle, down, blocked := groupHealth(targets, members)
 		group := groupView{
 			Name:        name,
 			Label:       labels[name],
@@ -891,6 +932,10 @@ func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupV
 			Healthy:     healthy,
 			Targets:     make([]tileView, 0, len(members)),
 			LongestDown: longestDown(targets, members, time.Now().UTC()),
+			Health:      health,
+			HealthTitle: healthTitle,
+			Down:        down,
+			Blocked:     blocked,
 		}
 		if mode == "country" && name != "none" {
 			group.Country = strings.ToUpper(name)
@@ -931,11 +976,16 @@ func unmeasurableGroup(targets []board.Target, indexes []int, vantage string) gr
 	members := append([]int(nil), indexes...)
 	board.OrderIndexes(targets, members)
 	state := board.StateUnmeasurable
+	health, healthTitle, down, blocked := groupHealth(targets, members)
 	group := groupView{
 		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
 		Worst: state.Text(), WorstCls: state.CSSClass(), Glyph: state.Glyph(),
 		Healthy: true, Muted: true,
-		Targets: make([]tileView, 0, len(members)),
+		Targets:     make([]tileView, 0, len(members)),
+		Health:      health,
+		HealthTitle: healthTitle,
+		Down:        down,
+		Blocked:     blocked,
 	}
 	for _, i := range members {
 		group.Targets = append(group.Targets, toTile(targets[i]))

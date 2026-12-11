@@ -15,6 +15,11 @@ changed between two images without it.
   target's id, host, sector, class, or CDN, either as a bare token or as
   `field=value`. Future and completed windows stay on the incidents page. A
   window remains context: it does not change a verdict or suppress detection.
+- Board group headers and the Atlas group table now show each group's judged
+  health percentage, using the same definition as the overview line, plus the
+  down and blocked counts. A target that has never been up is left out of both
+  the percentage and the down count. A group with no judged targets omits the
+  percentage instead of showing 0% or 100%.
 - A US hub city's marker and block colour now follow the worst endpoint that
   is a real measurement. A bot challenge, an unmeasurable path, or a target
   that has never been up keeps its own tile and does not paint the city while
