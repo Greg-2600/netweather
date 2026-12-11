@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2575,6 +2576,83 @@ func TestEventsSendsSnapshotThenDeltas(t *testing.T) {
 	}
 	if state.Text != "Down" {
 		t.Fatalf("state_text = %q", state.Text)
+	}
+}
+
+// countingStateSource is a Source that also offers the narrow StateSource read.
+// The event tracker runs whether or not a client is connected, so the test can
+// observe which read it chose without opening a stream.
+type countingStateSource struct {
+	narrow atomic.Int64
+	full   atomic.Int64
+}
+
+func (s *countingStateSource) Snapshot(context.Context) ([]board.Target, error) {
+	s.full.Add(1)
+	return []board.Target{{ID: "1", Host: "chase.com", State: board.StateUp}}, nil
+}
+
+func (s *countingStateSource) StateSnapshot(context.Context) ([]board.StateTarget, error) {
+	s.narrow.Add(1)
+	return []board.StateTarget{{ID: "1", Host: "chase.com", Name: "Chase", State: board.StateUp}}, nil
+}
+
+// fullOnlySource offers only the full snapshot, the shape an older or custom
+// Source has. The tracker must keep working through it.
+type fullOnlySource struct {
+	calls atomic.Int64
+}
+
+func (s *fullOnlySource) Snapshot(context.Context) ([]board.Target, error) {
+	s.calls.Add(1)
+	return []board.Target{{ID: "1", Host: "chase.com", State: board.StateUp}}, nil
+}
+
+func TestEventTrackerPrefersNarrowStateSnapshot(t *testing.T) {
+	t.Parallel()
+
+	src := &countingStateSource{}
+	changes := board.NewBroadcast()
+	_ = newEventsHandler(t, src, changes) // starts the tracker and its baseline
+
+	if got := src.narrow.Load(); got != 1 {
+		t.Fatalf("baseline narrow reads = %d, want 1", got)
+	}
+	if got := src.full.Load(); got != 0 {
+		t.Fatalf("baseline full reads = %d, want 0", got)
+	}
+
+	changes.Notify()
+	deadline := time.Now().Add(5 * time.Second)
+	for src.narrow.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := src.narrow.Load(); got < 2 {
+		t.Fatalf("narrow reads after wake = %d, want at least 2", got)
+	}
+	if got := src.full.Load(); got != 0 {
+		t.Fatalf("full reads after wake = %d, want 0", got)
+	}
+}
+
+func TestEventTrackerFallsBackToFullSnapshot(t *testing.T) {
+	t.Parallel()
+
+	src := &fullOnlySource{}
+	changes := board.NewBroadcast()
+	_ = newEventsHandler(t, src, changes)
+
+	if got := src.calls.Load(); got != 1 {
+		t.Fatalf("baseline full reads = %d, want 1", got)
+	}
+
+	changes.Notify()
+	deadline := time.Now().Add(5 * time.Second)
+	for src.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := src.calls.Load(); got < 2 {
+		t.Fatalf("full reads after wake = %d, want at least 2", got)
 	}
 }
 
