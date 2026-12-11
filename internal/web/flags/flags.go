@@ -21,8 +21,13 @@ var files embed.FS
 // available is the set of file stems this build embeds. The HTTP route and the
 // template helper both validate against it, so an unknown code is rejected
 // before any path is built.
-var available = func() map[string]struct{} {
-	entries, err := fs.ReadDir(files, ".")
+var available = buildAvailable(files)
+
+// buildAvailable indexes the top-level .svg files under fsys by stem. It is a
+// function so the filtering and read-error branches can be exercised with a
+// test filesystem instead of a build-time panic in the embedded assets.
+func buildAvailable(fsys fs.FS) map[string]struct{} {
+	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		panic("flags: read embedded assets: " + err.Error())
 	}
@@ -35,7 +40,7 @@ var available = func() map[string]struct{} {
 		codes[strings.TrimSuffix(name, ".svg")] = struct{}{}
 	}
 	return codes
-}()
+}
 
 // Code normalises raw and returns the embedded flag code, or "" when the build
 // has no flag for it. It checks the embedded file list rather than a hand
