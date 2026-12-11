@@ -617,6 +617,15 @@
       "text": "A map of boxes, one per site, grouped by health. Bigger boxes are worse or longer lasting problems."
     },
     {
+      "id": "projection",
+      "title": "World map",
+      "match": [
+        "world map",
+        "projection"
+      ],
+      "text": "Country aggregates, US hub label anchors, and configured corridor labels drawn on one equirectangular silhouette. A marker is an approximate geographic anchor for a label, never a measured hosting location or a verified network path. Hover or focus a marker for its identity; click a marker or corridor line to pin its detail."
+    },
+    {
       "id": "in_state",
       "title": "In state",
       "match": [

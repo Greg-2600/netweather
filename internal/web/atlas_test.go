@@ -143,8 +143,7 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 		`data-testid="treemap"`,
 		`data-testid="atlas-hub-treemap"`,
 		`data-testid="corridor-row"`,
-		`data-testid="atlas-corridor-history"`,
-		`data-testid="atlas-corridor-graph"`,
+		`data-testid="atlas-corridor-spark"`,
 		`collecting baseline`,
 		`Direct from monitor`,
 		`Each row times connections from near the first city to a`,
@@ -171,8 +170,8 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 	if got := strings.Count(page, `data-testid="corridor-row"`); got != 2 {
 		t.Errorf("atlas corridor rows = %d, want 2", got)
 	}
-	if got := strings.Count(page, `data-testid="atlas-corridor-graph"`); got != 1 {
-		t.Errorf("atlas corridor history graphs = %d, want 1", got)
+	if got := strings.Count(page, `data-testid="atlas-corridor-spark"`); got != 1 {
+		t.Errorf("atlas corridor sparklines = %d, want 1", got)
 	}
 	// With no health builder, the board omits the IHI chip. The atlas must not
 	// invent one from the /ihi "not configured" note.
@@ -225,7 +224,7 @@ func TestAtlasIHINoScoreChipMatchesBoard(t *testing.T) {
 		t.Fatalf("atlas omitted the IHI chip for a builder with no scoreable components:\n%s", page)
 	}
 	if !strings.Contains(page, `title="No component could be scored yet.`) ||
-		!strings.Contains(page, `>Health index -</a>`) {
+		!strings.Contains(page, `Health index -`) {
 		t.Fatalf("atlas IHI chip does not state the no-score note:\n%s", page)
 	}
 	if !strings.Contains(page, `id="atlas-ihi"`) || !strings.Contains(page, `href="#atlas-ihi"`) {
@@ -403,8 +402,8 @@ func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
 	if section == nil {
 		t.Fatal("no element has id atlas-ihi, so the health index link goes nowhere")
 	}
-	if len(links) < 3 {
-		t.Fatalf("links to #atlas-ihi = %d, want the header, the summary, and the glance", len(links))
+	if len(links) < 2 {
+		t.Fatalf("links to #atlas-ihi = %d, want the top-bar Index link and the summary chip", len(links))
 	}
 	explainer := ""
 	eachHTMLNode(section, func(n *html.Node) {
@@ -418,6 +417,9 @@ func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
 		}
 	}
 	for _, link := range links {
+		if !strings.Contains(nodeText(link), "Health index") {
+			continue // the compact top-bar link says "Index"
+		}
 		title := htmlAttr(link, "title")
 		for _, phrase := range []string{"Higher is healthier", "external outages"} {
 			if !strings.Contains(title, phrase) {
@@ -479,9 +481,10 @@ func TestAtlasInPageAnchorsResolve(t *testing.T) {
 	// Every Atlas section named by the page's own links and labels needs an
 	// anchor, not only the corridor and health index sections.
 	for _, id := range []string{
-		"atlas-projection", "atlas-glance", "atlas-board", "atlas-map",
-		"atlas-world", "atlas-hubs", "atlas-corridors", "atlas-coverage",
-		"atlas-incidents", "atlas-feeds", "atlas-ihi", "atlas-diagnostics",
+		"atlas-summary", "atlas-attention", "atlas-projection", "atlas-board",
+		"atlas-targets", "atlas-world", "atlas-hubs", "atlas-corridors",
+		"atlas-ihi", "atlas-coverage", "atlas-feeds", "atlas-diagnostics",
+		"atlas-incidents",
 	} {
 		if !ids[id] {
 			t.Errorf("Atlas section %q has no id anchor", id)
@@ -553,7 +556,7 @@ func TestGroupSwitchScriptKeepsPlace(t *testing.T) {
 		"preventScroll",
 		"netweather:board-updated",
 		`[data-testid="atlas-board"]`,
-		".atlas-embedded-board",
+		`[data-testid="atlas-targets"]`,
 	} {
 		if !strings.Contains(string(atlasJS), want) {
 			t.Errorf("atlas.js missing %q", want)

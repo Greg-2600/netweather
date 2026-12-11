@@ -7,8 +7,6 @@
   const TIP_ID = "gloss-tip";
   const CARRIER_SELECTORS = [
     "th",
-    ".atlas-section h2",
-    ".atlas-section h3",
     ".atlas-stat-label",
     ".summary .chip .label",
     ".worst-state",

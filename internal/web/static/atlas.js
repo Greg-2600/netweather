@@ -105,52 +105,71 @@
   });
 })();
 
-// Corridor history is rendered from the server's 24-point RTT shape and
-// baseline markers. No extra fetch, no inline script, and no page reload.
+// Incident times arrive as UTC text. Show them in the viewer's own local time;
+// the server-rendered UTC value remains the no-JS fallback and the title.
+(() => {
+  "use strict";
+
+  for (const el of document.querySelectorAll(".js-local-time[data-utc]")) {
+    const raw = el.dataset.utc || "";
+    const date = new Date(raw.replace(" ", "T") + "Z");
+    if (Number.isNaN(date.getTime())) continue;
+    el.title = raw + " UTC";
+    el.textContent = date.toLocaleString();
+  }
+})();
+
+// Corridor rows carry the server's 24-point RTT shape and baseline markers.
+// Each row gets a compact inline SVG polyline, so the page does not repeat one
+// large chart per route. No extra fetch, no inline script, no page reload.
 (() => {
   "use strict";
 
   const heights = { "▁": 12.5, "▂": 25, "▃": 37.5, "▄": 50,
     "▅": 62.5, "▆": 75, "▇": 87.5, "█": 100 };
 
-  for (const graph of document.querySelectorAll('[data-testid="atlas-corridor-graph"]')) {
-    const spark = graph.dataset.spark || "";
-    const band = graph.dataset.band || "";
-    if (!spark) continue;
+  for (const spark of document.querySelectorAll("svg.corridor-spark[data-spark]")) {
+    const chars = Array.from(spark.dataset.spark || "");
+    if (!chars.length) continue;
+    const line = spark.querySelector("polyline");
+    if (!line) continue;
 
-    const bars = document.createElement("div");
-    bars.className = "corridor-bars";
-    for (const ch of Array.from(spark)) {
-      const bar = document.createElement("span");
-      bar.className = "corridor-bar";
-      bar.style.height = (heights[ch] || 0) + "%";
-      bars.appendChild(bar);
-    }
-
-    const marks = document.createElement("div");
-    marks.className = "corridor-band";
-    for (const ch of Array.from(band)) {
-      const mark = document.createElement("span");
-      mark.textContent = ch;
-      if (ch === "▲") mark.className = "above";
-      else if (ch === "▼") mark.className = "below";
-      marks.appendChild(mark);
-    }
-    graph.replaceChildren(bars, marks);
+    const width = 120;
+    const height = 24;
+    const pad = 1;
+    const points = chars.map((ch, i) => {
+      const x = chars.length === 1 ? width / 2 : pad + (i / (chars.length - 1)) * (width - pad * 2);
+      const y = height - pad - ((heights[ch] || 0) / 100) * (height - pad * 2);
+      return x.toFixed(1) + "," + y.toFixed(1);
+    });
+    line.setAttribute("points", points.join(" "));
+    spark.dataset.rendered = "true";
   }
 
   const pill = document.querySelector('[data-testid="atlas-live"]');
   let connObserver = null;
-  // The connection line lives in the board, which a group change replaces.
-  // Re-bind so the live pill keeps following the line that is on the page.
+  // The connection line lives in the target board, which a group change
+  // replaces. Re-bind so the live pill keeps following the line on the page.
   function bindConnectionMirror() {
     const conn = document.querySelector('[data-testid="connection"]');
     if (!conn || !pill || typeof MutationObserver !== "function") return;
     const sync = () => {
       const state = conn.dataset.state || "connecting";
-      pill.dataset.state = state;
-      pill.textContent = state === "live" ? "LIVE"
-        : state === "retrying" ? "RECONNECTING" : "CONNECTING";
+      const verdict = (pill.dataset.verdict || "").trim();
+      let label;
+      let cls;
+      if (state === "live") {
+        cls = verdict ? verdict.toLowerCase() : "live";
+        label = verdict ? "LIVE · " + verdict : "LIVE";
+      } else if (state === "retrying") {
+        cls = "retrying";
+        label = "RECONNECTING";
+      } else {
+        cls = "connecting";
+        label = "CONNECTING";
+      }
+      pill.dataset.state = cls;
+      if (pill.textContent !== label) pill.textContent = label;
     };
     if (connObserver) connObserver.disconnect();
     connObserver = new MutationObserver(sync);
@@ -161,6 +180,58 @@
   }
   bindConnectionMirror();
   document.addEventListener("netweather:board-updated", bindConnectionMirror);
+})();
+
+// Coverage history arrives as one point per day. Render it as a small inline
+// SVG line with a few date labels. The server-rendered list stays as the no-JS
+// fallback and is replaced once the chart is ready.
+(() => {
+  "use strict";
+
+  function renderTrend(chart) {
+    const svg = chart.querySelector("[data-trend-chart]");
+    const line = svg && svg.querySelector(".trend-line");
+    const labels = svg && svg.querySelector(".trend-labels");
+    const items = Array.from(chart.querySelectorAll(".trend-values li"));
+    if (!svg || !line || !items.length) return;
+
+    const values = items.map((li) => Number.parseFloat(li.dataset.coverage) || 0);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    const width = 320;
+    const height = 90;
+    const padX = 10;
+    const padTop = 10;
+    const padBottom = 22;
+    const n = values.length;
+    const points = values.map((value, i) => {
+      const x = n === 1 ? width / 2 : padX + (i / (n - 1)) * (width - padX * 2);
+      const y = height - padBottom - ((value - min) / span) * (height - padTop - padBottom);
+      return [x, y];
+    });
+
+    line.setAttribute("points", points.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "));
+
+    if (labels) {
+      labels.replaceChildren();
+      const indexes = Array.from(new Set([0, Math.floor((n - 1) / 2), n - 1]))
+        .filter((i) => i >= 0 && i < n);
+      for (const i of indexes) {
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("x", points[i][0].toFixed(1));
+        text.setAttribute("y", String(height - 6));
+        text.setAttribute("text-anchor", i === 0 ? "start" : (i === n - 1 ? "end" : "middle"));
+        text.textContent = (items[i].dataset.day || "").slice(5);
+        labels.appendChild(text);
+      }
+    }
+    chart.classList.add("trend-ready");
+  }
+
+  for (const chart of document.querySelectorAll('[data-testid="atlas-trend"]')) {
+    renderTrend(chart);
+  }
 })();
 
 // Group lenses swap the board in place. Following the link would reload the
@@ -255,7 +326,7 @@
         if (token !== generation) return;
         if (!doc.querySelector('[data-testid="atlas"]')
             || !swap(doc, '[data-testid="atlas-board"]')
-            || !swap(doc, ".atlas-embedded-board")) {
+            || !swap(doc, '[data-testid="atlas-targets"]')) {
           location.assign(nextURL);
           return;
         }
