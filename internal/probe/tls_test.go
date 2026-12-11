@@ -90,6 +90,67 @@ func TestTLSClassifiesDialFailure(t *testing.T) {
 	}
 }
 
+// stalledTLSListener accepts one TCP connection and then never speaks TLS. A
+// server is allowed to do this, and without a handshake deadline the probe
+// would wait forever.
+func stalledTLSListener(t *testing.T) net.Listener {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	t.Cleanup(func() { _ = ln.Close() })
+	t.Cleanup(func() { close(done) })
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		<-done
+	}()
+	return ln
+}
+
+func TestTLSHandshakeHonoursTheContextDeadline(t *testing.T) {
+	t.Parallel()
+
+	ln := stalledTLSListener(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	res := (&probe.TLS{Dial: (&net.Dialer{}).DialContext}).Do(ctx, ln.Addr().String())
+	if res.ErrorClass != "tls_timeout" {
+		t.Fatalf("class = %q, want tls_timeout (%v)", res.ErrorClass, res.Err)
+	}
+}
+
+func TestTLSHandshakeHonoursItsOwnTimeout(t *testing.T) {
+	t.Parallel()
+
+	ln := stalledTLSListener(t)
+	p := &probe.TLS{
+		Dial:    (&net.Dialer{}).DialContext,
+		Timeout: 50 * time.Millisecond,
+	}
+
+	start := time.Now()
+	res := p.Do(context.Background(), ln.Addr().String())
+	elapsed := time.Since(start)
+
+	if res.ErrorClass != "tls_timeout" {
+		t.Fatalf("class = %q, want tls_timeout (%v)", res.ErrorClass, res.Err)
+	}
+	// The point of the timeout is that the sequential probe loop moves on. If
+	// the handshake ignored Timeout this would never return.
+	if elapsed > 2*time.Second {
+		t.Fatalf("handshake took %v, want the configured 50ms timeout", elapsed)
+	}
+}
+
 func TestTLSRejectsAnAddressWithoutPort(t *testing.T) {
 	t.Parallel()
 

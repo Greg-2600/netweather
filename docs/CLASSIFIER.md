@@ -196,6 +196,7 @@ Everything except the two policy classes is DOWN. A policy refusal means the pro
 | Class | Condition | Candidate state |
 |---|---|---|
 | `tls_handshake` | generic handshake failure | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
+| `tls_timeout` | handshake did not complete within the probe timeout | DOWN, or **UNKNOWN** while the egress MTU self-check says the path is below the floor, or **UNMEASURABLE** while the monitor path gate is on |
 | `tls_cert_expired` | `NotAfter` in the past | DOWN |
 | `tls_cert_not_yet_valid` | `NotBefore` in the future | DOWN |
 | `tls_cert_mismatch` | SAN does not cover host | DOWN |
@@ -288,6 +289,7 @@ the target":
 - `dns_error`
 - `tcp_timeout`
 - `tls_handshake`
+- `tls_timeout`
 - a DoH timeout
 
 The gate never applies to an answer such as `dns_nxdomain`, `dns_servfail`,

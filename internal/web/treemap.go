@@ -84,6 +84,10 @@ type mapSector struct {
 	WorstCls  string
 	Glyph     string
 	StateFlag string
+	// ScoreNote explains when the city colour is not the worst tile. A bot
+	// challenge, an unmeasurable path, or a never-up target stays visible but
+	// does not paint the city while another endpoint can be judged.
+	ScoreNote string
 }
 
 type sqItem struct {

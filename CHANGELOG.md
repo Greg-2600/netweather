@@ -15,6 +15,12 @@ changed between two images without it.
   target's id, host, sector, class, or CDN, either as a bare token or as
   `field=value`. Future and completed windows stay on the incidents page. A
   window remains context: it does not change a verdict or suppress detection.
+- A US hub city's marker and block colour now follow the worst endpoint that
+  is a real measurement. A bot challenge, an unmeasurable path, or a target
+  that has never been up keeps its own tile and does not paint the city while
+  another endpoint can be judged. When every endpoint is in that set, the city
+  keeps that state and says so. A plain blocked result that is not a bot
+  challenge still counts. The stored state and the target list are unchanged.
 - Corridors now measure the path they name. The field-trial endpoints are RIPE
   Atlas anchors physically in each city (near first, far second), not CDN
   fronted websites, and an optional `via: tor:CC` times the pair through a Tor

@@ -720,3 +720,79 @@ func TestMaintenanceWindowMatchIsExactAndActive(t *testing.T) {
 		}
 	}
 }
+
+func TestScoreHubCityIgnoresNonOutages(t *testing.T) {
+	up := board.Target{ID: "up", State: board.StateUp, Stage: "http", LastUp: time.Now()}
+	down := board.Target{ID: "down", State: board.StateDown, Stage: "http", LastUp: time.Now(), ErrorClass: "http_timeout"}
+	never := board.Target{ID: "never", State: board.StateDown, Stage: "http"}
+	wall := board.Target{ID: "wall", State: board.StateBlocked, Detail: "challenge: header:x-amzn-waf-action", HTTPStatus: 202}
+	plain := board.Target{ID: "plain", State: board.StateBlocked, Detail: "forbidden (403)", HTTPStatus: 403}
+	blind := board.Target{ID: "blind", State: board.StateBlocked, Measurability: "unmeasurable"}
+
+	tests := []struct {
+		name  string
+		in    []board.Target
+		worst board.State
+		label string
+		note  string
+	}{
+		{name: "empty", worst: board.StateUnknown},
+		{name: "up only", in: []board.Target{up}, worst: board.StateUp},
+		{
+			name: "bot wall does not paint a healthy city",
+			in:   []board.Target{wall, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "only a bot wall keeps that state and says so",
+			in:   []board.Target{wall}, worst: board.StateBlocked, label: "Bot challenge",
+			note: "every endpoint is a bot challenge",
+		},
+		{
+			name: "a real down still wins over a wall",
+			in:   []board.Target{wall, down}, worst: board.StateDown,
+		},
+		{
+			name: "never-up does not paint a healthy city",
+			in:   []board.Target{never, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "only never-up stays down",
+			in:   []board.Target{never}, worst: board.StateDown,
+			note: "every endpoint is a bot challenge",
+		},
+		{
+			name: "plain blocked still paints the city",
+			in:   []board.Target{plain, up}, worst: board.StateBlocked,
+		},
+		{
+			name: "unmeasurable does not paint a healthy city",
+			in:   []board.Target{blind, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "two exclusions pluralise the note",
+			in:   []board.Target{wall, never, up}, worst: board.StateUp,
+			note: "2 endpoints left out",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := scoreHubCity(tc.in)
+			if got.Worst != tc.worst || got.Label != tc.label {
+				t.Fatalf("score = state %q label %q, want state %q label %q", got.Worst, got.Label, tc.worst, tc.label)
+			}
+			if tc.note == "" && got.Note != "" {
+				t.Fatalf("note = %q, want none", got.Note)
+			}
+			if tc.note != "" && !strings.Contains(got.Note, tc.note) {
+				t.Fatalf("note = %q, want it to contain %q", got.Note, tc.note)
+			}
+			if tc.label != "" && got.text() != tc.label {
+				t.Fatalf("text = %q, want %q", got.text(), tc.label)
+			}
+		})
+	}
+}

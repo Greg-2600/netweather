@@ -21,6 +21,7 @@ import (
 
 	"github.com/Greg-2600/netweather/internal/board"
 	"github.com/Greg-2600/netweather/internal/corridor"
+	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/netx"
@@ -125,7 +126,15 @@ func New(deps Deps) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(rejectUnsafeLogoPath(root)))), nil
+	// Compression is inside the security-header middleware so CSP, nosniff and
+	// the rest are already set when the body decision is made. It is safe to
+	// mount around the whole browser surface because the shared middleware
+	// never compresses HTML: every application page and the login form carry a
+	// CSRF token (login also carries the access token), and gzipping a body
+	// that mixes the request with a secret is the BREACH attack. Static text
+	// assets (glossary.json, CSS, JS, SVG) and secret-free plain text still
+	// compress. SSE is excluded by its content type and by Flush.
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(httpzip.WithCompression(rejectUnsafeLogoPath(root))))), nil
 }
 
 // --- login -----------------------------------------------------------------
@@ -3493,17 +3502,20 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			view.HubUnmapped++
 			continue
 		}
-		worst := board.StateUp
+		cityTargets := make([]board.Target, 0, len(members))
 		for _, i := range members {
-			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
+			cityTargets = append(cityTargets, targets[i])
 		}
-		title := fmt.Sprintf("%s hub label anchor — %d endpoint(s), worst %s. Approximate city-centre coordinate; endpoint hosting location is not measured.",
-			label, len(members), worst.Text())
+		score := scoreHubCity(cityTargets)
+		title := fmt.Sprintf("%s hub label anchor — %d endpoint(s), worst %s",
+			label, len(members), score.text())
+		if score.Note != "" {
+			title += "; " + score.Note
+		}
+		title += ". Approximate city-centre coordinate; endpoint hosting location is not measured."
 		view.HubPoints = append(view.HubPoints, worldHubPoint{
 			Label: label, X: pos[0], Y: pos[1],
-			WorstCls: worst.CSSClass(), Worst: worst.Text(), Glyph: worst.Glyph(),
+			WorstCls: score.Worst.CSSClass(), Worst: score.text(), Glyph: score.Worst.Glyph(),
 			Count: len(members), Href: "/hubs", Title: title,
 		})
 	}
@@ -3643,6 +3655,89 @@ func hubAnchorID(cityState string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// hubCityScore is the state a city marker may claim. A bot challenge, an
+// unmeasurable path, and a target that has never been up stay on their own
+// tiles: none of them is a city outage, so they do not paint the marker while
+// another endpoint can be judged (ROADMAP §7, issue #115).
+type hubCityScore struct {
+	Worst board.State
+	// Label overrides Worst.Text when the only evidence is a bot challenge.
+	// The stored state stays blocked; the city should not read as a bare block.
+	Label string
+	Note  string
+}
+
+func (s hubCityScore) text() string {
+	if s.Label != "" {
+		return s.Label
+	}
+	return s.Worst.Text()
+}
+
+// hubScoreExcluded reports an endpoint that must not set the city colour.
+// A plain BLOCKED result (a filter that is not a bot challenge) still counts:
+// that is a measurement of the endpoint, not a wall the monitor cannot see.
+func hubScoreExcluded(t board.Target) bool {
+	if t.Measurability == "unmeasurable" || t.State == board.StateUnmeasurable {
+		return true
+	}
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		return true
+	}
+	return neverUp(t)
+}
+
+func scoreHubCity(targets []board.Target) hubCityScore {
+	if len(targets) == 0 {
+		return hubCityScore{Worst: board.StateUnknown}
+	}
+	raw := targets[0].State
+	var scored board.State
+	have := false
+	excluded := 0
+	for _, t := range targets {
+		if board.SeverityRank(t.State) < board.SeverityRank(raw) {
+			raw = t.State
+		}
+		if hubScoreExcluded(t) {
+			excluded++
+			continue
+		}
+		if !have || board.SeverityRank(t.State) < board.SeverityRank(scored) {
+			scored = t.State
+			have = true
+		}
+	}
+	if !have {
+		label := ""
+		if raw == board.StateBlocked {
+			for _, t := range targets {
+				if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+					label = "Bot challenge"
+					break
+				}
+			}
+		}
+		return hubCityScore{
+			Worst: raw,
+			Label: label,
+			Note:  "every endpoint is a bot challenge, unmeasurable, or has never been up, so that state is the city score",
+		}
+	}
+	if excluded > 0 && board.SeverityRank(scored) > board.SeverityRank(raw) {
+		noun := "endpoints"
+		if excluded == 1 {
+			noun = "endpoint"
+		}
+		return hubCityScore{
+			Worst: scored,
+			Note: fmt.Sprintf("%d %s left out of the city score: a bot challenge, an unmeasurable path, or a never-up target is not a city outage",
+				excluded, noun),
+		}
+	}
+	return hubCityScore{Worst: scored}
+}
+
 // hubMapTile turns one hub endpoint into the same tile contract the health map
 // uses: severity and duration set its area/colour, while the hover fields keep
 // the site identity, endpoint, raw signal, and classifier explanation.
@@ -3706,18 +3801,19 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 	for _, members := range byHub {
 		city, state, _, _ := parseHubName(targets[members[0]].Name)
 		cityState := city + ", " + state
-		worst := board.StateUp
+		cityTargets := make([]board.Target, 0, len(members))
 		for _, i := range members {
-			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
+			cityTargets = append(cityTargets, targets[i])
 		}
+		score := scoreHubCity(cityTargets)
+		worst := score.Worst
 		sec := &mapSector{
 			Label: cityState, City: city, State: state,
 			Anchor: hubAnchorID(cityState),
 			Count:  len(members), Color: tileStateColor(worst),
 			Order: board.SeverityRank(worst),
-			Worst: worst.Text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			Worst: score.text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			ScoreNote: score.Note,
 			StateFlag: stateFlag(state),
 			// The board's sector grouping is the closest existing drill-down:
 			// there is no city column in schema 25, so no fake filter is added.
@@ -3758,12 +3854,15 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 		// Only labels with a published approximate city-centre anchor are
 		// placed; the rest are counted and reported rather than guessed.
 		if anchor, ok := hubUSProjection[cityState]; ok {
-			title := fmt.Sprintf("%s — %d endpoint(s), worst %s", cityState, len(members), worst.Text())
+			title := fmt.Sprintf("%s — %d endpoint(s), worst %s", cityState, len(members), score.text())
+			if score.Note != "" {
+				title += "; " + score.Note
+			}
 			title += "; approximate city centre, endpoint hosting location is not measured"
 			view.USPoints = append(view.USPoints, hubUSPoint{
 				Label: cityState, City: city, State: state,
 				X: anchor[0], Y: anchor[1],
-				WorstCls: worst.CSSClass(), Worst: worst.Text(), Glyph: worst.Glyph(),
+				WorstCls: worst.CSSClass(), Worst: score.text(), Glyph: worst.Glyph(),
 				Count: len(members), Order: board.SeverityRank(worst),
 				Href:  "#hub-" + hubAnchorID(cityState),
 				Title: title,
