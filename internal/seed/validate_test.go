@@ -1,6 +1,7 @@
 package seed_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Greg-2600/netweather/internal/schedule"
@@ -50,6 +51,8 @@ func TestValidateRejects(t *testing.T) {
 		{"upper-case id", func(e *seed.Entry) { e.ID = "Svc-Example" }},
 		{"id with a slash", func(e *seed.Entry) { e.ID = "svc/example" }},
 		{"missing name", func(e *seed.Entry) { e.Name = "" }},
+		{"missing host", func(e *seed.Entry) { e.Host = "" }},
+		{"host with an invalid character", func(e *seed.Entry) { e.Host = "exa_mple.com" }},
 		{"unknown class", func(e *seed.Entry) { e.Class = "telco" }},
 		{"tier too high", func(e *seed.Entry) { e.Tier = schedule.Tier(4) }},
 		{"tier negative", func(e *seed.Entry) { e.Tier = schedule.Tier(-1) }},
@@ -194,5 +197,59 @@ func TestValidateNameservers(t *testing.T) {
 	entry.Nameservers = []string{"ns2.nic.ad", "ns3.nic.ad"}
 	if err := seed.Validate([]seed.Entry{entry}); err != nil {
 		t.Fatalf("valid fallbacks were rejected: %v", err)
+	}
+}
+
+func TestValidateDNSQuerySyntax(t *testing.T) {
+	t.Parallel()
+
+	entry := func(query string) seed.Entry {
+		return seed.Entry{
+			ID: "cctld-test", Name: "Test ccTLD", Host: "ns1.example.test",
+			Port: 53, Probe: "dns", Query: query, Class: "country",
+			Sector: "country", Tier: schedule.TierAnchor,
+		}
+	}
+
+	valid := []struct {
+		name  string
+		query string
+	}{
+		{"single label", "uk"},
+		{"two labels", "example.com"},
+		{"punycode", "xn--p1ai"},
+		{"digits", "123.example"},
+		{"label at the limit", strings.Repeat("a", 63) + ".example"},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := seed.Validate([]seed.Entry{entry(tc.query)}); err != nil {
+				t.Errorf("query %q was rejected: %v", tc.query, err)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name  string
+		query string
+	}{
+		{"leading hyphen", "-example.com"},
+		{"trailing hyphen", "example-.com"},
+		{"empty label", "example..com"},
+		{"upper-case", "Example.com"},
+		{"label over 63 bytes", strings.Repeat("a", 64) + ".com"},
+		{"name over 253 bytes", strings.Repeat("a.", 127) + "com"},
+		{"underscore", "exa_mple.com"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := seed.Validate([]seed.Entry{entry(tc.query)}); err == nil {
+				t.Errorf("query %q was accepted", tc.query)
+			}
+		})
 	}
 }

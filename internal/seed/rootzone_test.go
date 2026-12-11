@@ -99,10 +99,12 @@ func TestCountryAnchorNamesAreExpanded(t *testing.T) {
 func TestParseCountryAnchorsSkipsNonCountries(t *testing.T) {
 	t.Parallel()
 
-	zone := `; only generic and infrastructure delegations
+	zone := `; directives, generic and infrastructure delegations
+$TTL 172800 IN NS a.root-servers.net.
 .			172800	IN	NS	a.root-servers.net.
 com.			172800	IN	NS	a.gtld-servers.net.
 arpa.			172800	IN	NS	a.root-servers.net.
+a1.			172800	IN	NS	a.root-servers.net.
 a.root-servers.net.	172800	IN	A	198.41.0.4
 `
 	if got := seed.ParseCountryAnchors(zone); len(got) != 0 {
@@ -190,6 +192,7 @@ func TestCountryCode(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
+		"":             "",
 		"ad":           "AD",
 		"UK":           "GB",
 		"xn--p1ai":     "RU",
