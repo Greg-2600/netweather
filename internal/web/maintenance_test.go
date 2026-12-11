@@ -263,7 +263,7 @@ func TestActiveMaintenanceOnBoardAndTarget(t *testing.T) {
 
 	bare := newServer(t, "", m)
 	resp, page = getWithAccept(t, client, bare.URL+"/", "") //nolint:bodyclose // body() closes it
-	if strings.Contains(page, `data-testid="board-maintenance"`) {
-		t.Fatal("an unwired maintenance reader rendered a section")
+	if resp.StatusCode != http.StatusOK || strings.Contains(page, `data-testid="board-maintenance"`) {
+		t.Fatalf("unwired reader status = %d; the section must stay absent", resp.StatusCode)
 	}
 }
