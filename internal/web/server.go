@@ -82,7 +82,7 @@ func New(deps Deps) (http.Handler, error) {
 	})
 	mux.HandleFunc("/login", s.handleLogin)
 	mux.HandleFunc("/logout", s.requireSession(http.HandlerFunc(s.handleLogout)).ServeHTTP)
-	mux.Handle("/static/", http.FileServer(http.FS(staticFS)))
+	mux.Handle("/static/", noDirListing(http.FileServer(http.FS(staticFS))))
 	mux.Handle("/events", s.requireSession(http.HandlerFunc(s.handleEvents)))
 	legacyPage := func(next http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +135,19 @@ func New(deps Deps) (http.Handler, error) {
 	// assets (glossary.json, CSS, JS, SVG) and secret-free plain text still
 	// compress. SSE is excluded by its content type and by Flush.
 	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(httpzip.WithCompression(rejectUnsafeLogoPath(root))))), nil
+}
+
+// noDirListing hides the embedded asset tree. http.FileServer renders an HTML
+// index for any directory path, so a trailing slash returns 404 instead while
+// every file under /static/ is still served unchanged.
+func noDirListing(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/static/" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // --- login -----------------------------------------------------------------
