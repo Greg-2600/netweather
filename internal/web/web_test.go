@@ -2726,6 +2726,7 @@ func TestIncidentsPage(t *testing.T) {
 		"closed",
 		"cluster cleared",
 		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
+		`<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page missing %q", want)

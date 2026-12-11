@@ -49,6 +49,7 @@ var (
 	errCoverageNotConfigured    = errors.New("coverage is not configured")
 	errFeedStatesFailed         = errors.New("feed states failed")
 	errFeedEventsFailed         = errors.New("external events failed")
+	errMaintenanceNotConfigured = errors.New("maintenance windows are not configured")
 )
 
 // New builds the browser-facing handler: login, board, target detail, and the
@@ -103,6 +104,10 @@ func New(deps Deps) (http.Handler, error) {
 	// must still receive the document, and the session gate is the one the
 	// incidents list already uses.
 	mux.HandleFunc("/incidents.atom", s.requireSession(http.HandlerFunc(s.handleIncidentFeed)).ServeHTTP)
+	// The maintenance calendar is the same list of declared windows, not a
+	// legacy HTML page. A browser Accept still receives the document, and the
+	// session gate is the one the incidents list and the Atom feed already use.
+	mux.HandleFunc("/maintenance.ics", s.requireSession(http.HandlerFunc(s.handleMaintenanceFeed)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
