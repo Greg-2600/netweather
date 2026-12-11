@@ -112,14 +112,22 @@ func (s *Statuspage) fetchPage(ctx context.Context, endpoint, host string, obser
 		return nil, fmt.Errorf("feeds: statuspage %s body: %w", host, err)
 	}
 
+	events, err := parseStatuspageSummary(body, host, observed)
+	if err != nil {
+		return nil, fmt.Errorf("feeds: statuspage %s payload: %w", host, err)
+	}
+	return events, nil
+}
+
+func parseStatuspageSummary(body []byte, host string, observed time.Time) ([]Event, error) {
 	var summary struct {
 		Page struct {
 			Name string `json:"name"`
 		} `json:"page"`
-		Incidents []map[string]any `json:"incidents"`
+		Incidents []statuspageIncident `json:"incidents"`
 	}
 	if err := json.Unmarshal(body, &summary); err != nil {
-		return nil, fmt.Errorf("feeds: statuspage %s payload: %w", host, err)
+		return nil, err
 	}
 
 	events := make([]Event, 0, len(summary.Incidents))
@@ -133,10 +141,26 @@ func (s *Statuspage) fetchPage(ctx context.Context, endpoint, host string, obser
 	return events, nil
 }
 
-func parseStatuspageIncident(host, provider string, raw map[string]any, observed time.Time) (Event, bool) {
-	id := stringField(raw, "id")
-	name := stringField(raw, "name")
-	start, ok := timeField(raw, "created_at", "started_at", "updated_at")
+// statuspageIncident is the subset of summary.json the adapter stores. It is a
+// typed shape (rather than map[string]any) so that encoding/json skips the
+// long incident_updates history without materialising it: that history is
+// deliberately dropped and used to cost tens of allocations per incident.
+type statuspageIncident struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Impact     string `json:"impact"`
+	CreatedAt  string `json:"created_at"`
+	StartedAt  string `json:"started_at"`
+	UpdatedAt  string `json:"updated_at"`
+	ResolvedAt string `json:"resolved_at"`
+	Shortlink  string `json:"shortlink"`
+}
+
+func parseStatuspageIncident(host, provider string, raw statuspageIncident, observed time.Time) (Event, bool) {
+	id := raw.ID
+	name := raw.Name
+	start, ok := firstTimeString(raw.CreatedAt, raw.StartedAt, raw.UpdatedAt)
 	if id == "" || !ok {
 		return Event{}, false
 	}
@@ -148,21 +172,19 @@ func parseStatuspageIncident(host, provider string, raw map[string]any, observed
 		StartedAt:  start,
 		ObservedAt: observed.UTC(),
 	}
-	if end, ok := timeField(raw, "resolved_at"); ok {
+	if end, ok := firstTimeString(raw.ResolvedAt); ok {
 		event.EndedAt = end
 	}
 
 	// Keep the useful human fields and drop the update history, which can be
 	// long and is not part of the corroboration signal.
-	payload := map[string]any{
-		"name":     name,
-		"status":   stringField(raw, "status"),
-		"impact":   stringField(raw, "impact"),
-		"url":      stringField(raw, "shortlink"),
-		"evidence": "provider-reported",
-	}
-	if provider != "" {
-		payload["provider"] = provider
+	payload := statuspagePayload{
+		Name:     name,
+		Status:   raw.Status,
+		Impact:   raw.Impact,
+		URL:      raw.Shortlink,
+		Evidence: "provider-reported",
+		Provider: provider,
 	}
 	if encoded, err := json.Marshal(payload); err == nil {
 		event.Payload = capPayload(string(encoded), 8<<10)
@@ -170,9 +192,35 @@ func parseStatuspageIncident(host, provider string, raw map[string]any, observed
 	return event, true
 }
 
+// statuspagePayload is the stored corroboration subset. Provider is omitted for
+// pages that do not name themselves, matching the old map-based encoding.
+type statuspagePayload struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	Impact   string `json:"impact"`
+	URL      string `json:"url"`
+	Evidence string `json:"evidence"`
+	Provider string `json:"provider,omitempty"`
+}
+
+// firstTimeString returns the first value that parses as RFC 3339, mirroring the
+// old timeField alias search: a present but unparseable key falls through to the
+// next one.
+func firstTimeString(values ...string) (time.Time, bool) {
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+			return parsed.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
 // statuspageSeverity maps Statuspage's impact vocabulary onto one number.
-func statuspageSeverity(raw map[string]any) float64 {
-	switch strings.ToLower(stringField(raw, "impact")) {
+func statuspageSeverity(raw statuspageIncident) float64 {
+	switch strings.ToLower(raw.Impact) {
 	case "critical":
 		return 1.0
 	case "major":
@@ -184,7 +232,7 @@ func statuspageSeverity(raw map[string]any) float64 {
 	}
 	// No impact field: a resolved incident is less interesting than an active
 	// one, but both are corroboration.
-	if stringField(raw, "status") == "resolved" {
+	if raw.Status == "resolved" {
 		return 0.1
 	}
 	return 0.3

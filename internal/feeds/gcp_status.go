@@ -71,15 +71,22 @@ func (g *GCPStatus) Fetch(ctx context.Context) ([]Event, error) {
 		return nil, fmt.Errorf("feeds: gcp status body: %w", err)
 	}
 
-	var incidents []map[string]any
-	if err := json.Unmarshal(body, &incidents); err != nil {
+	events, err := parseGCPStatus(body, g.now())
+	if err != nil {
 		return nil, fmt.Errorf("feeds: gcp status payload: %w", err)
 	}
+	return events, nil
+}
 
-	now := g.now()
+func parseGCPStatus(body []byte, observed time.Time) ([]Event, error) {
+	var incidents []gcpIncident
+	if err := json.Unmarshal(body, &incidents); err != nil {
+		return nil, err
+	}
+
 	out := make([]Event, 0, len(incidents))
 	for _, raw := range incidents {
-		event, ok := parseGCPIncident(raw, now)
+		event, ok := parseGCPIncident(raw, observed)
 		if !ok {
 			continue
 		}
@@ -88,9 +95,30 @@ func (g *GCPStatus) Fetch(ctx context.Context) ([]Event, error) {
 	return out, nil
 }
 
-func parseGCPIncident(raw map[string]any, observed time.Time) (Event, bool) {
-	id := stringField(raw, "id")
-	start, ok := timeField(raw, "begin", "created", "modified")
+// gcpIncident is the subset of incidents.json the adapter stores. The feed
+// carries very long update histories and location lists; a typed shape lets
+// encoding/json skip what is dropped instead of building an interface tree for
+// every key.
+type gcpIncident struct {
+	ID                         string        `json:"id"`
+	ServiceName                string        `json:"service_name"`
+	ExternalDesc               string        `json:"external_desc"`
+	StatusImpact               string        `json:"status_impact"`
+	Begin                      string        `json:"begin"`
+	Created                    string        `json:"created"`
+	Modified                   string        `json:"modified"`
+	End                        string        `json:"end"`
+	CurrentlyAffectedLocations []gcpLocation `json:"currently_affected_locations"`
+}
+
+type gcpLocation struct {
+	Title string `json:"title"`
+	ID    string `json:"id"`
+}
+
+func parseGCPIncident(raw gcpIncident, observed time.Time) (Event, bool) {
+	id := raw.ID
+	start, ok := firstTimeString(raw.Begin, raw.Created, raw.Modified)
 	if id == "" || !ok {
 		return Event{}, false
 	}
@@ -102,26 +130,26 @@ func parseGCPIncident(raw map[string]any, observed time.Time) (Event, bool) {
 		StartedAt:  start,
 		ObservedAt: observed.UTC(),
 	}
-	if end, ok := timeField(raw, "end"); ok {
+	if end, ok := firstTimeString(raw.End); ok {
 		event.EndedAt = end
 	}
 
-	payload := map[string]any{
-		"id":            id,
-		"service_name":  stringField(raw, "service_name"),
-		"external_desc": stringField(raw, "external_desc"),
-		"status_impact": stringField(raw, "status_impact"),
+	payload := gcpPayload{
+		ID:           id,
+		ServiceName:  raw.ServiceName,
+		ExternalDesc: raw.ExternalDesc,
+		StatusImpact: raw.StatusImpact,
 	}
-	if locations, ok := raw["currently_affected_locations"].([]any); ok {
-		names := make([]string, 0, len(locations))
-		for _, loc := range locations {
-			if obj, ok := loc.(map[string]any); ok {
-				if name := stringField(obj, "title", "id"); name != "" {
-					names = append(names, name)
-				}
+	if raw.CurrentlyAffectedLocations != nil {
+		names := make([]string, 0, len(raw.CurrentlyAffectedLocations))
+		for _, loc := range raw.CurrentlyAffectedLocations {
+			if loc.Title != "" {
+				names = append(names, loc.Title)
+			} else if loc.ID != "" {
+				names = append(names, loc.ID)
 			}
 		}
-		payload["locations"] = names
+		payload.Locations = &names
 	}
 	if encoded, err := json.Marshal(payload); err == nil {
 		event.Payload = capPayload(string(encoded), 8<<10)
@@ -129,9 +157,20 @@ func parseGCPIncident(raw map[string]any, observed time.Time) (Event, bool) {
 	return event, true
 }
 
+// gcpPayload is the stored subset. Locations is a pointer so a payload with no
+// location array still omits the key, while a present but empty array encodes
+// as [] just as the old map did.
+type gcpPayload struct {
+	ID           string    `json:"id"`
+	ServiceName  string    `json:"service_name"`
+	ExternalDesc string    `json:"external_desc"`
+	StatusImpact string    `json:"status_impact"`
+	Locations    *[]string `json:"locations,omitempty"`
+}
+
 // gcpSeverity maps GCP's status_impact vocabulary to one number.
-func gcpSeverity(raw map[string]any) float64 {
-	switch strings.ToUpper(stringField(raw, "status_impact")) {
+func gcpSeverity(raw gcpIncident) float64 {
+	switch strings.ToUpper(raw.StatusImpact) {
 	case "SERVICE_OUTAGE", "SERVICE_DISRUPTION":
 		return 1.0
 	case "SERVICE_DEGRADATION":

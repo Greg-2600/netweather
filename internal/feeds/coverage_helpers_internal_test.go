@@ -168,15 +168,15 @@ func TestSeverityHelpersCoverEveryVocabulary(t *testing.T) {
 	t.Parallel()
 
 	statuspageCases := []struct {
-		raw  map[string]any
+		raw  statuspageIncident
 		want float64
 	}{
-		{map[string]any{"impact": "critical"}, 1.0},
-		{map[string]any{"impact": "major"}, 0.8},
-		{map[string]any{"impact": "minor"}, 0.4},
-		{map[string]any{"impact": "MAINTENANCE"}, 0.2},
-		{map[string]any{"status": "resolved"}, 0.1},
-		{map[string]any{"status": "investigating"}, 0.3},
+		{statuspageIncident{Impact: "critical"}, 1.0},
+		{statuspageIncident{Impact: "major"}, 0.8},
+		{statuspageIncident{Impact: "minor"}, 0.4},
+		{statuspageIncident{Impact: "MAINTENANCE"}, 0.2},
+		{statuspageIncident{Status: "resolved"}, 0.1},
+		{statuspageIncident{Status: "investigating"}, 0.3},
 	}
 	for _, tc := range statuspageCases {
 		if got := statuspageSeverity(tc.raw); got != tc.want {
@@ -224,12 +224,12 @@ func TestSeverityHelpersCoverEveryVocabulary(t *testing.T) {
 	}
 
 	gcpCases := []struct {
-		raw  map[string]any
+		raw  gcpIncident
 		want float64
 	}{
-		{map[string]any{"status_impact": "SERVICE_DISRUPTION"}, 1.0},
-		{map[string]any{"status_impact": "service_information"}, 0.2},
-		{map[string]any{"status_impact": "SOMETHING_ELSE"}, 0.3},
+		{gcpIncident{StatusImpact: "SERVICE_DISRUPTION"}, 1.0},
+		{gcpIncident{StatusImpact: "service_information"}, 0.2},
+		{gcpIncident{StatusImpact: "SOMETHING_ELSE"}, 0.3},
 	}
 	for _, tc := range gcpCases {
 		if got := gcpSeverity(tc.raw); got != tc.want {
