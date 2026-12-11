@@ -31,6 +31,13 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
+| `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
+| `GET /api/v1/selfcheck` | **implemented** - the monitor's own health checks (§6.15) |
+| `GET /api/v1/export` | **implemented** - CSV or JSONL observation export (§6.16) |
+| `GET /api/v1/events` | **implemented** - bearer-authenticated SSE stream (§6.17) |
+| `GET /api/v1/feeds` | **implemented** - feed health and external corroboration events (§6.18) |
+| `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` | **implemented** - time-boxed verbose logging (§6.19) |
+| `POST /api/v1/targets/{id}/trace` | **implemented** - on-demand traceroute when enabled (§6.21) |
 | `GET /metrics` | **implemented** - aggregate Prometheus text; off unless `NETWEATHER_METRICS=true`; bearer auth when a token is set |
 | `GET /events` | **implemented** - the UI's SSE stream; session cookie auth, not bearer. One `snapshot` on connect, then `state` deltas. The API-facing counterpart is `GET /api/v1/events` (§6.17) |
 | `GET /flag/{cc}.svg` | **implemented**: public bundled country flag artwork, served like `/static` with its own sandboxed policy; not part of `/api/v1` |
@@ -188,8 +195,8 @@ No auth. Intended for Docker `HEALTHCHECK` and orchestrators.
 {"status":"ok","version":"dev","commit":"none","uptime_s":812}
 ```
 
-- `200` when the process is alive and the store is readable.
-- `503` when the store is unavailable. The body still parses.
+- `200` whenever the process is alive and can answer. It is a liveness check: it does not read the store.
+- A store failure does not turn the liveness probe red; store-backed endpoints answer `503` for that.
 - Never includes targets, counts, vantages, or egress identity.
 - `Cache-Control: no-store`.
 
@@ -206,7 +213,7 @@ Auth: bearer.
     "started_at": "2026-11-16T03:00:00.000Z",
     "uptime_s": 812,
     "auth": "bearer",
-    "schema_version": 23,
+    "schema_version": 32,
     "egress": {"used_bytes": 1048576, "limit_bytes": 2147483648, "exhausted": false},
     "capabilities": ["health", "meta", "logs", "board", "targets", "control", "probes", "series", "incidents", "annotations", "maintenance_windows", "scopes", "anomalies", "coverage", "selfcheck", "export", "events", "feeds", "debug", "coverage_history", "trace", "corridors", "ihi", "target_control"],
     "ring": {"records": 128, "capacity": 2000}
@@ -283,7 +290,7 @@ Auth: bearer. The grid's data, straight from the store, in source order.
 - `since` is the start of the current state. It is absent for a target that has never been probed, which is different from "up since the epoch".
 - `measurability` is the rolling calibration from `DESIGN.md` §3.2: `ok`, or `unmeasurable` when more than 80% of the last seven days' probes were `BLOCKED`. `unmeasurable` targets keep their state but are excluded from health and coverage, so a client should not read a `blocked` state alone as a service outage.
 - `meta.verdict` is the one global verdict from `DESIGN.md` §3.3, with its sentence. `value` is one of `OK`, `INCIDENT`, `LOCAL`, `REGIONAL`, `TAMPER`, `STALE`, `STARTING`, or `LEARNING`. It is omitted when no verdict source is configured, and `STALE` means probing has stopped rather than that the internet is quiet.
-- No server-side filtering in v1: the list is capped at 2000, and a client that wants only failures can filter locally. Filters arrive with `/api/v1/targets` if they prove necessary.
+- No server-side filtering in v1: the list is capped at 2000, and a client that wants only failures can filter locally. The separate `/api/v1/targets` endpoint (§6.9) carries the `class`, `sector`, `country`, and `state` filters.
 - `503 unavailable` when the store is not readable. An empty `data` means "no targets", not "cannot answer".
 
 ### 6.5 `POST /api/v1/pause`, `POST /api/v1/resume`, `GET /api/v1/control` — stable
@@ -375,7 +382,8 @@ The incident plus every ranked attribution candidate, not only the winner — wh
     "targets": ["svc-united", "svc-delta"],
     "corroboration": [
       {"feed": "ioda", "external_id": "1001", "kind": "outage", "severity": 0.87,
-       "country": "IR", "started_at": "2026-11-17T10:00:00Z"}
+       "country": "IR", "asn": 197207, "started_at": "2026-11-17T10:00:00Z",
+       "ended_at": "2026-11-17T11:05:00Z"}
     ],
     "probes": [
       {"ts": "2026-11-17T11:30:00Z", "state": "down", "stage": "http",
@@ -392,7 +400,7 @@ The incident plus every ranked attribution candidate, not only the winner — wh
 
 `probes` is the ±1 hour window of observations pinned into `probe_archive` when the incident opened (`SCHEMA.md` §5), oldest first, up to 20 rows. It is what makes an incident readable after the raw probe stream is pruned at 72 hours. The array is always present: a failed archive read is logged and leaves it empty rather than hiding the incident, and an incident opened before the archive existed simply has none.
 
-`corroboration` lists external feed events that overlap the incident's window (two hours before it opened through its close or now) and match its country or ASN when the scope names one. It is evidence, never a verdict: a matching outage makes the incident more believable, and a matching statuspage incident points at the provider rather than at your path. A sector or global incident has no place to match, so the list is everything in the window, highest severity first. The array is always present; a failed corroboration query is logged and leaves it empty rather than hiding the incident.
+`corroboration` lists external feed events that overlap the incident's window (two hours before it opened through its close or now) and match its country or ASN when the scope names one. It is evidence, never a verdict: a matching outage makes the incident more believable, and a matching statuspage incident points at the provider rather than at your path. A sector or global incident has no place to match, so the list is everything in the window, highest severity first. An event's `asn` and `ended_at` are present only when the feed supplies them; `ended_at` is absent for an ongoing event. The array is always present; a failed corroboration query is logged and leaves it empty rather than hiding the incident.
 
 The incident object carries `annotation` and `annotated_at` when the operator has recorded ground truth (see §6.8.1).
 
@@ -406,6 +414,7 @@ Auth: bearer. `Content-Type: application/json`. Records what actually happened. 
 
 - `annotation` is required and trimmed; 1-500 characters.
 - A second call replaces the previous annotation: the incident keeps the latest ground truth, not a history.
+- The response carries the incident `id`, the stored `annotation`, and `annotated_at`.
 - `404` for an unknown id. The write is never silently discarded.
 - `415` unless the body is JSON; `400` on unknown fields or malformed JSON.
 - The UI's incident page posts the same value through a CSRF-checked form.
@@ -435,9 +444,12 @@ means the store is not wired or cannot answer.
 timestamps. `components` and `reason` are required after trimming, at most 200
 and 500 characters; `ends_at` must be after `starts_at` and within 30 days.
 Unknown fields, a non-JSON body, and an out-of-range window are rejected.
+Creation answers with the stored `id` and the submitted fields, `state: "planned"`.
 
 `POST /api/v1/maintenance/{id}/complete` marks the window complete with the
 server's current UTC time. Completion is idempotent; an unknown id is `404`.
+The response carries the window `id`, `state: "completed"`, and `completed_at`,
+and a completed row in the list carries the same `completed_at` field.
 Both actions are logged with `maintenance_window_created` /
 `maintenance_window_completed` events. The incidents page shows the same rows
 with their derived `planned`/`completed` state.
@@ -460,9 +472,10 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
      "sector": "airline", "country": "US", "state": "down", "since": "2026-11-17T12:01:00Z",
      "measurability": "ok",
      "vantages": [
-       {"id": "local", "role": "primary", "state": "down", "measurability": "ok",
-        "since": "2026-11-17T12:01:00Z"},
-       {"id": "tor-us", "role": "corroboration", "state": "blocked",
+       {"id": "local", "role": "primary", "continent": "Unknown", "state": "down",
+        "measurability": "ok", "since": "2026-11-17T12:01:00Z"},
+       {"id": "tor-us", "role": "corroboration", "country": "US",
+        "continent": "North America", "state": "blocked",
         "measurability": "unmeasurable",
         "measurability_reason": "blocked share 0.96 from tor-us over 7d",
         "since": "2026-11-17T11:58:00Z"}
@@ -475,7 +488,7 @@ Auth: bearer. The same rows as the board, with filters. All filters combine with
 - An unknown `state` is `400 invalid_argument`: it is an enum.
 - Unknown `class`, `sector`, or `country` values are data and simply match nothing.
 - No pagination in v1. The list is capped at 2000 targets and returned whole; the board has the same bound.
-- Each `vantages` row carries `measurability`, and `measurability_reason` when it is not empty. A missing row or an empty flag reads as `ok`.
+- Each `vantages` row carries `measurability`, and `measurability_reason` when it is not empty. A missing row or an empty flag reads as `ok`. A pinned `tor-CC` row also carries `country` (the verified egress code) and `continent` (derived from that code); `country` is absent for an unpinned vantage, and `continent` is `Unknown` when no country can be verified.
 - The top level `measurability` is the query vantage's value, which is the server's configured view and defaults to `local`. It is not a global flag; it comes from that vantage's `target_state` row, which is the only stored copy since migration `0030`.
 
 ### 6.9.1 `POST /api/v1/targets/{id}/disable` - stable
@@ -610,12 +623,13 @@ Auth: bearer. One target with its current state and metadata.
     "ix_names": "AMS-IX, DE-CIX Frankfurt",
     "status_url": "https://status.chase.com/",
     "vantages": [
-      {"id": "local", "kind": "direct", "role": "primary", "state": "down",
-       "measurability": "ok",
+      {"id": "local", "kind": "direct", "role": "primary", "continent": "Unknown",
+       "state": "down", "measurability": "ok",
        "since": "2026-11-17T12:00:00Z", "last_probe": "2026-11-17T12:04:00Z"},
-      {"id": "tor-1", "kind": "socks5", "role": "corroboration", "state": "up",
+      {"id": "tor-us", "kind": "socks5", "role": "corroboration", "country": "US",
+       "continent": "North America", "state": "up",
        "measurability": "unmeasurable",
-       "measurability_reason": "blocked share 0.96 from tor-1 over 7d",
+       "measurability_reason": "blocked share 0.96 from tor-us over 7d",
        "since": "2026-11-17T11:58:00Z", "last_probe": "2026-11-17T12:03:00Z"}
     ],
     "sources": [
@@ -630,7 +644,7 @@ Auth: bearer. One target with its current state and metadata.
 - `404` for an unknown or disabled target.
 - `since` is absent for a target that has never been probed; the state is then `unknown`.
 - `measurability` is the query vantage's value: `ok`, or `unmeasurable` when the target has been `BLOCKED` more than 80% of the time over the last seven days (`DESIGN.md` §3.2). The query vantage is the server's configured view and defaults to `local`, so this is not a global flag. An `unmeasurable` target keeps its last state but is excluded from health and coverage. It comes from that vantage's `target_state` row, which is the only stored copy since migration `0030`.
-- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). Each row carries `measurability`, and `measurability_reason` when it is not empty; a missing row or an empty flag reads as `ok`. The block is absent when no vantage reader is configured.
+- `vantages` is every vantage's confirmed state for this target, primary first. It is how a client sees a regional split: one vantage `down` and another `up` means the path, not the service (`DESIGN.md` §7.1). Each row carries `measurability`, and `measurability_reason` when it is not empty; a missing row or an empty flag reads as `ok`. A pinned `tor-CC` row also carries `country` (the verified egress code) and `continent` (derived from that code); `country` is absent for an unpinned vantage, and `continent` is `Unknown` when no country can be verified. The block is absent when no vantage reader is configured.
 - Certificate fields come from the last TLS observation and are absent when the last probe was not TLS. They describe the leaf certificate.
 - `cert_chain_len` and `cert_intermediate_spki` are the *learned* chain shape from the pin baseline (migration `0015`), not the last observation. A chain-shape change is informational and never changes `state`.
 - `cert_leaf_fingerprint` is the learned leaf fingerprint (migration `0016`). It is absent until a TLS probe has been seen; a rotation is informational.
@@ -715,6 +729,7 @@ Auth: bearer. Streams observations for a time range. Nothing is buffered: the st
 - `Content-Disposition` is set so a browser downloads rather than renders.
 - A window longer than 31 days is `400`. The CLI has no such cap because an operator can wait; a client cannot.
 - CSV columns are stable: `target_id, host, vantage, ts, state, stage, error_class, http_status, latency_ms, confidence, detail`.
+- The JSONL form carries the same fields with those names as object keys, one object per line.
 - If the stream fails mid-way the status is already `200`; the failure is logged with `event=export_failed`. A client must treat a truncated file as truncated, not as complete.
 - Raw probes are retained for 72h, so a longer window returns what exists, not an error.
 
@@ -725,7 +740,8 @@ Auth: bearer. Server-sent events. One `snapshot` on connect, then only changes.
 ```text
 event: snapshot
 data: {"targets":[{"target":"chase.com","name":"Chase","state":"up","state_text":"Up",
-                   "glyph":"●","class":"state-up","vantage":"local"}]}
+                   "glyph":"●","class":"state-up","since":"2026-11-17T12:00:00Z",
+                   "vantage":"local"}]}
 
 event: state
 data: {"target":"united.com","name":"United","state":"down","state_text":"Down",
@@ -737,7 +753,7 @@ data: {"id":"inc-9f2c","verdict":"INCIDENT","scope":"sector","scope_value":"airl
        "opened_at":"2026-11-17T12:05:00Z"}
 
 event: log
-data: {"time":"12:05:03","level":"WARN","message":"self-check failed"}
+data: {"ts":"2026-11-17T12:05:03.000Z","level":"WARN","message":"self-check failed"}
 
 : heartbeat
 ```
@@ -757,7 +773,7 @@ For browser `EventSource`, which cannot set an `Authorization` header, use the U
 
 ### 6.18 `GET /api/v1/feeds` — stable
 
-Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEATHER_FEEDS=ioda`, `ioda,radar`, `ioda,statuspage`, `aws-status`, `gcp-status`, `azure-status`, or `ris-live`), because they are outbound calls to someone else's API. The Radar feed also needs `NETWEATHER_RADAR_TOKEN`; the statuspage feed needs `NETWEATHER_STATUSPAGE_URLS` (comma-separated); the RIPEstat BGP poller needs `NETWEATHER_RIS_ASNS` (comma-separated public ASNs). A feed without its configuration is skipped with a startup warning rather than polling unauthenticated.
+Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEATHER_FEEDS=ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `atlas`, `ris-live`, or `ris-live-ws`; `ris` is an alias for `ris-live`), because they are outbound calls to someone else's API. The Radar feed also needs `NETWEATHER_RADAR_TOKEN`; the statuspage feed needs `NETWEATHER_STATUSPAGE_URLS` (comma-separated); the Atlas feed needs `NETWEATHER_ATLAS_MEASUREMENTS` (comma-separated measurement ids, with optional `NETWEATHER_ATLAS_KEY`); the RIPEstat BGP poller needs `NETWEATHER_RIS_ASNS` (comma-separated public ASNs), and `ris-live-ws` or `NETWEATHER_RIS_STREAM=true` adds the real-time stream from the same ASN list. A feed without its configuration is skipped with a startup warning rather than polling unauthenticated.
 
 | Parameter | Default | Notes |
 |---|---|---|
@@ -774,7 +790,8 @@ Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEAT
     ],
     "events": [
       {"feed": "ioda", "external_id": "1001", "kind": "outage", "severity": 0.87,
-       "country": "IR", "started_at": "2026-11-17T10:00:00Z", "observed_at": "2026-11-17T12:00:00Z"}
+       "country": "IR", "asn": 197207, "started_at": "2026-11-17T10:00:00Z",
+       "ended_at": "2026-11-17T11:05:00Z", "observed_at": "2026-11-17T12:00:00Z"}
     ]
   },
   "meta": {"request_id": "…", "count": 1, "limit": 50}
@@ -784,10 +801,11 @@ Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEAT
 - `stale` is true when the last success is older than 30 minutes, or when the feed has never succeeded. Staleness is computed on read, not stored, so a clock change cannot freeze it.
 - `last_ok_at` is preserved across failures: "stale since 09:58" is the useful fact.
 - `severity` is the feed's own score. It is evidence, not a verdict, and it never changes a target's state on its own.
+- `asn` and `ended_at` are present only when the feed supplies them; `ended_at` is absent for an ongoing event, and an event with only a country match omits `asn`.
 - Statuspage event payloads carry `"evidence": "provider-reported"` and the page's own `provider` name. RIS event payloads carry `"evidence": "ip-routing-corroboration"`. The UI renders the same labels. Neither kind measures SMS or PSTN health.
 - An unknown feed name in `NETWEATHER_FEEDS` is ignored rather than fatal; the list is operator input, not a security boundary.
 
-### 6.19 `POST/GET /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` — experimental
+### 6.19 `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` — experimental
 
 Auth: bearer. Time-boxed verbose logging for one target, component, vantage, or error class. Global `trace` is deliberately not expressible.
 
@@ -822,14 +840,15 @@ Auth: bearer. Daily coverage snapshots for one scope, oldest first.
 ```json
 {
   "data": [
-    {"bucket": "2026-11-16", "scope": "global", "total": 100, "measurable": 90,
-     "blocked": 5, "unmeasurable": 5, "coverage": 0.9}
+    {"bucket": "2026-11-16", "scope": "sector", "scope_value": "airline",
+     "total": 100, "measurable": 90, "blocked": 5, "unmeasurable": 5, "coverage": 0.9}
   ],
   "meta": {"request_id": "…", "count": 1, "limit": 30}
 }
 ```
 
 - One point per UTC day. Snapshots are written by maintenance, once per day, and re-running within a day updates the row rather than duplicating it.
+- `scope` and `scope_value` identify the snapshot; `scope_value` is absent for `global`.
 - `coverage` is `measurable / total`; `total` includes permanently unmeasurable targets, which `measurable` does not.
 - Oldest first so a client can draw a line without reversing it.
 - A scope with no snapshots returns `200` and an empty list; history starts on the first day the process ran.
@@ -846,9 +865,9 @@ Auth: bearer. One on-demand IPv4 ICMP traceroute. The result is a hint about whe
     "destination": "203.0.113.10",
     "reached": true,
     "hops": [
-      {"ttl": 1, "addr": "10.0.0.1", "rtt_ms": 4},
+      {"ttl": 1, "addr": "10.0.0.1", "rtt_ms": 4, "timeout": false},
       {"ttl": 2, "timeout": true},
-      {"ttl": 3, "addr": "203.0.113.10", "rtt_ms": 11}
+      {"ttl": 3, "addr": "203.0.113.10", "rtt_ms": 11, "timeout": false}
     ],
     "note": "hop 1 is a private address, likely the local gateway rather than a wide-area hop"
   },
@@ -858,7 +877,7 @@ Auth: bearer. One on-demand IPv4 ICMP traceroute. The result is a hint about whe
 
 - `POST` only. A trace is an action, not a read.
 - Global budget: **10 runs per hour**, shared by every client, because a target's abuse desk sees the operator's egress address rather than a user. Exhaustion is `429` with `Retry-After`.
-- `timeout: true` marks a hop that never answered. Routers rate-limit TTL-exceeded, so a star is not loss. Three consecutive silent hops end the walk early.
+- `timeout` is always present: `false` on an answered hop and `true` on one that never answered. Routers rate-limit TTL-exceeded, so a star is not loss. Three consecutive silent hops end the walk early.
 - `note` states the container caveats from `NETWORKING.md` §8 when they apply: a private first hop is likely the local gateway rather than a wide-area hop, and a walk that stops after that hop is a NAT/conntrack artifact rather than a path failure. It is absent when neither applies.
 - The destination not answering is `200` with `reached: false`, not an error.
 - Traceroute needs `CAP_NET_RAW`. Without it the endpoint is `503` with the socket error in the message, and the rest of the monitor is unaffected (`compose.trace.yaml` grants the capability). The dashboard's target drawer offers the same action through a CSRF-checked form and its own result page; both surfaces spend from one ten-per-hour governor, so the ceiling above is per instance, not per surface.
@@ -1067,6 +1086,7 @@ Rules:
   - `405` carries `Allow` and a JSON body
   - request ID echoed and logged
   - non-loopback bind without a token refuses to start
+- Every registered `/api/v1` route must appear in this document, and every documented `/api/v1` path must be registered; `cmd/netweather/api_docs_test.go` fails on either drift, including a subtree whose concrete child is undocumented.
 - A JSON Schema per response type lives beside the handlers once there is more than one consumer.
 
 ---

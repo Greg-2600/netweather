@@ -9,15 +9,17 @@ import (
 	"testing"
 )
 
-// TestDocumentedAPIPathsHaveRoutes keeps docs/API.md honest in the direction
-// that matters to a client: every path the document names must exist in the
-// mux. A typo in the document, or a route renamed without the docs, otherwise
-// sends an integrator to a 404 that the document promised.
+// TestDocumentedAPIPathsHaveRoutes keeps docs/API.md honest in both directions:
+// every path the document names must exist in the mux, and every registered
+// /api/v1 route must be named in the document. A typo in the document, or a
+// route renamed without the docs, otherwise sends an integrator to a 404 that
+// the document promised; a route added without a sentence is a feature an
+// integrator cannot discover.
 //
-// The reverse direction is deliberately not asserted: the trampoline handlers
-// under /api/v1/targets/ and /api/v1/incidents/ are real routes whose suffixes
-// live inside the handler, so a route without a matching sentence is not
-// evidence of an undocumented feature.
+// Subtree registrations such as /api/v1/targets/ are documented by their
+// concrete children (/api/v1/targets/{id}, /api/v1/targets/{id}/probes). A bare
+// prefix match is not enough, because the exact /api/v1/targets route would
+// otherwise cover the whole subtree on its own.
 func TestDocumentedAPIPathsHaveRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -67,6 +69,36 @@ func TestDocumentedAPIPathsHaveRoutes(t *testing.T) {
 	sort.Strings(missing)
 	if len(missing) > 0 {
 		t.Fatalf("documented paths with no route: %s", strings.Join(missing, ", "))
+	}
+
+	// Reverse direction: every route in the mux needs a documented path. Keep
+	// the placeholders in the documented path so a subtree can only be matched
+	// by a concrete child, not by its exact prefix.
+	var undocumented []string
+	for _, route := range routes {
+		subtree := strings.HasSuffix(route, "/")
+		found := false
+		for _, match := range pathRE.FindAllStringSubmatch(string(docs), -1) {
+			path := match[1]
+			if subtree {
+				if strings.HasPrefix(path, route) && len(path) > len(route) {
+					found = true
+					break
+				}
+				continue
+			}
+			if strings.TrimSuffix(path, "/") == strings.TrimSuffix(route, "/") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			undocumented = append(undocumented, route)
+		}
+	}
+	sort.Strings(undocumented)
+	if len(undocumented) > 0 {
+		t.Fatalf("registered API routes with no documentation: %s", strings.Join(undocumented, ", "))
 	}
 }
 
