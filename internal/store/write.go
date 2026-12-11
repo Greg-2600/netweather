@@ -310,32 +310,38 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 		p.TargetID, p.VantageID).
 		Scan(&class, &host, &tier, &prevState, &prevSince, &failStreak, &okStreak, &prevLastErr)
 
-	// The confirmation rules need the last three observations: the reference
-	// class confirms DOWN on two failures out of three, and BLOCKED needs the
-	// same challenge signature twice (DESIGN.md §7.4). The current probe was
-	// inserted just above, so it is the newest row.
+	// The confirmation rules need the newest observations only in two cases:
+	// a reference target's DOWN candidate reads the last three, and a BLOCKED
+	// candidate walks the same-signature streak (DESIGN.md §7.4). Every other
+	// decision is made from target_state alone, so an UP probe on the bulk of
+	// the fleet skips the read entirely. The current probe was inserted just
+	// above, so when the read is needed it is the newest row.
 	recentFails := 0
 	blockedStreak := 0
-	recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
-	if recentErr != nil {
-		return nil, recentErr
-	}
-	for i, row := range recent {
-		if row.state == state.Down {
-			if i < 3 {
-				recentFails++
+	needHistory := err == nil && (p.State == state.Blocked ||
+		(p.State == state.Down && confirm.ClassFor(class) == confirm.Reference))
+	if needHistory {
+		recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
+		if recentErr != nil {
+			return nil, recentErr
+		}
+		for i, row := range recent {
+			if row.state == state.Down {
+				if i < 3 {
+					recentFails++
+				}
 			}
 		}
-	}
-	if p.State == state.Blocked && len(recent) > 0 {
-		sig := recent[0].signature
-		blockedStreak = 1
-		for _, row := range recent[1:] {
-			if row.state == state.Blocked && row.signature == sig {
-				blockedStreak++
-				continue
+		if p.State == state.Blocked && len(recent) > 0 {
+			sig := recent[0].signature
+			blockedStreak = 1
+			for _, row := range recent[1:] {
+				if row.state == state.Blocked && row.signature == sig {
+					blockedStreak++
+					continue
+				}
+				break
 			}
-			break
 		}
 	}
 
