@@ -2094,13 +2094,14 @@ main[data-testid="atlas"] {
 
 @media (max-width: 600px) {
   .atlas-bar {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.4rem;
-    overflow: hidden;
+    overflow: visible;
   }
   .atlas-brand-tag { display: none; }
   .atlas-nav {
-    flex: 1 1 auto;
+    flex: 1 1 12rem;
+    min-width: 8rem;
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;

@@ -258,10 +258,22 @@
         <span class="muted small">Group by</span>
         {{range .Board.GroupOptions}}
         <a class="group-link{{if .Active}} active{{end}}" href="{{.Href}}"
-           data-testid="atlas-group-{{.Key}}" data-atlas-group="{{.Key}}"
+           data-testid="atlas-group-{{.Key}}" data-group="{{.Key}}" data-atlas-group="{{.Key}}"
            {{if .Active}}aria-current="true"{{end}}>{{.Label}}</a>
         {{end}}
       </nav>
+      {{if .Board.Country}}
+      <p class="filter-note" data-testid="country-filter">
+        Country filter: <b class="mono">{{.Board.Country}}</b>
+        <a href="{{.Board.CountryOff}}" data-testid="clear-country">clear</a>
+      </p>
+      {{end}}
+      {{if .Board.Region}}
+      <p class="filter-note" data-testid="region-filter">
+        Region filter: <b class="mono">{{.Board.Region}}</b>
+        <a href="{{.Board.RegionOff}}" data-testid="clear-region">clear</a>
+      </p>
+      {{end}}
       {{if .Board.Groups}}
       <table class="probes atlas-groups-table" data-testid="atlas-groups">
         <thead><tr><th scope="col">Group</th><th scope="col">Targets</th><th scope="col" title="Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded.">Health</th><th scope="col">Down</th><th scope="col" data-gloss="blocked">Blocked</th><th scope="col">Worst</th><th scope="col">Link</th></tr></thead>
@@ -453,7 +465,7 @@
       </p>
       {{if .Corridors.Rows}}
       <table class="probes" data-testid="atlas-corridor-table">
-        <thead><tr><th scope="col" data-gloss="corridor">Corridor</th><th scope="col">Vantage</th><th scope="col">Path</th><th scope="col">RTT</th><th scope="col">Baseline</th>
+        <thead><tr><th scope="col" data-gloss="corridor">Corridor</th><th scope="col">Vantage</th><th scope="col">Path</th><th scope="col" data-gloss="rtt">RTT</th><th scope="col">Baseline</th>
           <th scope="col">Loss</th><th scope="col">State</th><th scope="col">Since</th><th scope="col">Detail</th><th scope="col">24h</th></tr></thead>
         <tbody>
           {{range .Corridors.Rows}}
@@ -461,7 +473,7 @@
             <td class="mono" data-label="Corridor" title="{{.IDTitle}}"><span class="corridor-name">{{.Name}}</span><br><span class="muted small">{{.ID}}</span></td>
             <td class="corridor-vantage" data-label="Vantage" title="{{.VantageTitle}}">{{.Vantage}}</td>
             <td class="corridor-path" data-label="Path" title="{{.PathTitle}}">{{.Path}}</td>
-            <td class="mono" data-label="RTT">{{.RTT}}</td>
+            <td class="mono" data-label="RTT" data-gloss="rtt">{{.RTT}}</td>
             <td class="mono" data-label="Baseline">{{.Baseline}}</td>
             <td class="mono" data-label="Loss">{{.Loss}}</td>
             <td class="{{.StateCls}}" data-label="State">{{.State}}{{if .Kind}} ({{.Kind}}){{end}}</td>
