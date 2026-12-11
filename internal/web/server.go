@@ -346,10 +346,14 @@ type tileView struct {
 	Country string
 	// StateTitle explains a label that is more specific than the stored state,
 	// such as a bot challenge that is still stored as blocked.
-	StateTitle  string
-	Badge       string
-	BadgeTitle  string
-	Quarantined bool
+	StateTitle string
+	// ChallengeSince is the visible "blocked since" date for a bot-challenge
+	// tile. A challenge stays BLOCKED in the store, so the first blocked date is
+	// the state's own start time. Empty means the tile is not a bot challenge.
+	ChallengeSince string
+	Badge          string
+	BadgeTitle     string
+	Quarantined    bool
 	// Measurability is the calibration verdict ("unmeasurable"). The live count
 	// script needs it to keep the summary chip in step with the server, which
 	// counts such a target as unmeasurable even when its stored state is blocked.
@@ -1612,6 +1616,10 @@ func toTile(t board.Target) tileView {
 	now := time.Now().UTC()
 	since := formatSince(t.Since, now)
 	label := displayState(t)
+	challengeSince := ""
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		challengeSince = since
+	}
 
 	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, label)
 	if since != "" {
@@ -1643,7 +1651,7 @@ func toTile(t board.Target) tileView {
 	return tileView{
 		ID: t.ID, Name: t.Name, Host: t.Host,
 		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
+		Class: t.State.CSSClass(), Since: since, ChallengeSince: challengeSince, LastUp: lastUp, Aria: aria,
 		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
 		Measurability: t.Measurability,

@@ -26,6 +26,10 @@ changed between two images without it.
   another endpoint can be judged. When every endpoint is in that set, the city
   keeps that state and says so. A plain blocked result that is not a bot
   challenge still counts. The stored state and the target list are unchanged.
+- A board tile for a bot challenge now shows the date the block started, not
+  only in the hover title. It is still stored as `BLOCKED` and is still not an
+  outage; the date simply says how long this vantage has been challenged. A
+  plain blocked tile is unchanged.
 - Corridors now measure the path they name. The field-trial endpoints are RIPE
   Atlas anchors physically in each city (near first, far second), not CDN
   fronted websites, and an optional `via: tor:CC` times the pair through a Tor
