@@ -236,6 +236,46 @@ func TestChallengeBeatsStatusAndSemantic(t *testing.T) {
 			},
 			want: state.Blocked, conf: classify.Medium, reason: "captcha-delivery",
 		},
+		{
+			name: "datadome header",
+			resp: classify.Response{
+				Status: 200,
+				Header: http.Header{"X-Datadome": {"protected"}},
+			},
+			want: state.Blocked, conf: classify.Medium, reason: "x-datadome",
+		},
+		{
+			name: "sucuri header",
+			resp: classify.Response{
+				Status: 403,
+				Header: http.Header{"X-Sucuri-Block": {"1"}},
+			},
+			want: state.Blocked, conf: classify.Medium, reason: "x-sucuri-block",
+		},
+		{
+			name: "kasada header",
+			resp: classify.Response{
+				Status: 200,
+				Header: http.Header{"X-Kpsdk-Cd": {"1"}},
+			},
+			want: state.Blocked, conf: classify.Medium, reason: "x-kpsdk",
+		},
+		{
+			name: "vercel challenge header",
+			resp: classify.Response{
+				Status: 200,
+				Header: http.Header{"X-Vercel-Mitigated": {"challenge"}},
+			},
+			want: state.Blocked, conf: classify.Medium, reason: "x-vercel-mitigated",
+		},
+		{
+			name: "cloudflare error details body",
+			resp: classify.Response{
+				Status: 200,
+				Body:   []byte("cf-error-details challenge"),
+			},
+			want: state.Blocked, conf: classify.Medium, reason: "body:cf-error-details",
+		},
 	}
 
 	for _, tc := range tests {
