@@ -5433,6 +5433,21 @@ func stateEventForState(t board.StateTarget) stateEvent {
 	return stateEventFrom(t.Host, t.Name, t.State, t.Since, t.Quarantined())
 }
 
+// changedStateIDs returns the sorted IDs whose state differs from the previous
+// snapshot, appending to dst so a long-lived stream can reuse its buffer. Only
+// the changed IDs are sorted: an agent batch that moves one target must not
+// build and sort an ID slice for the whole fleet once per connected stream.
+func changedStateIDs(dst []string, prev, current map[string]board.StateTarget) []string {
+	for id, t := range current {
+		if before, seen := prev[id]; seen && before.State == t.State {
+			continue
+		}
+		dst = append(dst, id)
+	}
+	sort.Strings(dst)
+	return dst
+}
+
 // snapshotEvent is the one full state a connection receives, immediately after
 // the preamble. Deltas follow it; a change is never amplified into a whole
 // grid, but the grid is sent once because the page was rendered before this
@@ -5556,6 +5571,11 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 
+	// Reused across deltas on this connection. One agent batch usually moves a
+	// handful of targets, so the buffer stays small; only a fleet-wide change
+	// ever grows it.
+	changed := make([]string, 0, 16)
+
 	for {
 		select {
 		case <-r.Context().Done():
@@ -5602,18 +5622,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		case <-ch:
 			current := s.stateSnapshot(r.Context())
-			ids := make([]string, 0, len(current))
-			for id := range current {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-
-			for _, id := range ids {
-				t := current[id]
-				if prev, seen := last[id]; seen && prev.State == t.State {
-					continue
-				}
-				data, err := json.Marshal(stateEventForState(t))
+			changed = changedStateIDs(changed[:0], last, current)
+			for _, id := range changed {
+				data, err := json.Marshal(stateEventForState(current[id]))
 				if err != nil {
 					continue
 				}
