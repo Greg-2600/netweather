@@ -505,7 +505,7 @@ Each window is one `VEVENT`:
 | `DTSTART` | `starts_at`, UTC, `YYYYMMDDTHHMMSSZ` |
 | `DTEND` | `ends_at`, UTC, `YYYYMMDDTHHMMSSZ`. This is the non-inclusive end, matching the window the operator declared |
 | `SUMMARY` | The declared reason. A blank reason is `Maintenance` |
-| `DESCRIPTION` | `Affected: ` and the declared components. A blank component list is `none recorded` |
+| `DESCRIPTION` | The prefix `Affected:` and the declared components. A blank component list is `none recorded` |
 | `STATUS` | `CONFIRMED` while the window is planned or active. `COMPLETED` once the operator has marked it complete |
 
 `COMPLETED` is the status value that means the declared work is finished. RFC 5545 §3.8.1.11 defines that token for `VTODO` and limits a `VEVENT` to `TENTATIVE`, `CONFIRMED`, and `CANCELLED`. `CANCELLED` would mean the work was called off, and `TENTATIVE` would mean it was never declared, so this feed uses `COMPLETED` on the `VEVENT` anyway.
