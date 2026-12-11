@@ -1365,6 +1365,48 @@ func TestMetricsMountsOnlyWhenConfigured(t *testing.T) {
 	}
 }
 
+func TestMetricsIsNeverCompressed(t *testing.T) {
+	t.Parallel()
+
+	// /metrics is a machine scrape, not an application response, and it sits
+	// outside the compression middleware even though text/plain is otherwise
+	// compressible. A scraper must see the bytes it asked for.
+	body := strings.Repeat("netweather_targets{state=\"down\"} 1\n", 200)
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(body))
+	})
+	h, err := api.New(
+		api.Config{Listen: "127.0.0.1:2600", Token: testToken},
+		api.Deps{
+			Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Metrics:   metrics,
+			Version:   "test",
+			Commit:    "deadbeef",
+			StartedAt: time.Now(),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("/metrics was compressed: %q", got)
+	}
+	if rec.Body.String() != body {
+		t.Fatalf("/metrics body length = %d, want %d", rec.Body.Len(), len(body))
+	}
+}
+
 func targetsFixture(t *testing.T) http.Handler {
 	m := board.NewMemory(
 		board.Target{ID: "1", Name: "Chase", Host: "chase.com", Class: "service", Sector: "financial/banking", Country: "US", State: board.StateUp},

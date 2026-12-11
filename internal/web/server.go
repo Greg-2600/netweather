@@ -21,6 +21,7 @@ import (
 
 	"github.com/Greg-2600/netweather/internal/board"
 	"github.com/Greg-2600/netweather/internal/corridor"
+	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/netx"
@@ -125,7 +126,15 @@ func New(deps Deps) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(rejectUnsafeLogoPath(root)))), nil
+	// Compression is inside the security-header middleware so CSP, nosniff and
+	// the rest are already set when the body decision is made. It is safe to
+	// mount around the whole browser surface because the shared middleware
+	// never compresses HTML: every application page and the login form carry a
+	// CSRF token (login also carries the access token), and gzipping a body
+	// that mixes the request with a secret is the BREACH attack. Static text
+	// assets (glossary.json, CSS, JS, SVG) and secret-free plain text still
+	// compress. SSE is excluded by its content type and by Flush.
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(httpzip.WithCompression(rejectUnsafeLogoPath(root))))), nil
 }
 
 // --- login -----------------------------------------------------------------
