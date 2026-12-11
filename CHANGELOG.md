@@ -374,6 +374,28 @@ changed between two images without it.
 
 ### Changed
 
+- The field-trial fleet replaces 27 targets that Tor exits or datacenter IPs
+  could not reach with equivalents verified both directly and over Tor:
+  `svc-akasa`→`svc-allianceair`, `svc-npm`→`svc-npmregistry`,
+  `svc-oxford`→`svc-edinburgh`, `svc-unimelb`→`svc-uwa`,
+  `svc-acer`→`svc-uwaterloo`, `svc-govza`→`svc-gcis`, `svc-oecd`→`svc-wto`,
+  `svc-ecosia`→`svc-qwant`, `svc-a1austria`→`svc-magenta`,
+  `svc-a1bulgaria`→`svc-a1group`, `svc-vodafone`→`svc-o2uk`,
+  `svc-vodafoneau`→`svc-amaysim`, `svc-airtelin`→`svc-free`,
+  `svc-americamovil`→`svc-claro`, `svc-att`→`svc-iinet`,
+  `svc-ally`→`svc-halifax`, `svc-amex`→`svc-rbc`,
+  `svc-bbva`→`svc-virginmoney`, `svc-barclays`→`svc-natwest`,
+  `svc-atlassian`→`svc-postman`, `svc-aldi`→`svc-otto`,
+  `svc-asus`→`svc-unc`, `svc-anthropic`→`svc-uchicagomed`,
+  `svc-ap`→`svc-sfmta`, `svc-adidas`→`svc-epb`, `svc-akamai`→`svc-mdmta`,
+  and `svc-anz`→`svc-soundtransit`. The total stays at 1002, and the
+  US-hub names keep the `City, ST hub — site` form the UI parses. Microsoft,
+  Airbnb, and Amazon now probe `/robots.txt`, which answers where the root is
+  challenged, and `cctld-tn` uses `ns2.nic.fr` instead of the lame
+  `ns-tn.afrinic.net`.
+- Serve startup now disables targets that are absent from the loaded config,
+  matching the reload path, so a renamed target cannot keep an enabled row and
+  a frozen state. History is retained.
 - Board and Atlas tiles now carry only the fields their templates read. The
   per-tile view no longer copies certificate issuer, expiry, pin and chain
   details, DNS divergence, ASN, prefix, CDN, probe, port, tier, or interval;

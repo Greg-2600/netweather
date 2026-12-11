@@ -37,6 +37,37 @@ func reloadTargetsWith(ctx context.Context, st *store.Store, ag *agent.Agent, lg
 	if err != nil {
 		return err
 	}
+	if err := retireRemovedTargets(ctx, st, targets, lg); err != nil {
+		return err
+	}
+
+	ag.SetTargets(selectLocalTargets(targets))
+
+	if len(work.torAgents) > 0 {
+		maxTargets, _, err := torLimits()
+		if err != nil {
+			return err
+		}
+		for i, spec := range work.torSpecs {
+			if i >= len(work.torAgents) {
+				break
+			}
+			blind := torUnmeasurable(ctx, st, lg, spec.ID)
+			work.torAgents[i].SetTargets(selectTorTargets(targets, maxTargets, spec.ID, blind))
+		}
+	}
+	return nil
+}
+
+// retireRemovedTargets disables store targets that are no longer in the loaded
+// config. It runs on both startup and reload. A nil target set means no config
+// file was loaded (NETWEATHER_SEED=none), so nothing is retired and history is
+// left untouched. An empty target set is also a no-op: a config file that loads
+// zero targets must never disable the whole fleet.
+func retireRemovedTargets(ctx context.Context, st *store.Store, targets []agent.Target, lg *slog.Logger) error {
+	if len(targets) == 0 {
+		return nil
+	}
 
 	live := make(map[string]struct{}, len(targets))
 	for _, t := range targets {
@@ -54,24 +85,8 @@ func reloadTargetsWith(ctx context.Context, st *store.Store, ag *agent.Agent, lg
 		if err := st.DisableTarget(ctx, id); err != nil {
 			return err
 		}
-		lg.Info("target disabled by config reload",
+		lg.Info("target disabled by config",
 			"event", "target_disabled", "component", "config", "target_id", id)
-	}
-
-	ag.SetTargets(selectLocalTargets(targets))
-
-	if len(work.torAgents) > 0 {
-		maxTargets, _, err := torLimits()
-		if err != nil {
-			return err
-		}
-		for i, spec := range work.torSpecs {
-			if i >= len(work.torAgents) {
-				break
-			}
-			blind := torUnmeasurable(ctx, st, lg, spec.ID)
-			work.torAgents[i].SetTargets(selectTorTargets(targets, maxTargets, spec.ID, blind))
-		}
 	}
 	return nil
 }
