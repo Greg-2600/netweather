@@ -127,6 +127,116 @@ a { color: var(--accent); }
 .strip .strip-warn { color: var(--degraded); }
 .strip .strip-down { color: var(--down); }
 
+/* Daily uptime strip. Cells are colour plus a pattern, and the accessible
+   name carries the date and the percentage. The tooltip is the atlas-hover
+   pattern: text in the DOM, shown on hover and focus, with no inline style. */
+.uptime-days {
+  display: flex;
+  gap: 3px;
+  list-style: none;
+  margin: 0.7rem 0 0.35rem;
+  padding: 0;
+}
+.uptime-days > li {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.uptime-day {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+}
+.uptime-day:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 2;
+}
+.uptime-day-up { background: var(--up); }
+.uptime-day-degraded {
+  background: repeating-linear-gradient(-45deg, var(--degraded) 0 3px, #3a2c0a 3px 6px);
+}
+.uptime-day-down {
+  background:
+    linear-gradient(#ffd2d0, #ffd2d0) center / 100% 2px no-repeat,
+    linear-gradient(#ffd2d0, #ffd2d0) center / 2px 100% no-repeat,
+    var(--down);
+}
+.uptime-day-nodata {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.uptime-day-date {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.uptime-day-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.4rem);
+  z-index: 5;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0b0f14;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.uptime-days > li:nth-child(-n+2) .uptime-day-tip {
+  left: 0;
+  transform: none;
+}
+.uptime-days > li:nth-last-child(-n+2) .uptime-day-tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.uptime-day:hover .uptime-day-tip,
+.uptime-day:focus .uptime-day-tip {
+  visibility: visible;
+  opacity: 1;
+}
+.uptime-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+.uptime-swatch {
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: 0.15rem;
+  border-radius: 2px;
+  vertical-align: -0.1rem;
+}
+
 /* Corridor shapes (DESIGN.md §10.4). The sparkline and the loss bar are text
    glyphs, so they render without an image or a style attribute, and the
    percentage beside them carries the same value. */

@@ -74,10 +74,33 @@
           {{end}}
         </tbody>
       </table>
+      {{if .UptimeDays}}
+      <ol class="uptime-days" data-testid="uptime-days" aria-label="Daily uptime for the last 30 UTC days">
+        {{range .UptimeDays}}
+        <li>
+          <button type="button" class="uptime-day {{.Class}}" data-testid="uptime-day" data-state="{{.State}}" data-date="{{.Date}}" title="{{.Label}}" aria-label="{{.Label}}">
+            <time class="uptime-day-date" datetime="{{.When}}">{{.Date}}</time>
+            <span class="uptime-day-tip" role="tooltip" aria-hidden="true">{{.Label}}</span>
+          </button>
+        </li>
+        {{end}}
+      </ol>
+      <p class="uptime-legend muted small" data-testid="uptime-legend">
+        <span><span class="uptime-swatch uptime-day-up" aria-hidden="true"></span> up</span>
+        <span><span class="uptime-swatch uptime-day-degraded" aria-hidden="true"></span> degraded</span>
+        <span><span class="uptime-swatch uptime-day-down" aria-hidden="true"></span> down</span>
+        <span><span class="uptime-swatch uptime-day-nodata" aria-hidden="true"></span> no data</span>
+      </p>
+      {{end}}
       <p class="muted small">Share of judged observations that were up or degraded,
         from retained rollups. Missing buckets, unknown observations, and
         bot-wall (blocked) observations are excluded rather than counted as
         uptime or downtime.</p>
+      <p class="muted small" data-testid="uptime-day-note">One cell per UTC day, oldest on the left, from that same 30-day read.
+        Up means every judged observation was up or degraded. Degraded means some were down
+        and at least half were up or degraded. Down means fewer than half were up or degraded.
+        A day with no up, degraded, or down observation, or outside the one-year daily retention,
+        is no data and is never shown as up.</p>
       {{else}}
       <p class="muted" data-testid="no-uptime">{{.UptimeNote}}</p>
       {{end}}

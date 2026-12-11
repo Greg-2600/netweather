@@ -26,7 +26,14 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	login(t, ts, client, testToken)
 	boardPage := accessibilityPage(t, client, ts.URL+"/board")
 	atlasPage := accessibilityPage(t, client, ts.URL+"/atlas")
-	targetPage := accessibilityPage(t, client, ts.URL+"/targets/2")
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	targetTS := newServerWithSeries(t, testToken, fixture(), &fakeSeries{byResolution: map[string][]store.Rollup{
+		"1h": {{Bucket: time.Now().UTC().Add(-time.Hour), N: 1, Up: 1}},
+		"1d": {{Bucket: day, N: 4, Up: 4}},
+	}})
+	targetClient, _ := newClient(t)
+	login(t, targetTS, targetClient, testToken)
+	targetPage := accessibilityPage(t, targetClient, targetTS.URL+"/targets/2")
 	mapPage := accessibilityPage(t, client, ts.URL+"/map")
 	hubsPage := accessibilityPage(t, client, ts.URL+"/hubs")
 	worldPage := accessibilityPage(t, client, ts.URL+"/world")
@@ -115,6 +122,9 @@ func TestAccessibilityRulesPass(t *testing.T) {
 				t.Fatalf("parse page: %v", err)
 			}
 			checkAccessibilityRules(t, root)
+			if tc.name == "target detail" {
+				checkDailyUptimeStrip(t, root)
+			}
 		})
 	}
 }
@@ -252,6 +262,103 @@ func htmlAttr(n *html.Node, key string) string {
 		}
 	}
 	return ""
+}
+
+func checkDailyUptimeStrip(t *testing.T, root *html.Node) {
+	t.Helper()
+
+	var strips, cells []*html.Node
+	eachHTMLNode(root, func(n *html.Node) {
+		if n.Type != html.ElementNode {
+			return
+		}
+		switch htmlAttr(n, "data-testid") {
+		case "uptime-days":
+			strips = append(strips, n)
+		case "uptime-day":
+			cells = append(cells, n)
+		}
+	})
+	if len(strips) != 1 {
+		t.Fatalf("uptime strips = %d, want 1", len(strips))
+	}
+	if htmlAttr(strips[0], "aria-label") == "" {
+		t.Error("uptime strip has no accessible name")
+	}
+	if len(cells) != 30 {
+		t.Fatalf("uptime day cells = %d, want 30", len(cells))
+	}
+
+	var noData, judged int
+	for _, cell := range cells {
+		if cell.Data != "button" || htmlAttr(cell, "type") != "button" {
+			t.Errorf("uptime day is <%s type=%q>, want a button", cell.Data, htmlAttr(cell, "type"))
+		}
+		label := htmlAttr(cell, "aria-label")
+		if label == "" || htmlAttr(cell, "title") != label {
+			t.Errorf("label = %q, title = %q, want both to carry the date and the result", label, htmlAttr(cell, "title"))
+		}
+		if len(label) < 10 {
+			t.Errorf("label %q has no date", label)
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", label[:10]); err != nil || !strings.Contains(label, " UTC, ") {
+			t.Errorf("label %q does not start with a UTC date", label)
+		}
+		state := htmlAttr(cell, "data-state")
+		switch state {
+		case "up", "degraded", "down":
+			if !strings.Contains(label, ", "+state+", ") || !strings.Contains(label, "%") {
+				t.Errorf("state %s label = %q, want the state and a percentage", state, label)
+			}
+			judged++
+		case "nodata":
+			if !strings.Contains(label, "no data") || strings.Contains(label, "%") || strings.Contains(htmlAttr(cell, "class"), "uptime-day-up") {
+				t.Errorf("no-data cell label = %q class = %q", label, htmlAttr(cell, "class"))
+			}
+			noData++
+		default:
+			t.Errorf("uptime day state %q", state)
+		}
+		if htmlAttr(cell, "style") != "" {
+			t.Errorf("uptime day %q has an inline style", label)
+		}
+		var tip, stamp *html.Node
+		eachHTMLNode(cell, func(n *html.Node) {
+			if n.Type != html.ElementNode || n == cell {
+				return
+			}
+			if n.Data == "script" {
+				t.Errorf("uptime day %q contains a script", label)
+			}
+			if htmlAttr(n, "style") != "" {
+				t.Errorf("uptime day %q child <%s> has an inline style", label, n.Data)
+			}
+			if htmlAttr(n, "role") == "tooltip" {
+				tip = n
+			}
+			if n.Data == "time" {
+				stamp = n
+			}
+		})
+		if tip == nil || nodeText(tip) != label {
+			got := ""
+			if tip != nil {
+				got = nodeText(tip)
+			}
+			t.Errorf("tooltip for %q = %q", label, got)
+		}
+		if stamp == nil {
+			t.Errorf("uptime day %q has no time element", label)
+			continue
+		}
+		if _, err := time.Parse(time.RFC3339, htmlAttr(stamp, "datetime")); err != nil {
+			t.Errorf("uptime day %q datetime: %v", label, err)
+		}
+	}
+	if noData == 0 || judged == 0 {
+		t.Errorf("no-data cells = %d, judged cells = %d, want both", noData, judged)
+	}
 }
 
 func nodeText(n *html.Node) string {

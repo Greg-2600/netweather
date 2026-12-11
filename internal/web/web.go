@@ -172,7 +172,8 @@ type CoverageHistory interface {
 	CoverageHistory(ctx context.Context, scope, value string, days int) ([]store.CoveragePoint, error)
 }
 
-// Series supplies rollup buckets for the target drawer's 24-hour strip.
+// Series supplies rollup buckets for the target drawer's 24-hour strip and
+// for the bounded uptime percentages and daily strip.
 type Series interface {
 	Series(ctx context.Context, targetID, vantageID, resolution string, from, to time.Time) ([]store.Rollup, error)
 }

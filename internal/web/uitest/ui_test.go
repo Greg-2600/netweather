@@ -521,6 +521,76 @@ func TestTargetDetailNavigation(t *testing.T) {
 	}
 }
 
+// uptimeStripSeries is the daily and hourly rollups behind the target strip.
+type uptimeStripSeries struct {
+	byResolution map[string][]store.Rollup
+}
+
+func (f *uptimeStripSeries) Series(_ context.Context, _, _, resolution string, _, _ time.Time) ([]store.Rollup, error) {
+	return f.byResolution[resolution], nil
+}
+
+func TestTargetDailyUptimeStrip(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	label := day.Format("2006-01-02") + " UTC, up, 100.0%"
+	h := newHarnessWithDeps(t, fixture(), func(deps *web.Deps) {
+		deps.Series = &uptimeStripSeries{byResolution: map[string][]store.Rollup{
+			"1d": {{Bucket: day, N: 4, Up: 4}},
+			"1h": {{Bucket: now.Add(-time.Hour), N: 2, Up: 2}},
+		}}
+	})
+	h.login(t)
+	if _, err := h.page.Goto(h.baseURL + "/targets/2"); err != nil {
+		t.Fatal(err)
+	}
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	cells := h.page.Locator(`[data-testid="uptime-day"]`)
+	if err := expect.Locator(cells).ToHaveCount(30); err != nil {
+		t.Fatalf("day cells: %v", err)
+	}
+	cell := h.page.Locator(`[data-date="` + day.Format("2006-01-02") + `"]`)
+	if err := expect.Locator(cell).ToHaveAttribute("aria-label", label); err != nil {
+		t.Fatal(err)
+	}
+	if style, err := cell.GetAttribute("style"); err != nil || style != "" {
+		t.Fatalf("cell style = %q, err = %v, want no inline style", style, err)
+	}
+	if err := cell.ScrollIntoViewIfNeeded(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cell.Hover(); err != nil {
+		t.Fatal(err)
+	}
+	tip := cell.Locator(".uptime-day-tip")
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("hover did not show the day label: %v", err)
+	}
+	if err := expect.Locator(tip).ToHaveText(label); err != nil {
+		t.Fatal(err)
+	}
+	if err := cell.Focus(); err != nil {
+		t.Fatal(err)
+	}
+	if err := expect.Locator(tip).ToBeVisible(); err != nil {
+		t.Fatalf("keyboard focus did not show the day label: %v", err)
+	}
+	empty := h.page.Locator(`[data-state="nodata"]`).First()
+	name, err := empty.GetAttribute("aria-label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(name, "no data") || strings.Contains(name, "%") {
+		t.Fatalf("no-data label = %q", name)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-window="30d"]`)).ToHaveAttribute("data-uptime", "100.0%"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCorridorNameAndHover(t *testing.T) {
 	t.Parallel()
 

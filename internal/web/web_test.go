@@ -114,6 +114,28 @@ func (f *fakeSeries) Series(_ context.Context, _, _, resolution string, _, _ tim
 	return f.points, nil
 }
 
+// countingSeries records how many series reads a page makes, so a per-day
+// loop cannot hide behind a rendered strip.
+type countingSeries struct {
+	byResolution map[string][]store.Rollup
+	err          error
+	mu           sync.Mutex
+	calls        map[string]int
+}
+
+func (f *countingSeries) Series(_ context.Context, _, _, resolution string, _, _ time.Time) ([]store.Rollup, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+	f.calls[resolution]++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.byResolution[resolution], nil
+}
+
 type fakeChanges struct {
 	changes []store.StateChange
 	err     error
@@ -537,6 +559,103 @@ func TestTargetDetailUptimeWithoutJudgedObservations(t *testing.T) {
 	}
 	if strings.Contains(page, `data-uptime=`) {
 		t.Error("a window with only unknown/blocked observations invented an uptime")
+	}
+}
+
+func TestTargetDetailDailyUptimeStrip(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	end := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	upDay := end.AddDate(0, 0, -1)
+	downDay := end.AddDate(0, 0, -2)
+	halfDay := end.AddDate(0, 0, -3)
+	excludedDay := end.AddDate(0, 0, -4)
+
+	series := &countingSeries{byResolution: map[string][]store.Rollup{
+		"1h": {{
+			Bucket: now.Add(-2 * time.Hour),
+			N:      18, Up: 8, Degraded: 1, Down: 1, Unknown: 5, Blocked: 3,
+		}},
+		"1d": {
+			{Bucket: upDay, N: 4, Up: 4},
+			{Bucket: downDay, N: 3, Up: 1, Down: 2},
+			{Bucket: halfDay, N: 2, Up: 1, Down: 1},
+			{Bucket: excludedDay, N: 6, Unknown: 4, Blocked: 2},
+		},
+	}}
+
+	ts := newServerWithSeries(t, testToken, fixture(), series)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	if got := strings.Count(page, `data-testid="uptime-day"`); got != 30 {
+		t.Fatalf("uptime day cells = %d, want 30\n%s", got, page)
+	}
+	// 24h and 7d still use the hourly point: (8+1)/(8+1+1) = 90%. The 30-day
+	// percentage sums the daily points the same way: healthy 4+1+1 = 6 of
+	// judged 4+3+2 = 9, which is 66.7%. The excluded day adds nothing.
+	for _, want := range []string{
+		`data-window="24h" data-uptime="90.0%"`,
+		`data-window="7d" data-uptime="90.0%"`,
+		`data-window="30d" data-uptime="66.7%"`,
+		`data-testid="uptime-days"`,
+		`aria-label="Daily uptime for the last 30 UTC days"`,
+		upDay.Format("2006-01-02") + " UTC, up, 100.0%",
+		downDay.Format("2006-01-02") + " UTC, down, 33.3%",
+		halfDay.Format("2006-01-02") + " UTC, degraded, 50.0%",
+		excludedDay.Format("2006-01-02") + " UTC, no data",
+		"fewer than half",
+		"never shown as up",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("strip missing %q", want)
+		}
+	}
+	if strings.Contains(page, `uptime-day" style`) || strings.Contains(page, `uptime-days" style`) {
+		t.Error("the strip used an inline style")
+	}
+	series.mu.Lock()
+	dayCalls := series.calls["1d"]
+	series.mu.Unlock()
+	if dayCalls != 1 {
+		t.Fatalf("daily series reads = %d, want 1 for the whole 30-day window", dayCalls)
+	}
+
+	empty := newServerWithSeries(t, testToken, fixture(), &fakeSeries{})
+	emptyClient, _ := newClient(t)
+	login(t, empty, emptyClient, testToken)
+	resp, err = emptyClient.Get(empty.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if got := strings.Count(page, `data-state="nodata"`); got != 30 {
+		t.Fatalf("empty rollups produced %d no-data cells, want 30", got)
+	}
+	if strings.Contains(page, `data-state="up"`) {
+		t.Error("a day with no rollup was shown as up")
+	}
+
+	failed := newServerWithSeries(t, testToken, fixture(), &fakeSeries{err: errors.New("db down")})
+	failedClient, _ := newClient(t)
+	login(t, failed, failedClient, testToken)
+	resp, err = failedClient.Get(failed.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if strings.Contains(page, `data-testid="uptime-days"`) {
+		t.Error("a failed daily read still rendered the strip")
 	}
 }
 
