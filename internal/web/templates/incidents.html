@@ -26,6 +26,10 @@
 
   <main id="main">
     <h1 class="page-title">Incidents</h1>
+    <p class="incident-feeds" data-testid="incident-feeds">
+      <a href="/incidents.atom" data-testid="incident-feed-link">Incident feed (Atom)</a>
+      {{if .Calendar}}<a href="/maintenance.ics" data-testid="maintenance-calendar-link">Maintenance calendar</a>{{end}}
+    </p>
 
     {{if .MaintenanceWindows}}
     <section class="card" data-testid="maintenance-list">

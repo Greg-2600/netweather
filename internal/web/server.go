@@ -2600,10 +2600,54 @@ type maintenanceRow struct {
 type incidentListView struct {
 	// Insecure marks a plaintext browser connection so the page can say so
 	// (NETWORKING.md 7.1, THREAT_MODEL.md T8).
-	Insecure           bool
-	NoAuth             bool
-	Incidents          []incidentRow
-	MaintenanceWindows []maintenanceRow
+	Insecure              bool
+	NoAuth                bool
+	Incidents             []incidentRow
+	MaintenanceWindows    []maintenanceRow
+	RecentClosed          []incidentRow
+	RecentClosedTruncated bool
+	RecentClosedLimit     int
+	// Calendar is true when a maintenance reader is configured, so the page
+	// can link the calendar without advertising a feed that returns 503.
+	Calendar bool
+}
+
+// recentClosedLimit is how many resolved incidents the Atlas attention panel
+// shows. A browser is redirected from /incidents to that panel, so this is the
+// timeline a person actually sees. Five keeps a resolved outage on screen; the
+// Atom feed still carries the newest 50.
+const recentClosedLimit = 5
+
+// recentClosedIncidents returns closed rows newest close first, capped at
+// limit. Open rows and rows with no close time are left out. truncated is
+// true when more closed rows existed than limit. A non-positive limit returns
+// nothing. Equal close times break ties by id descending so the order does
+// not follow whatever order the list query happened to use. Close times are
+// UTC "2006-01-02 15:04", which sorts in the same order as the instants.
+func recentClosedIncidents(rows []incidentRow, limit int) (shown []incidentRow, truncated bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	closed := make([]incidentRow, 0)
+	for _, row := range rows {
+		if row.Open || row.ClosedAt == "" {
+			continue
+		}
+		closed = append(closed, row)
+	}
+	if len(closed) == 0 {
+		return nil, false
+	}
+	sort.Slice(closed, func(i, j int) bool {
+		if closed[i].ClosedAt != closed[j].ClosedAt {
+			return closed[i].ClosedAt > closed[j].ClosedAt
+		}
+		return closed[i].ID > closed[j].ID
+	})
+	if len(closed) > limit {
+		return closed[:limit], true
+	}
+	return closed, false
 }
 
 type attributionView struct {
@@ -2717,10 +2761,13 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 		view.Incidents = append(view.Incidents, row)
 	}
+	view.RecentClosed, view.RecentClosedTruncated = recentClosedIncidents(view.Incidents, recentClosedLimit)
+	view.RecentClosedLimit = recentClosedLimit
 
 	// Planned work is context, not a second detector. A failed read is surfaced
 	// rather than showing an incident list that looks complete without it.
 	if s.deps.Maintenance != nil {
+		view.Calendar = true
 		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 8)
 		if err != nil {
 			return incidentListView{}, err

@@ -70,6 +70,8 @@ func TestIncidentsPageShowsMaintenanceWindows(t *testing.T) {
 		`data-testid="maintenance-list"`, "Planned maintenance", "dns, cdn=akamai",
 		"core switch upgrade", "provider maintenance", ">planned<", ">completed<",
 		`data-testid="incident-list"`,
+		`data-testid="incident-feed-link"`,
+		`data-testid="maintenance-calendar-link"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("incidents page is missing %q", want)

@@ -2727,10 +2727,17 @@ func TestIncidentsPage(t *testing.T) {
 		"cluster cleared",
 		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
 		`<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`,
+		`data-testid="incident-feed-link"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page missing %q", want)
 		}
+	}
+	// The head still names the calendar for autodiscovery. The visible link
+	// waits until a maintenance reader is configured, so this page does not
+	// advertise a feed that returns 503.
+	if strings.Contains(page, `data-testid="maintenance-calendar-link"`) {
+		t.Fatal("visible calendar link without a maintenance reader")
 	}
 }
 

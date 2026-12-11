@@ -395,7 +395,7 @@ The feed's own `updated` is the newest entry `updated`. An empty log is a valid 
 
 Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and the page content security policy. Those pages have no conditional-GET helper, so this feed does not add an `ETag` or `Last-Modified`.
 
-The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`.
+The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`, and the page shows the same URL as a visible link. The Atlas page, which a browser renders instead of that list, does both as well.
 
 This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
 
@@ -517,7 +517,7 @@ The calendar object is `VERSION:2.0` with `PRODID:-//netweather//maintenance//EN
 
 Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and the page content security policy. Those pages have no conditional-GET helper, so this feed does not add an `ETag` or `Last-Modified`.
 
-The incidents list document points here, next to the Atom link, with `<link rel="alternate" type="text/calendar" href="/maintenance.ics">`.
+The incidents list document points here, next to the Atom link, with `<link rel="alternate" type="text/calendar" href="/maintenance.ics">`. The list shows a visible link, and the Atlas page adds both the alternate link and a visible link, when a maintenance reader is configured.
 
 This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
 
