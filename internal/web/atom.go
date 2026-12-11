@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/xml"
@@ -123,13 +124,15 @@ func (s *server) buildIncidentFeed(r *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, 0, len(xml.Header)+len(body)+1)
-	out = append(out, xml.Header...)
-	out = append(out, body...)
+	// bytes.Buffer grows itself. Adding the header and body lengths for a
+	// make capacity is the overflow CodeQL rejects, and the document is small.
+	var out bytes.Buffer
+	_, _ = out.WriteString(xml.Header)
+	_, _ = out.Write(body)
 	if len(body) == 0 || body[len(body)-1] != '\n' {
-		out = append(out, '\n')
+		_ = out.WriteByte('\n')
 	}
-	return out, nil
+	return out.Bytes(), nil
 }
 
 // feedIncidentID reports an id the incident detail route can serve. An empty
