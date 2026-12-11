@@ -6413,15 +6413,6 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
-  - id: svc-tripcom
-    name: "Trip.com"
-    host: "www.trip.com"
-    port: 443
-    probe: http
-    class: service
-    sector: "airline"
-    tier: 2
-    interval_s: 300
   - id: svc-cibc
     name: "CIBC"
     host: "www.cibc.com"
@@ -9125,6 +9116,15 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
+  - id: svc-tripcom
+    name: "Trip.com"
+    host: "www.trip.com"
+    port: 443
+    probe: http
+    class: service
+    sector: "airline"
+    tier: 2
+    interval_s: 300
   - id: svc-scotiabankca
     name: "Scotiabank"
     host: "www.scotiabank.com"
