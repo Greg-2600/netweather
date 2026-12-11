@@ -2157,305 +2157,305 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.URL.Path[len("/targets/"):]
-	targets, err := s.deps.Source.Snapshot(r.Context())
+
+	// A detail page needs one target. Ask a point reader for it instead of
+	// copying the whole fleet (up to the 2000-target cap) on every visit; older
+	// sources still fall back to Snapshot inside lookupTarget.
+	t, found, err := s.lookupTarget(r.Context(), id)
 	if err != nil {
-		s.deps.Logger.Error("target snapshot failed",
-			"event", "target_snapshot_failed", "component", "http",
+		s.deps.Logger.Error("target lookup failed",
+			"event", "target_lookup_failed", "component", "http",
 			"target_id", id, "request_id", requestIDFrom(r), "error", err)
 		s.renderError(w, r, http.StatusServiceUnavailable,
 			"The target could not be read. The server log has the details for this request.")
 		return
 	}
-	for _, t := range targets {
-		if t.ID != id {
-			continue
-		}
+	if !found {
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	}
+	view := targetView{Tile: toTile(t), Insecure: s.insecure(r)}
+	view.CSRF, _ = s.auth.csrfFrom(r)
+	view.DisableEnabled = s.deps.TargetControl != nil
+	view.TraceEnabled = s.deps.TraceEnabled && s.deps.Tracer != nil &&
+		s.deps.Resolver != nil && s.deps.TraceBudget != nil
+	vantage := s.deps.Vantage
+	if vantage == "" {
+		vantage = "local"
+	}
 
-		view := targetView{Tile: toTile(t), Insecure: s.insecure(r)}
-		view.CSRF, _ = s.auth.csrfFrom(r)
-		view.DisableEnabled = s.deps.TargetControl != nil
-		view.TraceEnabled = s.deps.TraceEnabled && s.deps.Tracer != nil &&
-			s.deps.Resolver != nil && s.deps.TraceBudget != nil
-		vantage := s.deps.Vantage
-		if vantage == "" {
-			vantage = "local"
-		}
-
-		// Every vantage's answer, so a disagreement is shown rather than called
-		// global (DESIGN.md §7.1). A failed read is a missing panel, not a
-		// missing target.
-		if s.deps.Vantages == nil {
-			view.RegionalNote = "Vantage comparison is not configured on this instance."
-		} else {
-			rows, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("vantage comparison failed",
-					"event", "vantage_comparison_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.RegionalNote = "Vantage comparison is temporarily unavailable."
-			case len(rows) == 0:
-				view.RegionalNote = "No vantage has probed this target yet."
-			default:
-				primaryDown, otherUp := false, false
-				for _, row := range rows {
-					st := state.State(row.State)
-					measurability := row.Measurability
-					if measurability == "" {
-						measurability = "ok"
-					}
-					view.Vantages = append(view.Vantages, vantageStateView{
-						ID: row.ID, Kind: row.Kind, Role: row.Role,
-						Country:   vantagegeo.Country(row.ID),
-						Continent: vantagegeo.FromVantage(row.ID),
-						State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
-						Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
-						Measurability:       measurability,
-						MeasurabilityReason: row.MeasurabilityReason,
-					})
-					if row.Role == "primary" && st == state.Down {
-						primaryDown = true
-					}
-					if row.Role != "primary" && (st == state.Up || st == state.UpReachability) {
-						otherUp = true
-					}
-				}
-				if primaryDown && otherUp {
-					view.RegionalNote = "The primary vantage cannot reach this target but another vantage can: this is a regional path problem, not a service outage."
-				}
-			}
-		}
-
-		// Where the row came from (THREAT_MODEL.md T35). The drawer shows the
-		// source and the payload hash so a poisoned list can be traced back to
-		// the input that produced it. An unwired reader omits the panel; a
-		// failed or empty read states its case rather than leaving it blank.
-		if s.deps.Provenance != nil {
-			sources, err := s.deps.Provenance.TargetSources(r.Context(), t.ID)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("target provenance failed",
-					"event", "target_provenance_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.SourcesNote = "Provenance is temporarily unavailable."
-			case len(sources) == 0:
-				view.SourcesNote = "No provenance recorded for this target; it may predate the provenance table."
-			default:
-				for _, src := range sources {
-					short := src.SHA256
-					if len(short) > 12 {
-						short = short[:12]
-					}
-					view.Sources = append(view.Sources, sourceView{
-						Source:    src.Source,
-						FetchedAt: formatTimestamp(src.FetchedAt),
-						SHA256:    src.SHA256,
-						Short:     short,
-					})
-				}
-			}
-		}
-
-		now := time.Now().UTC()
-		if s.deps.Series == nil {
-			view.StripNote = "24-hour history is not configured on this instance."
-		} else {
-			points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, "1h",
-				now.Add(-24*time.Hour), now)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("series failed",
-					"event", "series_failed", "component", "http", "target", t.Host, "error", err)
-				view.StripNote = "24-hour history is temporarily unavailable."
-			case len(points) == 0:
-				view.StripNote = "No hourly rollups yet; the fold runs every ten minutes."
-			default:
-				view.Strip = toStrip(points)
-			}
-		}
-		view.Uptime, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
-
-		// An active window is shown only when a component token names this
-		// target. A failed read is stated; a window that does not match is
-		// omitted rather than printed on every target.
-		if s.deps.Maintenance != nil {
-			windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), 50)
-			if err != nil {
-				s.deps.Logger.Warn("target maintenance failed",
-					"event", "target_maintenance_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
-			} else {
-				for _, w := range windows {
-					if !maintenanceActive(w, s.now()) || !maintenanceMatchesTarget(w.Components, t) {
-						continue
-					}
-					view.Maintenance = append(view.Maintenance, maintenanceRow{
-						Window:     maintenanceWindowText(w),
-						Components: w.Components,
-						Reason:     w.Reason,
-						State:      "planned",
-					})
-				}
-			}
-		}
-
-		view.Meta = []metaRow{
-			{"Class", displayOr(t.Class, "unknown")},
-			{"Sector", displayOr(t.Sector, "unclassified")},
-			{"Country", displayOr(t.Country, "unknown")},
-			{"Probe", displayOr(t.Probe, "http")},
-			{"Port", strconv.Itoa(t.Port)},
-			{"Tier", strconv.Itoa(t.Tier)},
-			{"Interval", fmt.Sprintf("%ds", t.IntervalS)},
-			{"ASN", asnLabel(t.ASN)},
-			{"AS name", displayOr(t.ASName, "not learned yet")},
-			{"AS country", displayOr(t.ASCountry, "not learned yet")},
-			{"Internet exchanges", displayOr(t.IXNames, "not learned yet")},
-			{"Prefix", displayOr(t.Prefix, "not learned yet")},
-			{"CDN", displayOr(t.CDN, "not learned yet")},
-			{"Certificate issuer", displayOr(t.CertIssuer, "not a TLS probe")},
-			{"Certificate expires", displayOr(formatCertExpiry(t.CertNotAfter), "not a TLS probe")},
-			{"Certificate pin", pinLabel(t.CertPinned)},
-			{"Certificate chain", chainLabel(t.CertChainLen, t.CertIntermediateSPKI)},
-			{"Leaf certificate", leafLabel(t.CertLeafFingerprint)},
-			{"DNS divergence", dnsLabel(t.DNSVerdict, t.DNSConfidence, t.DNSDetail, formatTimestamp(t.DNSAt))},
-			{"Measurability", displayOr(t.Measurability, "ok")},
-		}
-
-		// Why: the newest log lines that name this target. The state-change
-		// reasons below are the other half of the answer, and a report without
-		// both usually starts with "it went down and I do not know why".
-		if s.deps.Logs == nil {
-			view.WhyNote = "The log ring is not wired on this instance."
-		} else {
-			records := s.deps.Logs.LogRecords(slog.LevelDebug, t.Host, 50)
-			if len(records) == 0 {
-				view.WhyNote = "No recent log line names this target."
-			}
-			for i := len(records) - 1; i >= 0; i-- {
-				view.Why = append(view.Why, toDiagnosticsRecord(records[i]))
-			}
-		}
-
-		if s.deps.TargetCorroboration == nil {
-			view.CorroborationNote = "Feed corroboration is not configured on this instance."
-		} else if t.Country == "" && t.ASN == 0 {
-			view.CorroborationNote = "No country or ASN is learned yet, so there is no scope to match."
-		} else {
-			events, err := s.deps.TargetCorroboration.ScopeCorroboration(
-				r.Context(), t.Country, t.ASN, time.Now().UTC().Add(-24*time.Hour), 10)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("target corroboration failed",
-					"event", "target_corroboration_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.CorroborationNote = "Feed corroboration is temporarily unavailable."
-			case len(events) == 0:
-				view.CorroborationNote = "No feed event in this target's country or ASN in the last 24 hours."
-			default:
-				view.Corroboration = toCorroborationRows(events)
-			}
-		}
-
-		// Provider status: only when the operator declared a page. A target
-		// with no declared provider has no provider claim, so the panel is
-		// omitted rather than guessed (DESIGN.md §10.5).
-		view.StatusURL = t.StatusURL
-		providerOperational := false
-		if t.StatusURL != "" {
-			if s.deps.Provider == nil {
-				view.ProviderNote = "Provider status is not configured on this instance."
-			} else {
-				events, err := s.deps.Provider.ProviderCorroboration(
-					r.Context(), t.StatusURL, time.Now().UTC().Add(-24*time.Hour), 10)
-				switch {
-				case err != nil:
-					s.deps.Logger.Warn("provider corroboration failed",
-						"event", "provider_corroboration_failed", "component", "http",
-						"target", t.Host, "error", err)
-					view.ProviderNote = "Provider status is temporarily unavailable."
-				case len(events) == 0:
-					view.ProviderNote = "The provider's status page reports no incident in the last 24 hours."
-					providerOperational = true
-				default:
-					view.Provider = toCorroborationRows(events)
-				}
-			}
-		}
-
-		// The most interesting sentence in the product (DESIGN.md §8.4): the
-		// monitor cannot reach the target while the operator's declared status
-		// page says there is nothing wrong. That asymmetry points at the local
-		// path, a region, or a bot-wall rather than the service.
-		failing := t.State == board.StateDown || t.State == board.StateDegraded ||
-			t.State == board.StateBlocked
-		if failing && providerOperational {
-			view.Compare = fmt.Sprintf(
-				"You: %s - official status: operational -> likely you, your region, or a bot-wall.",
-				t.State.Text())
-		}
-
-		if s.deps.Changes == nil {
-			view.ChangeNote = "State history is not configured on this instance."
-		} else {
-			changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, 20)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("state changes failed",
-					"event", "state_changes_failed", "component", "http", "target", t.Host, "error", err)
-				view.ChangeNote = "State history is temporarily unavailable."
-			case len(changes) == 0:
-				view.ChangeNote = "No state changes recorded yet."
-			default:
-				for _, c := range changes {
-					view.Changes = append(view.Changes, changeRow{
-						TS:     c.TS.UTC().Format("2006-01-02 15:04:05"),
-						From:   c.From.Text(),
-						To:     c.To.Text(),
-						Reason: c.Reason,
-					})
-				}
-			}
-		}
-
-		if s.deps.History != nil {
-			view.History = true
-
-			rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, 20)
-			if err != nil {
-				s.deps.Logger.Warn("probe history failed",
-					"event", "history_failed", "component", "http", "target", t.Host, "error", err)
-			}
+	// Every vantage's answer, so a disagreement is shown rather than called
+	// global (DESIGN.md §7.1). A failed read is a missing panel, not a
+	// missing target.
+	if s.deps.Vantages == nil {
+		view.RegionalNote = "Vantage comparison is not configured on this instance."
+	} else {
+		rows, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("vantage comparison failed",
+				"event", "vantage_comparison_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.RegionalNote = "Vantage comparison is temporarily unavailable."
+		case len(rows) == 0:
+			view.RegionalNote = "No vantage has probed this target yet."
+		default:
+			primaryDown, otherUp := false, false
 			for _, row := range rows {
-				latency := "—"
-				if row.LatencyMS > 0 {
-					latency = fmt.Sprintf("%d ms", row.LatencyMS)
+				st := state.State(row.State)
+				measurability := row.Measurability
+				if measurability == "" {
+					measurability = "ok"
 				}
-				view.Probes = append(view.Probes, probeView{
-					TS:         row.TS.UTC().Format("15:04:05"),
-					State:      string(row.State),
-					Text:       row.State.Text(),
-					Glyph:      row.State.Glyph(),
-					Stage:      row.Stage,
-					ErrorClass: row.ErrorClass,
-					HTTPStatus: row.HTTPStatus,
-					Latency:    latency,
-					Confidence: row.Confidence,
-					Detail:     row.Detail,
+				view.Vantages = append(view.Vantages, vantageStateView{
+					ID: row.ID, Kind: row.Kind, Role: row.Role,
+					Country:   vantagegeo.Country(row.ID),
+					Continent: vantagegeo.FromVantage(row.ID),
+					State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
+					Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
+					Measurability:       measurability,
+					MeasurabilityReason: row.MeasurabilityReason,
+				})
+				if row.Role == "primary" && st == state.Down {
+					primaryDown = true
+				}
+				if row.Role != "primary" && (st == state.Up || st == state.UpReachability) {
+					otherUp = true
+				}
+			}
+			if primaryDown && otherUp {
+				view.RegionalNote = "The primary vantage cannot reach this target but another vantage can: this is a regional path problem, not a service outage."
+			}
+		}
+	}
+
+	// Where the row came from (THREAT_MODEL.md T35). The drawer shows the
+	// source and the payload hash so a poisoned list can be traced back to
+	// the input that produced it. An unwired reader omits the panel; a
+	// failed or empty read states its case rather than leaving it blank.
+	if s.deps.Provenance != nil {
+		sources, err := s.deps.Provenance.TargetSources(r.Context(), t.ID)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("target provenance failed",
+				"event", "target_provenance_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.SourcesNote = "Provenance is temporarily unavailable."
+		case len(sources) == 0:
+			view.SourcesNote = "No provenance recorded for this target; it may predate the provenance table."
+		default:
+			for _, src := range sources {
+				short := src.SHA256
+				if len(short) > 12 {
+					short = short[:12]
+				}
+				view.Sources = append(view.Sources, sourceView{
+					Source:    src.Source,
+					FetchedAt: formatTimestamp(src.FetchedAt),
+					SHA256:    src.SHA256,
+					Short:     short,
 				})
 			}
 		}
-
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		view.Insecure = s.insecure(r)
-		view.NoAuth = s.auth.disabled()
-		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-		_ = s.tmpl.ExecuteTemplate(w, "target.html", view)
-		return
 	}
-	http.Error(w, "no such target", http.StatusNotFound)
+
+	now := time.Now().UTC()
+	if s.deps.Series == nil {
+		view.StripNote = "24-hour history is not configured on this instance."
+	} else {
+		points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, "1h",
+			now.Add(-24*time.Hour), now)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("series failed",
+				"event", "series_failed", "component", "http", "target", t.Host, "error", err)
+			view.StripNote = "24-hour history is temporarily unavailable."
+		case len(points) == 0:
+			view.StripNote = "No hourly rollups yet; the fold runs every ten minutes."
+		default:
+			view.Strip = toStrip(points)
+		}
+	}
+	view.Uptime, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
+
+	// An active window is shown only when a component token names this
+	// target. A failed read is stated; a window that does not match is
+	// omitted rather than printed on every target.
+	if s.deps.Maintenance != nil {
+		windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), 50)
+		if err != nil {
+			s.deps.Logger.Warn("target maintenance failed",
+				"event", "target_maintenance_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
+		} else {
+			for _, w := range windows {
+				if !maintenanceActive(w, s.now()) || !maintenanceMatchesTarget(w.Components, t) {
+					continue
+				}
+				view.Maintenance = append(view.Maintenance, maintenanceRow{
+					Window:     maintenanceWindowText(w),
+					Components: w.Components,
+					Reason:     w.Reason,
+					State:      "planned",
+				})
+			}
+		}
+	}
+
+	view.Meta = []metaRow{
+		{"Class", displayOr(t.Class, "unknown")},
+		{"Sector", displayOr(t.Sector, "unclassified")},
+		{"Country", displayOr(t.Country, "unknown")},
+		{"Probe", displayOr(t.Probe, "http")},
+		{"Port", strconv.Itoa(t.Port)},
+		{"Tier", strconv.Itoa(t.Tier)},
+		{"Interval", fmt.Sprintf("%ds", t.IntervalS)},
+		{"ASN", asnLabel(t.ASN)},
+		{"AS name", displayOr(t.ASName, "not learned yet")},
+		{"AS country", displayOr(t.ASCountry, "not learned yet")},
+		{"Internet exchanges", displayOr(t.IXNames, "not learned yet")},
+		{"Prefix", displayOr(t.Prefix, "not learned yet")},
+		{"CDN", displayOr(t.CDN, "not learned yet")},
+		{"Certificate issuer", displayOr(t.CertIssuer, "not a TLS probe")},
+		{"Certificate expires", displayOr(formatCertExpiry(t.CertNotAfter), "not a TLS probe")},
+		{"Certificate pin", pinLabel(t.CertPinned)},
+		{"Certificate chain", chainLabel(t.CertChainLen, t.CertIntermediateSPKI)},
+		{"Leaf certificate", leafLabel(t.CertLeafFingerprint)},
+		{"DNS divergence", dnsLabel(t.DNSVerdict, t.DNSConfidence, t.DNSDetail, formatTimestamp(t.DNSAt))},
+		{"Measurability", displayOr(t.Measurability, "ok")},
+	}
+
+	// Why: the newest log lines that name this target. The state-change
+	// reasons below are the other half of the answer, and a report without
+	// both usually starts with "it went down and I do not know why".
+	if s.deps.Logs == nil {
+		view.WhyNote = "The log ring is not wired on this instance."
+	} else {
+		records := s.deps.Logs.LogRecords(slog.LevelDebug, t.Host, 50)
+		if len(records) == 0 {
+			view.WhyNote = "No recent log line names this target."
+		}
+		for i := len(records) - 1; i >= 0; i-- {
+			view.Why = append(view.Why, toDiagnosticsRecord(records[i]))
+		}
+	}
+
+	if s.deps.TargetCorroboration == nil {
+		view.CorroborationNote = "Feed corroboration is not configured on this instance."
+	} else if t.Country == "" && t.ASN == 0 {
+		view.CorroborationNote = "No country or ASN is learned yet, so there is no scope to match."
+	} else {
+		events, err := s.deps.TargetCorroboration.ScopeCorroboration(
+			r.Context(), t.Country, t.ASN, time.Now().UTC().Add(-24*time.Hour), 10)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("target corroboration failed",
+				"event", "target_corroboration_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.CorroborationNote = "Feed corroboration is temporarily unavailable."
+		case len(events) == 0:
+			view.CorroborationNote = "No feed event in this target's country or ASN in the last 24 hours."
+		default:
+			view.Corroboration = toCorroborationRows(events)
+		}
+	}
+
+	// Provider status: only when the operator declared a page. A target
+	// with no declared provider has no provider claim, so the panel is
+	// omitted rather than guessed (DESIGN.md §10.5).
+	view.StatusURL = t.StatusURL
+	providerOperational := false
+	if t.StatusURL != "" {
+		if s.deps.Provider == nil {
+			view.ProviderNote = "Provider status is not configured on this instance."
+		} else {
+			events, err := s.deps.Provider.ProviderCorroboration(
+				r.Context(), t.StatusURL, time.Now().UTC().Add(-24*time.Hour), 10)
+			switch {
+			case err != nil:
+				s.deps.Logger.Warn("provider corroboration failed",
+					"event", "provider_corroboration_failed", "component", "http",
+					"target", t.Host, "error", err)
+				view.ProviderNote = "Provider status is temporarily unavailable."
+			case len(events) == 0:
+				view.ProviderNote = "The provider's status page reports no incident in the last 24 hours."
+				providerOperational = true
+			default:
+				view.Provider = toCorroborationRows(events)
+			}
+		}
+	}
+
+	// The most interesting sentence in the product (DESIGN.md §8.4): the
+	// monitor cannot reach the target while the operator's declared status
+	// page says there is nothing wrong. That asymmetry points at the local
+	// path, a region, or a bot-wall rather than the service.
+	failing := t.State == board.StateDown || t.State == board.StateDegraded ||
+		t.State == board.StateBlocked
+	if failing && providerOperational {
+		view.Compare = fmt.Sprintf(
+			"You: %s - official status: operational -> likely you, your region, or a bot-wall.",
+			t.State.Text())
+	}
+
+	if s.deps.Changes == nil {
+		view.ChangeNote = "State history is not configured on this instance."
+	} else {
+		changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, 20)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("state changes failed",
+				"event", "state_changes_failed", "component", "http", "target", t.Host, "error", err)
+			view.ChangeNote = "State history is temporarily unavailable."
+		case len(changes) == 0:
+			view.ChangeNote = "No state changes recorded yet."
+		default:
+			for _, c := range changes {
+				view.Changes = append(view.Changes, changeRow{
+					TS:     c.TS.UTC().Format("2006-01-02 15:04:05"),
+					From:   c.From.Text(),
+					To:     c.To.Text(),
+					Reason: c.Reason,
+				})
+			}
+		}
+	}
+
+	if s.deps.History != nil {
+		view.History = true
+
+		rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, 20)
+		if err != nil {
+			s.deps.Logger.Warn("probe history failed",
+				"event", "history_failed", "component", "http", "target", t.Host, "error", err)
+		}
+		for _, row := range rows {
+			latency := "—"
+			if row.LatencyMS > 0 {
+				latency = fmt.Sprintf("%d ms", row.LatencyMS)
+			}
+			view.Probes = append(view.Probes, probeView{
+				TS:         row.TS.UTC().Format("15:04:05"),
+				State:      string(row.State),
+				Text:       row.State.Text(),
+				Glyph:      row.State.Glyph(),
+				Stage:      row.Stage,
+				ErrorClass: row.ErrorClass,
+				HTTPStatus: row.HTTPStatus,
+				Latency:    latency,
+				Confidence: row.Confidence,
+				Detail:     row.Detail,
+			})
+		}
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	view.Insecure = s.insecure(r)
+	view.NoAuth = s.auth.disabled()
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	_ = s.tmpl.ExecuteTemplate(w, "target.html", view)
 }
 
 // --- incidents -------------------------------------------------------------
@@ -2539,21 +2539,18 @@ type incidentTargetView struct {
 // timer for those that are down right now. An unreadable board just means no
 // timers: the ids are still listed.
 func (s *server) incidentTargets(ctx context.Context, ids []string) []incidentTargetView {
-	byID := make(map[string]board.Target)
-	if s.deps.Source != nil {
-		if snapshot, err := s.deps.Source.Snapshot(ctx); err == nil {
-			for _, t := range snapshot {
-				byID[t.ID] = t
-			}
-		}
-	}
 	now := time.Now().UTC()
 	out := make([]incidentTargetView, 0, len(ids))
 	for _, id := range ids {
 		row := incidentTargetView{ID: id, Label: id}
-		if t, ok := byID[id]; ok {
-			row.Label = t.Name + " (" + t.Host + ")"
-			row.LastUp = lastUpAge(t, now)
+		// An incident names a handful of targets; read those by id instead of
+		// copying the whole fleet to label a short list. A failed read keeps the
+		// raw id, exactly as the old whole-fleet fallback did.
+		if s.deps.Source != nil {
+			if t, ok, err := s.lookupTarget(ctx, id); err == nil && ok {
+				row.Label = t.Name + " (" + t.Host + ")"
+				row.LastUp = lastUpAge(t, now)
+			}
 		}
 		out = append(out, row)
 	}
