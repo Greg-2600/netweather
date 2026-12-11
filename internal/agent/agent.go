@@ -354,6 +354,10 @@ type Agent struct {
 	mu      sync.RWMutex
 	targets []Target
 	next    map[string]time.Time
+	// nextDue is the earliest scheduled time across the fleet, or zero when
+	// there is nothing to wait for. It lets the once-a-second tick skip the
+	// whole-fleet scan when no target can be due.
+	nextDue time.Time
 	primed  bool
 	// lastProbe is the start time of the most recent probe, for the global rate
 	// ceiling. It is zero before the first probe of the process.
@@ -413,6 +417,26 @@ func (a *Agent) SetTargets(targets []Target) {
 		}
 		a.next[t.ID] = now.Add(schedule.FirstRun(t.Interval, a.Rand))
 	}
+	a.refreshNextDueLocked()
+}
+
+// refreshNextDueLocked recomputes the earliest scheduled run from the current
+// target set. It is called only on the rare scheduling changes (prime, reload,
+// removal), so the once-a-second tick can stay O(1) in the steady state.
+func (a *Agent) refreshNextDueLocked() {
+	var earliest time.Time
+	for _, t := range a.targets {
+		at := a.next[t.ID]
+		if at.IsZero() {
+			// No schedule yet: Step must look at the fleet rather than skip it.
+			a.nextDue = time.Time{}
+			return
+		}
+		if earliest.IsZero() || at.Before(earliest) {
+			earliest = at
+		}
+	}
+	a.nextDue = earliest
 }
 
 // RemoveTarget stops probing one target without touching the others. The row
@@ -438,6 +462,7 @@ func (a *Agent) RemoveTarget(id string) bool {
 	delete(a.next, id)
 	delete(a.blockedStreak, id)
 	delete(a.downSince, id)
+	a.refreshNextDueLocked()
 	return true
 }
 
@@ -480,17 +505,33 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		a.primeLocked(now)
 		a.primed = true
 	}
+	// The tick runs once a second, but the fleet runs on intervals measured in
+	// minutes. When no target can be due yet, return after one comparison
+	// instead of walking (and locking) the whole target set.
+	if !a.nextDue.IsZero() && now.Before(a.nextDue) {
+		a.mu.Unlock()
+		return 0, nil
+	}
 	// Grow only with the work that is actually due. probeLoop calls Step every
 	// second even when no target is due; preallocating the whole fleet made
 	// each idle tick allocate and zero a slice as large as the target list.
 	var pending []dueTarget
+	var earliest time.Time
 	for _, t := range a.targets {
 		at := a.next[t.ID]
+		if at.IsZero() {
+			if earliest.IsZero() || now.Before(earliest) {
+				earliest = now
+			}
+		} else if earliest.IsZero() || at.Before(earliest) {
+			earliest = at
+		}
 		if !at.IsZero() && now.Before(at) {
 			continue
 		}
 		pending = append(pending, dueTarget{target: t, at: at})
 	}
+	a.nextDue = earliest
 	a.mu.Unlock()
 
 	// Oldest due target first. When the daily budget requires a reduced rate,
@@ -996,6 +1037,7 @@ func (a *Agent) primeLocked(now time.Time) {
 		// fleet does not fire in the same second (DESIGN.md §6.5).
 		a.next[t.ID] = now.Add(schedule.FirstRun(t.Interval, a.Rand))
 	}
+	a.refreshNextDueLocked()
 }
 
 func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {
