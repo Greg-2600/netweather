@@ -264,6 +264,7 @@ record without a separate status-page service or schema migration.
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
+| Sector health on group headers | **Implemented:** each board group header and the Atlas group table show the same judged health percentage as the overview line, plus down and blocked counts. Never-up, blocked, unknown, and unmeasurable targets stay out of the percentage, and a group with no judged targets omits it |
 
 OIDC and subscriptions are not present merely because public incident detail
 pages exist. Public incident timeline records, bounded historical uptime, and

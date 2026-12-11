@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- Board group headers and the Atlas group table now show each group's judged
+  health percentage, using the same definition as the overview line, plus the
+  down and blocked counts. A target that has never been up is left out of both
+  the percentage and the down count. A group with no judged targets omits the
+  percentage instead of showing 0% or 100%.
 - Corridors now measure the path they name. The field-trial endpoints are RIPE
   Atlas anchors physically in each city (near first, far second), not CDN
   fronted websites, and an optional `via: tor:CC` times the pair through a Tor

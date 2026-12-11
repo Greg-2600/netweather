@@ -575,6 +575,14 @@ body.auth {
 .sector-title .sector-up {
   font-size: 0.72rem; font-weight: 500; text-transform: none; color: var(--up);
 }
+.sector-title .sector-health,
+.sector-title .sector-down,
+.sector-title .sector-blocked {
+  font-size: 0.72rem; font-weight: 500; text-transform: none;
+}
+.sector-title .sector-health { color: var(--text); }
+.sector-title .sector-down { color: var(--down); }
+.sector-title .sector-blocked { color: var(--muted); }
 .up-collapse { margin-top: 0.6rem; }
 .up-collapse > summary {
   cursor: pointer; display: flex; align-items: center; gap: 0.45rem;

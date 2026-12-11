@@ -230,12 +230,15 @@
       </nav>
       {{if .Board.Groups}}
       <table class="probes" data-testid="atlas-groups">
-        <thead><tr><th scope="col" data-gloss="group">Group</th><th scope="col" data-gloss="targets">Targets</th><th scope="col" data-gloss="worst">Worst</th><th scope="col">Link</th></tr></thead>
+        <thead><tr><th scope="col" data-gloss="group">Group</th><th scope="col" data-gloss="targets">Targets</th><th scope="col" title="Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded.">Health</th><th scope="col">Down</th><th scope="col">Blocked</th><th scope="col" data-gloss="worst">Worst</th><th scope="col">Link</th></tr></thead>
         <tbody>
           {{range .Board.Groups}}
           <tr data-testid="atlas-group" data-atlas-sector="{{.Name}}" data-state="{{.WorstCls}}">
             <td>{{template "group-mark" .}}<span class="glyph {{.WorstCls}}" aria-hidden="true">{{.Glyph}}</span> {{.Label}}</td>
             <td class="mono">{{.Count}}</td>
+            <td class="mono" data-testid="group-health"{{if .Health}} data-health="{{.Health}}"{{end}}>{{if .Health}}{{.Health}}{{else}}—{{end}}</td>
+            <td class="mono" data-testid="group-down">{{.Down}}</td>
+            <td class="mono" data-testid="group-blocked">{{.Blocked}}</td>
             <td class="{{.WorstCls}}">{{.Worst}}</td>
             <td><a href="/?group={{$.Board.Group}}">board lens</a></td>
           </tr>
