@@ -27,6 +27,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/probes` | **implemented** - recent raw observations for one target |
 | `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
+| `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
@@ -366,6 +367,35 @@ Auth: bearer. Newest first.
 - `closed_at` is absent while the incident is open.
 - This is the first cursor-paginated list (§5). The cursor encodes the last `(opened_at, id)` a page returned, so an incident opening between two requests cannot shift a later page. `next_cursor` is absent on the last page.
 - A malformed cursor is `400 invalid_argument`. A reader that cannot page answers `501 not_implemented` rather than silently repeating the first page; the shipped store always pages.
+
+### 6.7.1 `GET /incidents.atom` — stable
+
+Auth: the session cookie used by `GET /incidents`, not a bearer token. When the instance has no UI token, the incidents pages are already open and this feed is open with them. It is not a separate anonymous mode.
+
+Atom 1.0 (`Content-Type: application/atom+xml; charset=utf-8`) of the timeline those pages already render. The list is newest first and capped at 50 incidents. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+Each entry is one incident:
+
+| Element | Value |
+|---|---|
+| `id` | Stable tag URI `tag:netweather,2026:incident:{id}`. `2026` names the tag namespace, not the incident's date, so the id does not change when the incident is updated |
+| `title` | The headline shown on the incident page |
+| `updated` | Latest timeline milestone (opened, closed, or the time an annotation was recorded), RFC 3339 UTC |
+| `published` | Opened time, RFC 3339 UTC |
+| `link` | Absolute URL of the existing `/incidents/{id}` page |
+| `summary` | Plain text (`type="text"`) of the state and the affected components |
+
+The state is `open`, or `closed` with the close reason when the page shows one. Affected components are the target display names from the incident page, in the page's order. A target with no display name is named by its id, which is the page's own fallback. The summary does not include the target host, address, prefix, probe detail, status URL, certificate, vantage id, verdict, attribution, archived probes, or maintenance windows.
+
+An annotation moves `updated` when that milestone is the latest. The note itself stays on the incident page and is not copied into the feed.
+
+The feed's own `updated` is the newest entry `updated`. An empty log is a valid feed with that element set to the request time and with no `entry` elements. A missing incident reader or a failed read is `503`, with the same text as the incidents list.
+
+Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and the page content security policy. Those pages have no conditional-GET helper, so this feed does not add an `ETag` or `Last-Modified`.
+
+The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`.
+
+This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
 
 ### 6.8 `GET /api/v1/incidents/{id}` — stable
 
@@ -1095,6 +1125,6 @@ Rules:
 
 - **No GraphQL.** The queries are fixed and few; a schema layer would be cost without a payoff.
 - **No write API for targets.** Targets are config-as-code (`DESIGN.md` §13); the API reads them. Editing via HTTP would fork the source of truth.
-- **No webhooks.** Notifications are explicitly out of scope; polling `/api/v1/incidents?open=true` is the supported integration.
+- **No webhooks.** Notifications are explicitly out of scope; polling `/api/v1/incidents?open=true` is the supported machine integration. `GET /incidents.atom` (§6.7.1) is a read-only Atom document of the same timeline for a feed reader. It is not a subscription and it does not push.
 - **No CORS and no browser tokens.** The UI is same-origin; third-party browser apps are not a use case.
 - **No public/anonymous mode.** Every data endpoint requires the token. A read-only public board was considered and rejected: the board *is* the disclosure.

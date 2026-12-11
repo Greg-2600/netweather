@@ -259,6 +259,7 @@ record without a separate status-page service or schema migration.
 | Item | Status |
 |---|---|
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
+| Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list, with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups; missing, unknown, and blocked observations are excluded |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
@@ -267,9 +268,9 @@ record without a separate status-page service or schema migration.
 | Sector health on group headers | **Implemented:** each board group header and the Atlas group table show the same judged health percentage as the overview line, plus down and blocked counts. Never-up, blocked, unknown, and unmeasurable targets stay out of the percentage, and a group with no judged targets omits it |
 
 OIDC and subscriptions are not present merely because public incident detail
-pages exist. Public incident timeline records, bounded historical uptime, and
-operator-declared maintenance windows are implemented; the remaining
-status-page capabilities need separate data and delivery boundaries.
+pages exist. Public incident timeline records, the Atom feed, bounded historical
+uptime, and operator-declared maintenance windows are implemented; email and
+webhook subscriptions remain later and need their own delivery boundary.
 
 ---
 

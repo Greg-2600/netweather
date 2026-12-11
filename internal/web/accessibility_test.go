@@ -84,6 +84,9 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	incClient, _ := newClient(t)
 	login(t, incTS, incClient, testToken)
 	incidentsPage := accessibilityPage(t, incClient, incTS.URL+"/incidents")
+	if !strings.Contains(incidentsPage, `<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`) {
+		t.Fatal("incidents list is missing the atom alternate link")
+	}
 	incidentPage := accessibilityPage(t, incClient, incTS.URL+"/incidents/inc-open")
 
 	cases := []struct {
