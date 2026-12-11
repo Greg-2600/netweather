@@ -671,7 +671,7 @@ func TestLowMTUGateMakesATimeoutUnmeasurable(t *testing.T) {
 	t.Parallel()
 
 	// The three classes a black-holed large handshake can produce.
-	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake"} {
+	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake", "tls_timeout"} {
 		got := classify.Decide(classify.Expected{MTUBlocked: true}, classify.Response{
 			Err: errors.New("timeout"), ErrorClass: class,
 		})
@@ -767,7 +767,7 @@ func TestMonitorPathGateMakesTransportFailuresUnmeasurable(t *testing.T) {
 
 	applies := []string{
 		"http_timeout", "http_reset", "dns_timeout", "dns_error",
-		"tcp_timeout", "tls_handshake", "doh_timeout",
+		"tcp_timeout", "tls_handshake", "tls_timeout", "doh_timeout",
 	}
 	for _, class := range applies {
 		got := classify.Decide(classify.Expected{MonitorPathBlocked: true}, classify.Response{
@@ -835,7 +835,7 @@ func TestMonitorPathGateKeepsNarrowerGatesFirst(t *testing.T) {
 	}
 
 	// The MTU reason wins for the classes it already covers.
-	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake"} {
+	for _, class := range []string{"http_timeout", "tcp_timeout", "tls_handshake", "tls_timeout"} {
 		got := classify.Decide(classify.Expected{MTUBlocked: true, MonitorPathBlocked: true}, classify.Response{
 			Err: errors.New("timeout"), ErrorClass: class,
 		})
