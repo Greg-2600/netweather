@@ -337,7 +337,11 @@ type tileView struct {
 	Badge       string
 	BadgeTitle  string
 	Quarantined bool
-	Icon        string
+	// Measurability is the calibration verdict ("unmeasurable"). The live count
+	// script needs it to keep the summary chip in step with the server, which
+	// counts such a target as unmeasurable even when its stored state is blocked.
+	Measurability string
+	Icon          string
 	// Spark is the 24-hour healthy-share shape, rendered only in comfortable
 	// density. Empty means "no history", which the tile shows as nothing rather
 	// than a fabricated line.
@@ -1629,6 +1633,7 @@ func toTile(t board.Target) tileView {
 		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
 		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
+		Measurability: t.Measurability,
 	}
 }
 
@@ -3651,6 +3656,12 @@ type hubsView struct {
 	// endpoints in that city. The geometry and hover data reuse /map.
 	Sectors []*mapSector
 	Tiles   []*mapTile
+	// ProblemSectors and HealthySectors are the same city blocks split by
+	// whether any endpoint is not up. The atlas keeps problems expanded and
+	// folds the healthy tail behind one phone-only disclosure; /hubs continues
+	// to use Sectors so its approved layout does not change.
+	ProblemSectors []*mapSector
+	HealthySectors []*mapSector
 	// USPoints are the same city aggregates placed on the Albers projection.
 	// MapUnmapped counts hub labels with no published city-centre anchor.
 	USPoints    []hubUSPoint
@@ -3948,6 +3959,14 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 	layoutMap(view.Sectors)
 	for _, sec := range view.Sectors {
 		view.Tiles = append(view.Tiles, sec.Tiles...)
+		// The phone atlas keeps problem cities expanded and folds the healthy
+		// tail behind one disclosure. /hubs keeps reading Sectors, so its
+		// approved layout and ordering do not change.
+		if hubSectorHasProblem(sec) {
+			view.ProblemSectors = append(view.ProblemSectors, sec)
+		} else {
+			view.HealthySectors = append(view.HealthySectors, sec)
+		}
 	}
 
 	switch {
@@ -3958,6 +3977,18 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 	}
 
 	return view, nil
+}
+
+// hubSectorHasProblem reports whether any endpoint in the city is not up. A
+// blocked, unmeasurable, never-up, degraded, or down endpoint all count: the
+// phone view keeps those cities expanded so a problem is never folded away.
+func hubSectorHasProblem(sec *mapSector) bool {
+	for _, tile := range sec.Tiles {
+		if tile.State != string(board.StateUp) && tile.State != string(board.StateUpReachability) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleHubs renders the hub view shared with the atlas.

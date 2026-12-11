@@ -234,6 +234,40 @@
   }
 })();
 
+// The healthy US hubs are one disclosure so a phone can fold them below the
+// problem cities. On a wide screen the same cards move back into the outer
+// auto-fill grid, preserving the flat treemap desktop had before. Only the
+// disclosure and card placement change; no hub data is fetched or rebuilt.
+(() => {
+  "use strict";
+
+  const healthy = document.querySelector('[data-testid="atlas-hub-healthy"]');
+  if (!healthy || typeof window.matchMedia !== "function") return;
+  const outer = healthy.closest(".hub-grid");
+  const grid = healthy.querySelector(".hub-grid-healthy");
+  if (!outer || !grid) return;
+
+  const cards = Array.from(grid.querySelectorAll('[data-testid="atlas-hub"]'));
+  const phone = window.matchMedia("(max-width: 600px)");
+  const sync = () => {
+    if (phone.matches) {
+      healthy.hidden = false;
+      for (const card of cards) grid.appendChild(card);
+      healthy.open = false;
+    } else {
+      for (const card of cards) outer.appendChild(card);
+      healthy.open = true;
+      healthy.hidden = true;
+    }
+  };
+  if (typeof phone.addEventListener === "function") {
+    phone.addEventListener("change", sync);
+  } else if (typeof phone.addListener === "function") {
+    phone.addListener(sync);
+  }
+  sync();
+})();
+
 // Group lenses swap the board in place. Following the link would reload the
 // atlas and drop scroll position and keyboard focus. The chosen group stays in
 // the query string, so the address bar is updated with replaceState. A modified

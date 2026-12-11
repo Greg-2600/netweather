@@ -607,6 +607,248 @@ func TestMobileViewportDoesNotOverflow(t *testing.T) {
 	}
 }
 
+// TestAtlasPhonePageHeightStaysCompact uses a fleet with more hubs and
+// corridors than the tiny shared fixture and pins the phone page under the
+// compact target. The same fixture was about 18,955px tall before the phone
+// compaction, so this guards the reduction rather than a cosmetic pixel count.
+func TestAtlasPhonePageHeightStaysCompact(t *testing.T) {
+	t.Parallel()
+
+	cities := []struct{ city, state string }{
+		{"Atlanta", "GA"}, {"Boston", "MA"}, {"Chicago", "IL"}, {"Dallas", "TX"},
+		{"Denver", "CO"}, {"Detroit", "MI"}, {"Houston", "TX"}, {"Los Angeles", "CA"},
+		{"Miami", "FL"}, {"New York", "NY"}, {"Philadelphia", "PA"}, {"Phoenix", "AZ"},
+		{"San Diego", "CA"}, {"San Francisco", "CA"}, {"Seattle", "WA"}, {"Austin", "TX"},
+		{"Portland", "OR"}, {"Minneapolis", "MN"}, {"Nashville", "TN"}, {"Charlotte", "NC"},
+		{"Orlando", "FL"}, {"St. Louis", "MO"}, {"Pittsburgh", "PA"}, {"Cleveland", "OH"},
+		{"Kansas City", "MO"}, {"Salt Lake City", "UT"}, {"Raleigh", "NC"}, {"Richmond", "VA"},
+		{"Sacramento", "CA"}, {"Buffalo", "NY"},
+	}
+	targets := make([]board.Target, 0, len(cities)*4+40)
+	for i, c := range cities {
+		for j := 0; j < 4; j++ {
+			state := board.StateUp
+			errorClass := ""
+			if i < 8 && j == 0 {
+				state = board.StateDown
+				errorClass = "http_timeout"
+			}
+			targets = append(targets, board.Target{
+				ID: fmt.Sprintf("hub-%d-%d", i, j), Name: fmt.Sprintf("%s, %s hub — site%d", c.city, c.state, j),
+				Host: fmt.Sprintf("hub%d-%d.example", i, j), Country: "US",
+				Sector: "us/hub", State: state, ErrorClass: errorClass,
+			})
+		}
+	}
+	countries := []string{"US", "DE", "FR", "JP", "BR", "GB", "CA", "AU", "IN", "NL", "SE", "ES", "IT", "PL", "KR"}
+	for i := 0; i < 40; i++ {
+		state := board.StateUp
+		switch {
+		case i%9 == 0:
+			state = board.StateDown
+		case i%7 == 0:
+			state = board.StateDegraded
+		}
+		targets = append(targets, board.Target{
+			ID: fmt.Sprintf("svc-%d", i), Name: fmt.Sprintf("Service %d", i),
+			Host: fmt.Sprintf("svc%d.example", i), Country: countries[i%len(countries)],
+			Sector: []string{"cloud", "financial/banking", "airline", "media"}[i%4], State: state,
+		})
+	}
+
+	corridors := &fakeCorridors{endpoints: map[string][]string{}}
+	start := time.Now().Add(-time.Hour)
+	for i := 0; i < 15; i++ {
+		id := fmt.Sprintf("c-%d", i)
+		latest := store.CorridorSample{CorridorID: id, TS: start, RTTMS: float64(80 + i), Loss: float64(i % 2), OK: true}
+		corridors.statuses = append(corridors.statuses, store.CorridorStatus{
+			Corridor: store.Corridor{ID: id, From: fmt.Sprintf("NYC%d", i), To: fmt.Sprintf("LON%d", i)},
+			Latest:   &latest,
+		})
+		corridors.endpoints[id] = []string{"one.example:443", "two.example:443"}
+	}
+
+	h := newHarnessWithDeps(t, board.NewMemory(targets...), func(deps *web.Deps) {
+		deps.Corridors = corridors
+		deps.CorridorEndpoints = corridors
+	})
+	h.login(t)
+	if err := h.page.SetViewportSize(390, 844); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto atlas: %v", err)
+	}
+	raw, err := h.page.Evaluate(`() => document.documentElement.scrollHeight`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	height, ok := toFloat(raw)
+	if !ok {
+		t.Fatalf("page height = %T", raw)
+	}
+	if height > 11500 {
+		t.Fatalf("phone page height = %vpx at 390px, want under the compact target", height)
+	}
+	open, err := h.page.Locator(`[data-testid="atlas-hub-healthy"]`).Evaluate("el => el.open", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isOpen, _ := open.(bool); isOpen {
+		t.Fatal("healthy hubs must stay folded on the phone page")
+	}
+}
+
+// TestAtlasPhoneHeaderSummaryAndHealthyHubs covers the three phone layout fixes
+// at 390px: the header puts brand, pill, and Sign out on one row with a separate
+// scrolling link strip; the summary sentence sits directly above the count
+// grid; and the healthy hub tail starts folded while problem cities stay visible.
+func TestAtlasPhoneHeaderSummaryAndHealthyHubs(t *testing.T) {
+	t.Parallel()
+
+	h := newHarnessWithBoard(t, board.NewMemory(
+		board.Target{ID: "up", Name: "Chase", Host: "chase.example", Country: "US", Sector: "cloud", State: board.StateUp},
+		board.Target{ID: "down", Name: "United", Host: "united.example", Country: "US", Sector: "airline", State: board.StateDown, ErrorClass: "http_timeout"},
+		board.Target{ID: "blocked", Name: "Cloudflare", Host: "cloudflare.example", Country: "US", Sector: "cloud", State: board.StateBlocked},
+		board.Target{
+			ID: "dfw", Name: "Dallas, TX hub — DFW airport", Host: "dfw.example",
+			Country: "US", Sector: "us/hub", State: board.StateDown, ErrorClass: "http_timeout",
+		},
+		board.Target{
+			ID: "bos", Name: "Boston, MA hub — city portal", Host: "bos.example",
+			Country: "US", Sector: "us/hub", State: board.StateUp,
+		},
+		board.Target{
+			ID: "aus", Name: "Austin, TX hub — city portal", Host: "aus.example",
+			Country: "US", Sector: "us/hub", State: board.StateUp,
+		},
+	))
+
+	if err := h.page.SetViewportSize(390, 844); err != nil {
+		t.Fatal(err)
+	}
+	h.login(t)
+
+	const layout = `() => {
+		const problems = [];
+		const vw = document.documentElement.clientWidth;
+		if (document.documentElement.scrollWidth > vw + 1) {
+			problems.push('page overflow ' + document.documentElement.scrollWidth);
+		}
+		const bar = document.querySelector('.atlas-bar');
+		const brand = bar && bar.querySelector('.brand');
+		const pill = bar && bar.querySelector('.status-pill');
+		const signout = bar && bar.querySelector('[data-testid="logout"]');
+		const nav = bar && bar.querySelector('.atlas-nav');
+		const version = bar && bar.querySelector('[data-testid="version"]');
+		if (!bar || !brand || !pill || !signout || !nav) return 'missing header control';
+		const box = (el) => el.getBoundingClientRect();
+		const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1;
+		const overlaps = (a, b) => !(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1);
+		const barBox = box(bar);
+		for (const [name, el] of [['brand', brand], ['pill', pill], ['signout', signout], ['nav', nav]]) {
+			const b = box(el);
+			if (b.right > vw + 1 || b.left < -1) problems.push(name + ' is off page');
+			if (!inside(b, barBox)) problems.push(name + ' is outside the header');
+		}
+		if (version && getComputedStyle(version).display !== 'none') {
+			for (const a of nav.querySelectorAll('a')) {
+				if (overlaps(box(a), box(version))) problems.push('nav overlaps version');
+			}
+		}
+		for (const a of nav.querySelectorAll('a')) {
+			if (overlaps(box(a), box(signout))) problems.push('nav overlaps Sign out');
+			if (overlaps(box(a), box(pill))) problems.push('nav overlaps the status pill');
+		}
+		const rowBottom = Math.max(box(brand).bottom, box(pill).bottom, box(signout).bottom);
+		const rowCenters = [box(brand), box(pill), box(signout)].map((b) => (b.top + b.bottom) / 2);
+		if (Math.max(...rowCenters) - Math.min(...rowCenters) > 1) problems.push('brand, pill and Sign out split rows');
+		if (box(nav).top < rowBottom - 1) problems.push('link strip shares the control row');
+		if (getComputedStyle(nav).overflowX !== 'auto') problems.push('link strip is not scrollable');
+
+		const sentence = document.querySelector('[data-testid="atlas-summary-sentence"]');
+		const rail = document.querySelector('[data-testid="atlas-stat-rail"]');
+		if (!sentence || !rail) {
+			problems.push('missing summary sentence or stat rail');
+		} else {
+			const first = [...rail.querySelectorAll('.atlas-stat')].find((el) => getComputedStyle(el).display !== 'none');
+			if (!first) {
+				problems.push('no visible summary tiles');
+			} else {
+				const gap = box(first).top - box(sentence).bottom;
+				if (gap < 0 || gap > 16.5) problems.push('summary sentence to tiles gap ' + gap);
+			}
+			for (const el of rail.querySelectorAll('.atlas-stat[hidden]')) {
+				if (getComputedStyle(el).display !== 'none') problems.push('zero count tile is visible');
+			}
+		}
+
+		const healthy = document.querySelector('[data-testid="atlas-hub-healthy"]');
+		if (!healthy) problems.push('missing healthy hub disclosure');
+		else if (healthy.open) problems.push('healthy hubs are open at phone width');
+		return problems.join('\n');
+	}`
+
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto atlas: %v", err)
+	}
+	raw, err := h.page.Evaluate(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg, _ := raw.(string); msg != "" {
+		t.Fatalf("phone layout at 390px:\n%s", msg)
+	}
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-hub"][data-city="Dallas"]`)).ToBeVisible(); err != nil {
+		t.Fatalf("problem hub is not visible: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-hub"][data-city="Boston"]`)).ToBeHidden(); err != nil {
+		t.Fatalf("healthy hub should start folded: %v", err)
+	}
+	if err := h.page.Locator(`[data-testid="atlas-hub-healthy-summary"]`).Click(); err != nil {
+		t.Fatalf("open healthy hubs: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-hub"][data-city="Boston"]`)).ToBeVisible(); err != nil {
+		t.Fatalf("healthy hub did not expand: %v", err)
+	}
+
+	// Desktop keeps one flat treemap: the healthy cards move back into the outer
+	// grid and the now-empty disclosure is hidden.
+	if err := h.page.SetViewportSize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.page.Goto(h.baseURL + "/"); err != nil {
+		t.Fatalf("goto desktop atlas: %v", err)
+	}
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-hub"][data-city="Boston"]`)).ToBeVisible(); err != nil {
+		t.Fatalf("healthy hub is not visible on desktop: %v", err)
+	}
+	detailDisplay, err := h.page.Locator(`[data-testid="atlas-hub-healthy"]`).Evaluate("el => getComputedStyle(el).display", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if display, _ := detailDisplay.(string); display != "none" {
+		t.Fatalf("healthy hub disclosure is still in the desktop grid: %q", display)
+	}
+	parent, err := h.page.Locator(`[data-testid="atlas-hub"][data-city="Boston"]`).
+		Evaluate("el => el.parentElement && el.parentElement.getAttribute('data-testid')", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := parent.(string); got != "atlas-hub-treemap" {
+		t.Fatalf("healthy hub parent = %q, want the flat hub grid", got)
+	}
+	summaryDisplay, err := h.page.Locator(`[data-testid="atlas-hub-healthy-summary"]`).Evaluate("el => getComputedStyle(el).display", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if display, _ := summaryDisplay.(string); display != "none" {
+		t.Fatalf("healthy hub summary is visible on desktop: %q", display)
+	}
+}
+
 // toFloat normalises the several numeric types a JS evaluation can decode to.
 func toFloat(v any) (float64, bool) {
 	switch n := v.(type) {

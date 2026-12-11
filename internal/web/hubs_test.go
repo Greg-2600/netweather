@@ -114,6 +114,74 @@ func TestHubsGroupsByCityAndState(t *testing.T) {
 	}
 }
 
+// TestAtlasHealthyHubsFoldBehindDetails checks the phone-first hub split: a
+// city with any endpoint not up stays in the open grid, while the healthy tail
+// is rendered inside one disclosure. The disclosure ships open so desktop keeps
+// its flat treemap; atlas.js closes it only under the phone breakpoint.
+func TestAtlasHealthyHubsFoldBehindDetails(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{
+			ID: "up-a", Name: "Atlanta, GA hub — ATL airport", Host: "atl.example",
+			Sector: "us/hub", State: board.StateUp,
+		},
+		board.Target{
+			ID: "down", Name: "Boston, MA hub — city portal", Host: "bos.example",
+			Sector: "us/hub", State: board.StateDown, ErrorClass: "http_timeout",
+		},
+		board.Target{
+			ID: "up-b", Name: "Austin, TX hub — city portal", Host: "aus.example",
+			Sector: "us/hub", State: board.StateUpReachability,
+		},
+		board.Target{
+			ID: "blocked", Name: "Chicago, IL hub — city portal", Host: "chi.example",
+			Sector: "us/hub", State: board.StateBlocked,
+		},
+	)
+
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	details := strings.Index(page, `data-testid="atlas-hub-healthy"`)
+	if details < 0 {
+		t.Fatalf("healthy hub disclosure is missing:\n%s", page)
+	}
+	if !strings.Contains(page[details:], `>Show 2 healthy hubs</summary>`) {
+		t.Error("healthy disclosure does not name the folded city count")
+	}
+	// The server ships it open so a desktop without the helper still shows
+	// every hub.
+	if !strings.Contains(page[details:details+200], ` open>`) {
+		t.Error("healthy disclosure is not open for the desktop default")
+	}
+
+	for _, problem := range []string{"Boston", "Chicago"} {
+		at := strings.Index(page, `data-city="`+problem+`"`)
+		if at < 0 {
+			t.Errorf("problem hub %s is missing", problem)
+		} else if at > details {
+			t.Errorf("problem hub %s was folded behind the healthy disclosure", problem)
+		}
+	}
+	for _, healthy := range []string{"Atlanta", "Austin"} {
+		at := strings.Index(page, `data-city="`+healthy+`"`)
+		if at < details {
+			t.Errorf("healthy hub %s is outside the healthy disclosure", healthy)
+		}
+	}
+}
+
 func TestHubsProjectionUnmappedLabel(t *testing.T) {
 	t.Parallel()
 
