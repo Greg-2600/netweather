@@ -4,13 +4,38 @@
   "use strict";
 
   const tiles = new Map();
+  const counts = new Map();
+  let chips = [];
+
+  function tileState(el) {
+    return el.dataset.quarantine === "true" ? "quarantined" : el.dataset.state;
+  }
+
+  function addCount(state, delta) {
+    const n = (counts.get(state) || 0) + delta;
+    if (n > 0) counts.set(state, n);
+    else counts.delete(state);
+  }
 
   // The board markup can be replaced when the grouping lens changes. Look the
-  // nodes up again rather than keeping the ones from the first render.
+  // nodes up again rather than keeping the ones from the first render. The
+  // counts and summary chips are indexed at the same time: a live delta only
+  // adjusts two counters instead of rescanning every tile and the document.
   function indexTiles() {
     tiles.clear();
     document.querySelectorAll('[data-testid="tile"]').forEach((el) => {
       tiles.set(el.dataset.target, el);
+    });
+    counts.clear();
+    for (const el of tiles.values()) addCount(tileState(el), 1);
+    chips = [];
+    document.querySelectorAll("[data-count-state], [data-live-count-state]").forEach((chip) => {
+      chips.push({
+        el: chip,
+        key: chip.dataset.countState || chip.dataset.liveCountState,
+        count: chip.querySelector("b"),
+        hideWhenZero: chip.hasAttribute("data-count-state"),
+      });
     });
   }
 
@@ -24,18 +49,11 @@
   indexTiles();
 
   function recount() {
-    const counts = new Map();
-    for (const el of tiles.values()) {
-      const s = el.dataset.quarantine === "true" ? "quarantined" : el.dataset.state;
-      counts.set(s, (counts.get(s) || 0) + 1);
+    for (const chip of chips) {
+      const n = counts.get(chip.key) || 0;
+      if (chip.count) chip.count.textContent = String(n);
+      if (chip.hideWhenZero) chip.el.hidden = n === 0;
     }
-    document.querySelectorAll("[data-count-state], [data-live-count-state]").forEach((chip) => {
-      const key = chip.dataset.countState || chip.dataset.liveCountState;
-      const n = counts.get(key) || 0;
-      const b = chip.querySelector("b");
-      if (b) b.textContent = String(n);
-      if (chip.hasAttribute("data-count-state")) chip.hidden = n === 0;
-    });
   }
 
   function isUp(state) {
@@ -47,10 +65,16 @@
     if (!el) return false;
 
     const wasUp = isUp(el.dataset.state);
+    const before = tileState(el);
     el.dataset.state = d.state;
     el.className = "tile " + d.class;
     if (d.quarantined) el.dataset.quarantine = "true";
     else delete el.dataset.quarantine;
+    const after = tileState(el);
+    if (before !== after) {
+      addCount(before, -1);
+      addCount(after, 1);
+    }
 
     // A tile that stops being up must never stay hidden inside a collapsed
     // group or up collection: open every enclosing details element.
