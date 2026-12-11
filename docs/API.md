@@ -20,6 +20,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/targets/{id}/disable` | **implemented** - stops probing one target at runtime; the row and history stay |
 | `GET /api/v1/targets/{id}` | **implemented** - one target with its current state |
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
+| `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -558,6 +559,29 @@ Auth: bearer. Rollup buckets over a window.
 - A bucket with no observations is absent, not zero-filled; a client that needs a continuous series must fill gaps itself.
 - `resolution=1h` requires the hourly fold to have run (it runs every ten minutes); `1d` likewise.
 - Unknown resolution, an unparseable timestamp, or `from >= to` is `400`.
+
+### 6.10.1 `GET /targets/{id}/history.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. It is not a separate anonymous mode. The route is the target page's own subtree, so it does not have a second session check.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is the 30 UTC days behind that page's daily strip, oldest first, from the same daily rollup read (`resolution=1d` over the trailing 30 days). The current UTC day is excluded, matching the closed days the strip draws. The read is that one window: it does not scan the raw probe table, and it does not issue a query per day. The file has a header and at most those 30 rows.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with a filename taken from the target id. Characters outside letters, digits, `.`, `_`, and `-` are replaced, so the header stays a single quoted parameter. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `date` | UTC day, `YYYY-MM-DD` |
+| `judged observations` | `up + degraded + down`. Unknown, blocked, and missing observations are excluded, as they are on the strip |
+| `up` | Up observations that day |
+| `degraded` | Degraded observations that day |
+| `down` | Down observations that day |
+| `state` | `up`, `degraded`, `down`, or `no data` |
+
+`state` is the strip's own rule. Up means every judged observation was up or degraded. Degraded means some were down and at least half were up or degraded. Down means fewer than half were up or degraded. A day with no judged observations, or outside the one-year daily retention, is `no data` and is never written as up. An empty history is still those 30 days, each `no data`, not an empty file and not an error.
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when historical uptime is not configured, the target cannot be read, or the daily read fails. Those failures use the same sentences as the target page and do not return a CSV of zeros. The target page links here, next to the daily strip, as `Download the 30-day daily history (CSV)`.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

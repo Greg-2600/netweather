@@ -1944,7 +1944,7 @@ func uptimeWindow(label string, points []store.Rollup) uptimeWindowView {
 // queried on its own. A failed read is a missing panel, not a missing target.
 func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, []uptimeDayView, string) {
 	if s.deps.Series == nil {
-		return nil, nil, "Historical uptime is not configured on this instance."
+		return nil, nil, uptimeNotConfiguredNote
 	}
 	windows := []struct {
 		label      string
@@ -1953,7 +1953,7 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 	}{
 		{"24h", "1h", 24 * time.Hour},
 		{"7d", "1h", 7 * 24 * time.Hour},
-		{"30d", "1d", 30 * 24 * time.Hour},
+		{"30d", "1d", dailyUptimeWindow()},
 	}
 	out := make([]uptimeWindowView, 0, len(windows))
 	var days []uptimeDayView
@@ -1963,7 +1963,7 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 			s.deps.Logger.Warn("uptime series failed",
 				"event", "uptime_series_failed", "component", "http",
 				"target_id", targetID, "window", w.label, "error", err)
-			return nil, nil, "Historical uptime is temporarily unavailable."
+			return nil, nil, uptimeUnavailableNote
 		}
 		out = append(out, uptimeWindow(w.label, points))
 		if w.resolution == "1d" {
@@ -2245,15 +2245,22 @@ func toProbeView(row store.ProbeRow) probeView {
 }
 
 func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
-	// The trace and disable actions are POSTs under the same subtree. They
-	// have their own method and CSRF checks, so they must be dispatched before
-	// the page's GET guard.
+	// The trace and disable actions are POSTs under the same subtree. The
+	// daily history CSV is a GET on that same subtree. Each has its own method
+	// check, so they are dispatched before the page's GET guard. All of them
+	// are mounted on /targets/ and inherit that route's session gate.
 	if strings.HasSuffix(r.URL.Path, "/trace") {
 		s.handleTraceAction(w, r)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/disable") {
 		s.handleTargetDisable(w, r)
+		return
+	}
+	// CutSuffix keeps a target whose id is the bare filename on the page.
+	// Only /targets/{id}/history.csv is the export.
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
+		s.handleTargetHistoryCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2365,7 +2372,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	now := time.Now().UTC()
+	now := targetPageNow()
 	if s.deps.Series == nil {
 		view.StripNote = "24-hour history is not configured on this instance."
 	} else {
