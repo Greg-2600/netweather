@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A target's 30-day daily uptime strip can be downloaded at
+  `GET /targets/{id}/history.csv`. The file is the same daily rollup the strip
+  draws: date, judged observations, up, degraded, and down counts, and the
+  cell state, with a day that has no judged observations marked `no data`.
+  It uses the target page's session, is linked beside the strip, and is quoted
+  as CSV (RFC 4180) with `Content-Disposition: attachment`. The read is the
+  strip's single 30-day daily query.
 - The target page now draws a 30-day daily uptime strip next to the existing
   24h, 7d, and 30d percentages. Each cell is one UTC day from the same daily
   rollups. A day is up when every judged observation was up or degraded,
