@@ -580,6 +580,10 @@ changed between two images without it.
 
 ### Fixed
 
+- `scripts/gen_fieldtrial_targets.py` now emits the same 408 service targets
+  and `GET /robots.txt` paths as `config/fieldtrial-targets.yaml`, so
+  regenerating the field-trial fleet no longer restores the Tor-hostile
+  targets retired in #199 or the `www.sf.gov` hub target from #115.
 - Tapping an info tip label on a phone no longer closes the tip about 0.2 s
   after it opens. The compatibility mouse events that follow a touch are
   ignored for a short window, while a real mouse hover still opens and closes

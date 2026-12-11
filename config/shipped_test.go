@@ -2,6 +2,7 @@ package shipped_test
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -232,4 +233,105 @@ func TestHoustonAirportTargetUsesTheVerifiedHost(t *testing.T) {
 	if !found {
 		t.Fatal("svc-american is missing from the field-trial fleet")
 	}
+}
+
+// TestFieldtrialGeneratorMatchesShippedServices pins the curated service table
+// in scripts/gen_fieldtrial_targets.py to the shipped fleet. The generator is
+// the documented way to rebuild the field-trial config, so a target swap that
+// only edits the YAML would be undone by the next regeneration.
+func TestFieldtrialGeneratorMatchesShippedServices(t *testing.T) {
+	t.Parallel()
+
+	f, err := shipped.FieldtrialFile()
+	if err != nil {
+		t.Fatalf("FieldtrialFile: %v", err)
+	}
+	raw, err := os.ReadFile("../scripts/gen_fieldtrial_targets.py")
+	if err != nil {
+		t.Fatalf("read generator: %v", err)
+	}
+	text := string(raw)
+
+	type service struct {
+		name   string
+		host   string
+		sector string
+	}
+	generated := make(map[string]service)
+	serviceLine := regexp.MustCompile(`^\("([^"]*)", "([^"]*)", "([^"]*)", "([^"]*)"\),$`)
+	for _, line := range strings.Split(pythonBlock(t, text, "SERVICES: list[tuple[str, str, str, str]] = [", "\n]"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := serviceLine.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("unrecognized SERVICES entry %q", line)
+		}
+		generated["svc-"+m[1]] = service{name: m[2], host: m[3], sector: m[4]}
+	}
+
+	shippedServices := make(map[string]*config.Target)
+	for i := range f.Targets {
+		if strings.HasPrefix(f.Targets[i].ID, "svc-") {
+			shippedServices[f.Targets[i].ID] = &f.Targets[i]
+		}
+	}
+	if len(generated) != len(shippedServices) {
+		t.Fatalf("generator has %d service targets, shipped fleet has %d", len(generated), len(shippedServices))
+	}
+	for id, target := range shippedServices {
+		got, ok := generated[id]
+		if !ok {
+			t.Errorf("generator is missing %s", id)
+			continue
+		}
+		if got.name != target.Name || got.host != target.Host || got.sector != target.Sector {
+			t.Errorf("generator %s = %q %q %q, shipped fleet has %q %q %q",
+				id, got.name, got.host, got.sector, target.Name, target.Host, target.Sector)
+		}
+	}
+	for id := range generated {
+		if _, ok := shippedServices[id]; !ok {
+			t.Errorf("generator still lists retired service %s", id)
+		}
+	}
+
+	generatedPaths := make(map[string]string)
+	pathLine := regexp.MustCompile(`^"([^"]+)": "([^"]+)",$`)
+	for _, line := range strings.Split(pythonBlock(t, text, "SERVICE_PATHS: dict[str, str] = {", "\n}"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := pathLine.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("unrecognized SERVICE_PATHS entry %q", line)
+		}
+		generatedPaths["svc-"+m[1]] = m[2]
+	}
+	for id, target := range shippedServices {
+		if want := generatedPaths[id]; target.Path != want {
+			t.Errorf("%s path = %q, generator has %q", id, target.Path, want)
+		}
+		delete(generatedPaths, id)
+	}
+	for id := range generatedPaths {
+		t.Errorf("generator sets a path for retired service %s", id)
+	}
+}
+
+// pythonBlock returns the text between start and the first end marker after it.
+func pythonBlock(t *testing.T, text, start, end string) string {
+	t.Helper()
+	i := strings.Index(text, start)
+	if i < 0 {
+		t.Fatalf("generator is missing %q", start)
+	}
+	i += len(start)
+	j := strings.Index(text[i:], end)
+	if j < 0 {
+		t.Fatalf("generator block %q has no terminator %q", start, end)
+	}
+	return text[i : i+j]
 }
