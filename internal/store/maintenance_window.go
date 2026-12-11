@@ -64,6 +64,14 @@ func (s *Store) CompleteMaintenanceWindow(ctx context.Context, id int64, at time
 	return nil
 }
 
+const (
+	// MaintenanceCalendarLimit is the most windows the calendar feed serves.
+	MaintenanceCalendarLimit = 100
+	// maintenanceCalendarCompletedFor is how long a completed window stays on
+	// that feed. The web handler uses the same duration when it filters.
+	maintenanceCalendarCompletedFor = 30 * 24 * time.Hour
+)
+
 // MaintenanceWindows returns the newest declared windows first, planned and
 // completed together. A small hard cap keeps a page or an API response bounded
 // even if a caller asks for more.
@@ -81,6 +89,37 @@ func (s *Store) MaintenanceWindows(ctx context.Context, limit int) ([]Maintenanc
 	if err != nil {
 		return nil, fmt.Errorf("store: maintenance windows: %w", err)
 	}
+	return scanMaintenanceWindows(rows)
+}
+
+// MaintenanceCalendar returns the windows a calendar feed publishes: upcoming
+// and active ones, plus those completed in the last 30 days.
+//
+// Upcoming or active means the window is not completed and its end is still
+// after now. The end instant is exclusive, matching the board. Completion is
+// compared at Unix-second resolution, which is what the table stores. The
+// newest start is first, and a tie breaks to the higher id. limit is capped
+// at MaintenanceCalendarLimit, including a non-positive limit, so a feed
+// cannot ask for the whole history.
+func (s *Store) MaintenanceCalendar(ctx context.Context, now time.Time, limit int) ([]MaintenanceWindow, error) {
+	if limit <= 0 || limit > MaintenanceCalendarLimit {
+		limit = MaintenanceCalendarLimit
+	}
+	now = now.UTC()
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT id, components, reason, starts_at, ends_at, completed_at
+		FROM maintenance_window
+		WHERE (completed_at IS NULL AND ends_at > ?)
+		   OR (completed_at IS NOT NULL AND completed_at >= ?)
+		ORDER BY starts_at DESC, id DESC
+		LIMIT ?`, now.Unix(), now.Add(-maintenanceCalendarCompletedFor).Unix(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: maintenance calendar: %w", err)
+	}
+	return scanMaintenanceWindows(rows)
+}
+
+func scanMaintenanceWindows(rows *sql.Rows) ([]MaintenanceWindow, error) {
 	defer func() { _ = rows.Close() }()
 
 	out := make([]MaintenanceWindow, 0)
