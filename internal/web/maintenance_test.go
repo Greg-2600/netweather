@@ -181,7 +181,7 @@ func TestActiveMaintenanceOnBoardAndTarget(t *testing.T) {
 	t.Cleanup(ts.Close)
 	client, _ := newClient(t)
 
-	resp, page := getWithAccept(t, client, ts.URL+"/", "") //nolint:bodyclose // body() closes it
+	resp, page := getWithAccept(t, client, ts.URL+"/board", "") //nolint:bodyclose // body() closes it
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("board status = %d", resp.StatusCode)
 	}
@@ -251,7 +251,7 @@ func TestActiveMaintenanceOnBoardAndTarget(t *testing.T) {
 	}
 	bad := httptest.NewServer(failed)
 	t.Cleanup(bad.Close)
-	resp, page = getWithAccept(t, client, bad.URL+"/", "") //nolint:bodyclose // body() closes it
+	resp, page = getWithAccept(t, client, bad.URL+"/board", "") //nolint:bodyclose // body() closes it
 	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `data-testid="board-maintenance-note"`) ||
 		!strings.Contains(page, "temporarily unavailable") {
 		t.Fatalf("board read failure = %d, want a stated note:\n%s", resp.StatusCode, page)
@@ -262,7 +262,7 @@ func TestActiveMaintenanceOnBoardAndTarget(t *testing.T) {
 	}
 
 	bare := newServer(t, "", m)
-	resp, page = getWithAccept(t, client, bare.URL+"/", "") //nolint:bodyclose // body() closes it
+	resp, page = getWithAccept(t, client, bare.URL+"/board", "") //nolint:bodyclose // body() closes it
 	if resp.StatusCode != http.StatusOK || strings.Contains(page, `data-testid="board-maintenance"`) {
 		t.Fatalf("unwired reader status = %d; the section must stay absent", resp.StatusCode)
 	}

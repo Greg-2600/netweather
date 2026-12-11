@@ -50,7 +50,7 @@ func TestBoardShowsARejectedConfigReload(t *testing.T) {
 		at:     at,
 		detail: `config: targets.yaml: probe "quik" is not supported`,
 		failed: true,
-	}), "/")
+	}), "/board")
 
 	for _, want := range []string{
 		`data-testid="config-reload"`,
@@ -81,7 +81,7 @@ func TestBoardOmitsTheConfigBannerAfterASuccessfulReload(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			page := drawerPage(t, serverWithConfigReload(t, tc.reader), "/")
+			page := drawerPage(t, serverWithConfigReload(t, tc.reader), "/board")
 			if strings.Contains(page, `data-testid="config-reload"`) {
 				t.Fatalf("the board drew a config banner:\n%s", page)
 			}

@@ -572,8 +572,8 @@ func TestDiagnosticsLinkAndPage(t *testing.T) {
 
 	expect := playwright.NewPlaywrightAssertions(5000)
 
-	if err := h.page.Locator(`[data-testid="diagnostics-link"] a`).Click(); err != nil {
-		t.Fatalf("the footer link did not click: %v", err)
+	if err := h.page.Locator(`[data-testid="atlas-diagnostics"] > summary`).Click(); err != nil {
+		t.Fatalf("the diagnostics disclosure did not open: %v", err)
 	}
 	section := h.page.Locator(`[data-testid="atlas-diagnostics"]`)
 	if err := expect.Locator(section).ToBeVisible(); err != nil {
@@ -690,6 +690,9 @@ func TestFeedsPageRenders(t *testing.T) {
 	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-feeds"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("feeds section not visible: %v", err)
 	}
+	if err := h.page.Locator(`[data-testid="atlas-feeds"] > summary`).Click(); err != nil {
+		t.Fatalf("feeds disclosure did not open: %v", err)
+	}
 	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-feeds-note"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("feeds note not visible: %v", err)
 	}
@@ -708,8 +711,11 @@ func TestMapPageRenders(t *testing.T) {
 	if err := expect.Locator(h.page.Locator("h1")).ToHaveText("Atlas"); err != nil {
 		t.Fatalf("heading = %v", err)
 	}
-	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-map"]`)).ToBeVisible(); err != nil {
-		t.Fatalf("health section not visible: %v", err)
+	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-targets"]`)).ToBeVisible(); err != nil {
+		t.Fatalf("targets section not visible: %v", err)
+	}
+	if err := h.page.Locator(`[data-testid="atlas-treemap-details"] > summary`).Click(); err != nil {
+		t.Fatalf("treemap disclosure did not open: %v", err)
 	}
 	if err := expect.Locator(h.page.Locator(`[data-testid="treemap"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("treemap not visible: %v", err)
@@ -879,6 +885,9 @@ func TestAtlasMapFirstHoverAndPin(t *testing.T) {
 	if err := expect.Locator(h.page.Locator(`[data-testid="atlas-map-hub"]`)).ToHaveCount(1); err != nil {
 		t.Fatalf("hub marker count: %v", err)
 	}
+	if err := h.page.Locator(`[data-testid="atlas-treemap-details"] > summary`).Click(); err != nil {
+		t.Fatalf("treemap disclosure did not open: %v", err)
+	}
 	if err := expect.Locator(h.page.Locator(`[data-testid="treemap"]`)).ToBeVisible(); err != nil {
 		t.Fatalf("atlas treemap not visible: %v", err)
 	}
@@ -981,13 +990,13 @@ func TestSelectingAGroupKeepsScrollAndFocus(t *testing.T) {
 		t.Fatalf("goto /: %v", err)
 	}
 
-	link := h.page.Locator(`[data-testid="group-state"]`)
+	link := h.page.Locator(`[data-testid="atlas-group-state"]`)
 	if err := link.ScrollIntoViewIfNeeded(); err != nil {
 		t.Fatalf("scroll to group control: %v", err)
 	}
 	before := evalMap(t, h.page, `() => {
 		window.__persist = 1;
-		const el = document.querySelector('[data-testid="group-state"]');
+		const el = document.querySelector('[data-testid="atlas-group-state"]');
 		el.focus();
 		return { y: window.scrollY, top: el.getBoundingClientRect().top, len: history.length };
 	}`)
@@ -1018,7 +1027,7 @@ func TestSelectingAGroupKeepsScrollAndFocus(t *testing.T) {
 	if persist, ok := toFloat(after["persist"]); !ok || persist != 1 {
 		t.Fatalf("selecting a group reloaded the page: %#v", after)
 	}
-	if after["focus"] != "group-state" {
+	if after["focus"] != "atlas-group-state" {
 		t.Fatalf("focus moved to %q, want the group control", after["focus"])
 	}
 	search, _ := after["search"].(string)

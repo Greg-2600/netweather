@@ -830,7 +830,7 @@ func TestBoardQuarantinesNeverUpTargets(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -882,7 +882,7 @@ func TestBoardFocusHidesHealthyTargets(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?focus=problems") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1060,7 +1060,7 @@ func TestBoardShowsFeedHealthAndStaleness(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1102,7 +1102,7 @@ func TestBoardFeedHealthStatesAreExplicit(t *testing.T) {
 			client, _ := newClient(t)
 			login(t, ts, client, testToken)
 
-			resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+			resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1418,7 +1418,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// The toggle is always present, and sector is the default lens.
-	page := get("/")
+	page := get("/board")
 	if !strings.Contains(page, `data-testid="group-toggle"`) {
 		t.Fatalf("grouping toggle missing:\n%s", page)
 	}
@@ -1437,7 +1437,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 
 	// Grouping by CDN merges the two Akamai targets into one bucket and keeps
 	// the Cloudflare one separate.
-	page = get("/?group=cdn")
+	page = get("/board?group=cdn")
 	if got := strings.Count(page, `data-testid="sector"`); got != 2 {
 		t.Fatalf("cdn groups = %d, want 2", got)
 	}
@@ -1449,18 +1449,18 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// ASN buckets are labelled with their number.
-	page = get("/?group=asn")
+	page = get("/board?group=asn")
 	if !strings.Contains(page, `data-sector="20940"`) || !strings.Contains(page, ">AS20940<") {
 		t.Error("ASN group missing its number or label")
 	}
 
 	// Country and stage buckets are explicit about a missing value instead of
 	// folding it into a real one.
-	page = get("/?group=country")
+	page = get("/board?group=country")
 	if !strings.Contains(page, `data-sector="DE"`) {
 		t.Error("country group missing DE")
 	}
-	page = get("/?group=stage")
+	page = get("/board?group=stage")
 	if !strings.Contains(page, `data-sector="dns"`) {
 		t.Error("stage group missing dns")
 	}
@@ -1471,7 +1471,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	// Region grouping derives a continent from the existing country code. The
 	// two US targets and the German one must land in separate buckets, and a
 	// target with no country gets an explicit unknown bucket.
-	page = get("/?group=region")
+	page = get("/board?group=region")
 	if !strings.Contains(page, `data-sector="north-america"`) || !strings.Contains(page, ">North America<") {
 		t.Error("region group missing North America")
 	}
@@ -1483,7 +1483,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// State grouping uses the state text as its label.
-	page = get("/?group=state")
+	page = get("/board?group=state")
 	if !strings.Contains(page, `data-sector="down"`) || !strings.Contains(page, ">Down<") {
 		t.Error("state group missing its bucket or label")
 	}
@@ -1521,7 +1521,7 @@ func TestBoardGroupingPreservesFocusMode(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?group=cdn&focus=problems") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?group=cdn&focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1666,7 +1666,7 @@ func TestBoardCountryFilter(t *testing.T) {
 	login(t, ts, client, testToken)
 
 	// Lowercase is normalised: a link that happens to be lowercase still works.
-	resp, err := client.Get(ts.URL + "/?country=us") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?country=us") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1686,7 +1686,7 @@ func TestBoardCountryFilter(t *testing.T) {
 	}
 
 	// The clear link keeps the grouping lens and focus state.
-	resp, err = client.Get(ts.URL + "/?country=us&group=cdn&focus=problems") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?country=us&group=cdn&focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1703,7 +1703,7 @@ func TestBoardCountryFilterWithNoMatches(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?country=ZZ") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?country=ZZ") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1733,7 +1733,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	login(t, ts, client, testToken)
 
 	// The compact URL form is normalised to the canonical continent name.
-	resp, err := client.Get(ts.URL + "/?region=north-america") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?region=north-america") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1752,7 +1752,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	}
 
 	// Unknown is a filterable bucket, not a silent drop of unplaced targets.
-	resp, err = client.Get(ts.URL + "/?region=unknown") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=unknown") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1763,7 +1763,7 @@ func TestBoardRegionFilter(t *testing.T) {
 
 	// Clearing only the region keeps the grouping lens, focus mode and the
 	// country filter intact.
-	resp, err = client.Get(ts.URL + "/?region=europe&group=cdn&focus=problems&country=DE") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=europe&group=cdn&focus=problems&country=DE") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1773,7 +1773,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	}
 
 	// An invalid region is ignored rather than becoming a different filter.
-	resp, err = client.Get(ts.URL + "/?region=mars") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=mars") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1790,7 +1790,7 @@ func TestLoginAndBoardRender(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2548,7 +2548,7 @@ func TestPausedBannerStillShowsWhenTheAPIPaused(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3340,7 +3340,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// Compact is the default and is stated on the page.
-	page := get("/")
+	page := get("/board")
 	if !strings.Contains(page, `data-density="compact"`) {
 		t.Fatalf("default density missing:\n%s", page)
 	}
@@ -3352,7 +3352,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// Comfortable is a real lens, marked active, and stated on the board.
-	page = get("/?density=comfortable")
+	page = get("/board?density=comfortable")
 	if !strings.Contains(page, `data-density="comfortable"`) {
 		t.Fatal("comfortable density not applied")
 	}
@@ -3362,7 +3362,7 @@ func TestBoardDensityToggle(t *testing.T) {
 
 	// Switching density keeps the other view state, and switching group keeps
 	// density: the controls must not silently reset each other.
-	page = get("/?group=cdn&focus=problems&country=US&density=comfortable")
+	page = get("/board?group=cdn&focus=problems&country=US&density=comfortable")
 	for _, want := range []string{
 		`href="/?group=state&amp;focus=problems&amp;country=US&amp;density=comfortable"`,
 		`href="/?group=cdn&amp;focus=problems&amp;country=US"`,
@@ -3373,7 +3373,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// A typo falls back to the default rather than breaking the page.
-	page = get("/?density=huge")
+	page = get("/board?density=huge")
 	if !strings.Contains(page, `data-density="compact"`) {
 		t.Fatal("an unknown density did not fall back to compact")
 	}
@@ -3970,7 +3970,7 @@ func TestBoardShowsCollapsedDNSObservations(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4004,7 +4004,7 @@ func TestBoardDNSObservationFailureIsStated(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4674,8 +4674,9 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page := body(t, resp)
 
-	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "Health index 82") {
-		t.Fatalf("board chip missing:\n%s", page)
+	if !strings.Contains(page, `data-testid="atlas-ihi-chip"`) || !strings.Contains(page, `data-score="82"`) ||
+		!strings.Contains(page, "Health index") {
+		t.Fatalf("atlas summary chip missing:\n%s", page)
 	}
 	if strings.Contains(page, ">IHI ") || strings.Contains(page, ">IHI -</a>") {
 		t.Error("the chip label is still the bare IHI acronym")
@@ -4801,7 +4802,7 @@ func TestStaleVerdictRaisesAProminentBanner(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4873,7 +4874,7 @@ func TestBoardShowsTheCoverageAdvisory(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5259,7 +5260,7 @@ func TestBoardShowsTheFleetHealthLine(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5290,7 +5291,7 @@ func TestBoardFleetLineSaysLearningInteraction(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5311,7 +5312,7 @@ func TestBoardFleetLineAbsentOrEmpty(t *testing.T) {
 	ts := newServer(t, testToken, fixture())
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5324,7 +5325,7 @@ func TestBoardFleetLineAbsentOrEmpty(t *testing.T) {
 	empty := newServerWithFleet(t, testToken, fixture(), &fakeFleet{})
 	client2, _ := newClient(t)
 	login(t, empty, client2, testToken)
-	resp, err = client2.Get(empty.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client2.Get(empty.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5402,7 +5403,7 @@ func TestBoardShowsTheTorBudget(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5427,7 +5428,7 @@ func TestBoardShowsASpentTorBudget(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5509,7 +5510,7 @@ func TestBoardCollapsesTargetsMarkedUnmeasurable(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5600,7 +5601,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5618,7 +5619,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	empty := newServerWithIncidents(t, testToken, fixture(), &fakeIncidentHistory{})
 	client2, _ := newClient(t)
 	login(t, empty, client2, testToken)
-	resp, err = client2.Get(empty.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client2.Get(empty.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5632,7 +5633,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	bare := newServer(t, testToken, fixture())
 	client3, _ := newClient(t)
 	login(t, bare, client3, testToken)
-	resp, err = client3.Get(bare.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client3.Get(bare.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5861,7 +5862,7 @@ func TestBoardSaysWhenTheEgressMoved(t *testing.T) {
 			ts := newServerWithVantageChanges(t, tc.reader)
 			client, _ := newClient(t)
 			login(t, ts, client, testToken)
-			resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+			resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 			if err != nil {
 				t.Fatal(err)
 			}

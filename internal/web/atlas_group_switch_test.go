@@ -45,9 +45,8 @@ func TestAtlasGroupSwitchUpdatesTheBoardInPlace(t *testing.T) {
 		if n.Type != html.ElementNode || n.Data != "nav" {
 			return
 		}
-		switch htmlAttr(n, "data-testid") {
-		case "atlas-group-toggle", "group-toggle":
-			navs[htmlAttr(n, "data-testid")] = n
+		if htmlAttr(n, "data-testid") == "atlas-group-toggle" {
+			navs["atlas-group-toggle"] = n
 		}
 	})
 
@@ -57,7 +56,6 @@ func TestAtlasGroupSwitchUpdatesTheBoardInPlace(t *testing.T) {
 		attr string
 	}{
 		{name: "atlas-group-toggle", attr: "data-atlas-group"},
-		{name: "group-toggle", attr: "data-group"},
 	} {
 		nav := navs[control.name]
 		if nav == nil {
@@ -121,7 +119,7 @@ func TestAtlasGroupSwitchUpdatesTheBoardInPlace(t *testing.T) {
 		"preventScroll: true",
 		"netweather:board-updated",
 		`[data-testid="atlas-board"]`,
-		".atlas-embedded-board",
+		`[data-testid="atlas-targets"]`,
 	} {
 		if !strings.Contains(atlasJS, want) {
 			t.Errorf("atlas.js no longer updates the board in place: missing %q", want)

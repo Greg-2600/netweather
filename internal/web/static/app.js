@@ -34,7 +34,7 @@
         el: chip,
         key: chip.dataset.countState || chip.dataset.liveCountState,
         count: chip.querySelector("b"),
-        hideWhenZero: chip.hasAttribute("data-count-state"),
+        hideWhenZero: chip.hasAttribute("data-count-state") || chip.hasAttribute("data-live-count-state"),
       });
     });
   }
