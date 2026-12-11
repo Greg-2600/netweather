@@ -57,6 +57,11 @@ if [[ -f "${script_dir}/docker-compose.yml" && -f "${script_dir}/Caddyfile" ]]; 
   install -m 0644 "${script_dir}/docker-compose.yml" /opt/netweather/docker-compose.yml
   install -m 0644 "${script_dir}/Caddyfile" /opt/netweather/Caddyfile
 fi
+for helper in compare-live-env.sh measure-rss.sh export-live-env.sh; do
+  if [[ -f "${script_dir}/${helper}" ]]; then
+    install -m 0755 "${script_dir}/${helper}" "/opt/netweather/${helper}"
+  fi
+done
 if [[ ! -f /opt/netweather/.env && -f "${script_dir}/.env.example" ]]; then
   install -m 0600 "${script_dir}/.env.example" /opt/netweather/.env
   echo "bootstrap: wrote /opt/netweather/.env from the example; replace the token and image digests before starting"

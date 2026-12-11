@@ -35,14 +35,19 @@ the Traefik chart do not set an edge rate limit. The process still enforces
 minute per client with a process wide cap of 30 per minute. The Caddyfile
 does not add a second limit.
 
-`NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB` are not set in the
-Deployment. The binary defaults stay in force: 2048 MB and 50 MB. Do not
-write a new number for either name unless the live pod already sets it.
+`NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB` are not in the
+Deployment manifest. The live deployment is the source of truth. On
+2026-12-04 Greg set `NETWEATHER_DAILY_MB=6144` on the cluster. Copy both
+names from the live object. Do not leave them blank: a blank value selects
+the binary default, which is not what production runs.
 
 ## Memory budget
 
 Measured on a build of this repository (cold database, not the production
-file). RSS is from `/proc/<pid>/status`.
+file). RSS is from `/proc/<pid>/status`. Section 5 repeats the measurement
+on the Arm VM against the restored production database before the public IP
+moves. That later number is the cutover gate. The table below is only the
+cold start.
 
 | Process | What was measured | VmRSS | Anonymous |
 | --- | --- | --- | --- |
@@ -169,7 +174,34 @@ sudo rm -f /opt/netweather/data/netweather.db-wal \
 ```
 
 The restored file must be named `netweather.db` and it must not have a WAL
-sibling beside it.
+sibling beside it. Confirm the copy is the production file, on the order of
+the 715 MB steady state estimate, not a few kilobytes from an empty start.
+
+While SSH to the Arm host still works, export the live container env on the
+k3s server and copy the files across. The export runs:
+
+```sh
+k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather \
+  get deploy netweather -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\t"}{.value}{"\t"}{.valueFrom.secretKeyRef.name}{"\t"}{.valueFrom.secretKeyRef.key}{"\t"}{.valueFrom.secretKeyRef.optional}{"\t"}{.valueFrom.configMapKeyRef.name}{"\t"}{.valueFrom.configMapKeyRef.key}{"\n"}{end}'
+```
+
+and the same `k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather get deploy netweather -o jsonpath` for `envFrom`, including every configMapRef and secretRef. `deploy/arm/export-live-env.sh` is that pair of queries. Secret values are written only into the private file. They are not printed. Non-secret names and values are written to the public report.
+
+From a checkout of this repository on the k3s server:
+
+```sh
+sudo ./deploy/arm/export-live-env.sh /tmp/netweather-live.env /tmp/netweather-env-public.txt
+scp /tmp/netweather-live.env azureuser@"$ARM_PRIVATE_IP":/tmp/netweather-live.env
+scp /tmp/netweather-env-public.txt azureuser@"$ARM_PRIVATE_IP":/tmp/netweather-env-public.txt
+rm -f /tmp/netweather-live.env
+```
+
+Do not `cat` the private file. On the Arm host:
+
+```sh
+sudo install -m 0600 -o root -g root /tmp/netweather-live.env /opt/netweather/.env
+rm -f /tmp/netweather-live.env
+```
 
 ## 3. Bootstrap the host
 
@@ -189,57 +221,33 @@ to 2048 are rejected.
 The firewall closes inbound SSH at the end of the script. Azure
 `run-command` does not use SSH and still works.
 
-## 4. Write the host env file
+## 4. Check the copied env before start
 
-Names only in this document. Values stay on the two hosts. SSH is already
-closed, so edit `/opt/netweather/.env` with Azure run-command (or write the
-file before bootstrap if you still have a session). Do not print the file.
+`deploy/arm/.env.example` lists the manifest names, including
+`NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB`, with `COPY_FROM_LIVE`
+where the manifest has no value. The file from section 2 replaces that
+example. Do not type a budget by hand.
 
-`deploy/arm/.env.example` lists every environment name set on the
-`netweather` container in `deploy/k8s/deployment.yaml`, with the literal
-value from that manifest. Secret names are present and empty:
-
-- `NETWEATHER_UI_TOKEN` comes from secret `netweather-auth`, key `token`.
-- `NETWEATHER_ATLAS_KEY` comes from secret `netweather-feed-secrets`, key
-  `atlas-key`, only if that key exists.
-- `NETWEATHER_RADAR_TOKEN` comes from the same secret, key `radar-token`,
-  only if that key exists.
-
-On the k3s server, list the live names. If a name is set on the pod and
-missing from the example, add it to `/opt/netweather/.env` with the live
-value. Do not invent a value. Do not paste the list into git, into this
-file, or into a pull request. `kubectl` prints secret values when the env
-entry is a literal, and the token command below prints the token.
+Append the image pins. They are not part of the live container env. A
+placeholder digest is not a rollback target.
 
 ```sh
-sudo k3s kubectl -n netweather get deploy netweather \
-  -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}'
+sudo sh -c 'printf "%s\n" \
+  "NETWEATHER_IMAGE=ghcr.io/greg-2600/netweather@sha256:<digest>" \
+  "NETWEATHER_TOR_IMAGE=ghcr.io/greg-2600/netweather-tor@sha256:<digest>" \
+  >> /opt/netweather/.env'
+sudo chmod 600 /opt/netweather/.env
 ```
 
-Write the token into `/opt/netweather/.env` on the Arm host as
-`NETWEATHER_UI_TOKEN=<the live token>`. Read it from the secret on the k3s
-server. The output is the credential. Keep it on that host file, mode `0600`.
+Compare names and non-secret values against the public report. The script
+prints a non-secret mismatch. A secret mismatch names the variable and does
+not print the value. Stop if this command exits non-zero. `NETWEATHER_DAILY_MB`
+on the host must be the live value (6144 on 2026-12-04, unless the live
+object has changed since).
 
 ```sh
-sudo k3s kubectl -n netweather get secret netweather-auth \
-  -o go-template='{{index .data "token"}}' | base64 -d
+sudo /opt/netweather/compare-live-env.sh /tmp/netweather-env-public.txt /opt/netweather/.env
 ```
-
-Leave `NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB` unset unless the
-live pod sets them. Unset means the binary defaults (2048 and 50).
-
-Set the two image lines to the digest of the release you are moving, not to
-a floating tag:
-
-```text
-NETWEATHER_IMAGE=ghcr.io/greg-2600/netweather@sha256:<digest>
-NETWEATHER_TOR_IMAGE=ghcr.io/greg-2600/netweather-tor@sha256:<digest>
-```
-
-Those two lines are what a failed deploy rolls back to. A placeholder digest
-is not a rollback target.
-
-`chmod 600 /opt/netweather/.env`.
 
 ## 5. Start on the private address
 
@@ -256,6 +264,20 @@ curl -fsS http://127.0.0.1:2600/healthz
 `/healthz` should report `"status":"ok"` and the version you pinned. Caddy
 will not have a publicly trusted certificate yet, because Let's Encrypt
 still reaches the k3s host. That is expected. Leave the k3s VMs running.
+
+Measure RSS against this database, not against a fresh file. The container
+has no shell, so read `/proc/<pid>/status` on the host.
+`deploy/arm/measure-rss.sh` exits non-zero when the file is under 50 MB
+(that is not the production copy) or when `VmRSS` is over the 384 MB limit.
+Do not continue to the IP move when it fails. Record the printed file size
+next to the 715 MB steady state estimate.
+
+```sh
+cd /opt/netweather
+cid="$(docker compose --env-file .env -f docker-compose.yml ps -q netweather)"
+pid="$(docker inspect -f '{{.State.Pid}}' "$cid")"
+sudo /opt/netweather/measure-rss.sh "$pid" /opt/netweather/data/netweather.db
+```
 
 ## 6. Move the public IP
 
@@ -330,6 +352,10 @@ deploys to the k3s VM. That does not move the IP back.
   the expected `"version"`.
 - `dig +short netweather.westcountytech.com` is still `130.131.120.88`.
 - `docker compose ps` shows `netweather`, `tor`, and `caddy` running.
+- Section 4 compared env names and non-secret values with the live
+  deployment, and `NETWEATHER_DAILY_MB` matched the live value.
+- Section 5 measured `VmRSS` on the restored production database and it was
+  within 384 MB.
 - `docker stats --no-stream` shows each container under its RAM limit.
 - `free -h` still shows the swap file, and `swapon --show` lists `/swapfile`.
 - `ufw status` allows 80/tcp and 443/tcp and does not allow 22.
