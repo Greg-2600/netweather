@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- An active maintenance window is now listed on the board, not only on the
+  incidents page. A target page lists it when a component token equals that
+  target's id, host, sector, class, or CDN, either as a bare token or as
+  `field=value`. Future and completed windows stay on the incidents page. A
+  window remains context: it does not change a verdict or suppress detection.
 - Board group headers and the Atlas group table now show each group's judged
   health percentage, using the same definition as the overview line, plus the
   down and blocked counts. A target that has never been up is left out of both

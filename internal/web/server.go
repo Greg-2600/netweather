@@ -438,6 +438,11 @@ type boardView struct {
 	// list is empty when the reader is missing or the query failed.
 	Incidents     []happeningView
 	HappeningNote string
+	// Maintenance lists declared windows that cover the current time and have
+	// not been completed. Future and completed windows stay on the incidents
+	// page. The list is context: it never changes a verdict.
+	Maintenance     []maintenanceRow
+	MaintenanceNote string
 }
 
 // happeningView is one open incident on the board summary. It is deliberately
@@ -1423,6 +1428,31 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		}
 	}
 
+	// Active maintenance is the same context the incidents page lists, limited
+	// to windows that cover now. A missing reader omits the section. A failed
+	// read is stated, and it does not replace the incident summary.
+	if s.deps.Maintenance != nil {
+		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 50)
+		if err != nil {
+			s.deps.Logger.Warn("board maintenance failed",
+				"event", "board_maintenance_failed", "component", "http", "error", err)
+			view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
+		} else {
+			now := s.now().UTC()
+			for _, w := range windows {
+				if !maintenanceActive(w, now) {
+					continue
+				}
+				view.Maintenance = append(view.Maintenance, maintenanceRow{
+					Window:     maintenanceWindowText(w),
+					Components: w.Components,
+					Reason:     w.Reason,
+					State:      "planned",
+				})
+			}
+		}
+	}
+
 	// LOCAL suppresses per-target red (DESIGN.md §3.3): the targets keep their
 	// confirmed DOWN state, but a red grid while the monitor's own path is the
 	// problem is the false alarm this rule exists to prevent. The mute is
@@ -1955,6 +1985,10 @@ type targetView struct {
 	// empty means the panel is omitted.
 	Sources     []sourceView
 	SourcesNote string
+	// Maintenance lists active windows whose component tokens name this
+	// target. It is context beside the verdict, not a change to it.
+	Maintenance     []maintenanceRow
+	MaintenanceNote string
 }
 
 // sourceView is one provenance row in the drawer.
@@ -2222,6 +2256,31 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view.Uptime, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
+
+		// An active window is shown only when a component token names this
+		// target. A failed read is stated; a window that does not match is
+		// omitted rather than printed on every target.
+		if s.deps.Maintenance != nil {
+			windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), 50)
+			if err != nil {
+				s.deps.Logger.Warn("target maintenance failed",
+					"event", "target_maintenance_failed", "component", "http",
+					"target", t.Host, "error", err)
+				view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
+			} else {
+				for _, w := range windows {
+					if !maintenanceActive(w, s.now()) || !maintenanceMatchesTarget(w.Components, t) {
+						continue
+					}
+					view.Maintenance = append(view.Maintenance, maintenanceRow{
+						Window:     maintenanceWindowText(w),
+						Components: w.Components,
+						Reason:     w.Reason,
+						State:      "planned",
+					})
+				}
+			}
+		}
 
 		view.Meta = []metaRow{
 			{"Class", displayOr(t.Class, "unknown")},
@@ -2535,8 +2594,7 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 		for _, w := range windows {
 			row := maintenanceRow{
-				Window: w.StartsAt.UTC().Format("2006-01-02 15:04") + " – " +
-					w.EndsAt.UTC().Format("2006-01-02 15:04"),
+				Window:     maintenanceWindowText(w),
 				Components: w.Components,
 				Reason:     w.Reason,
 				State:      "planned",
@@ -2548,6 +2606,61 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 	}
 	return view, nil
+}
+
+func maintenanceWindowText(w store.MaintenanceWindow) string {
+	return w.StartsAt.UTC().Format("2006-01-02 15:04") + " – " +
+		w.EndsAt.UTC().Format("2006-01-02 15:04")
+}
+
+// maintenanceActive reports a window that covers now and has not been marked
+// complete. The end instant is exclusive, so a window that has just ended is
+// no longer context for the current page.
+func maintenanceActive(w store.MaintenanceWindow, now time.Time) bool {
+	if !w.CompletedAt.IsZero() {
+		return false
+	}
+	now = now.UTC()
+	return !now.Before(w.StartsAt.UTC()) && now.Before(w.EndsAt.UTC())
+}
+
+// maintenanceMatchesTarget reports whether an operator's component list names
+// this target. Tokens are comma-separated and matched whole, case-insensitively.
+// A bare token equals the target id, host, sector, class, or CDN. A key=value
+// token names one of those fields. A substring is not a match: "banking" does
+// not select sector "financial/banking". An empty token matches nothing, so a
+// blank list is not applied to the whole fleet.
+func maintenanceMatchesTarget(components string, t board.Target) bool {
+	fields := map[string]string{
+		"id":     t.ID,
+		"host":   t.Host,
+		"sector": t.Sector,
+		"class":  t.Class,
+		"cdn":    t.CDN,
+	}
+	for _, raw := range strings.Split(components, ",") {
+		token := strings.TrimSpace(raw)
+		if token == "" {
+			continue
+		}
+		if key, value, ok := strings.Cut(token, "="); ok {
+			key = strings.ToLower(strings.TrimSpace(key))
+			value = strings.TrimSpace(value)
+			if value == "" {
+				continue
+			}
+			if got, known := fields[key]; known && strings.EqualFold(got, value) {
+				return true
+			}
+			continue
+		}
+		for _, got := range fields {
+			if got != "" && strings.EqualFold(got, token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
