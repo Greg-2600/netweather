@@ -65,23 +65,14 @@ func (s *server) handleTraceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := s.deps.Source.Snapshot(r.Context())
+	target, found, err := s.lookupTarget(r.Context(), id)
 	if err != nil {
-		s.deps.Logger.Error("trace target snapshot failed",
-			"event", "trace_target_snapshot_failed", "component", "http",
+		s.deps.Logger.Error("trace target lookup failed",
+			"event", "trace_target_lookup_failed", "component", "http",
 			"target_id", id, "request_id", requestIDFrom(r), "error", err)
 		s.renderError(w, r, http.StatusServiceUnavailable,
 			"The target could not be read. The server log has the details for this request.")
 		return
-	}
-
-	var target board.Target
-	found := false
-	for _, t := range targets {
-		if t.ID == id {
-			target, found = t, true
-			break
-		}
 	}
 	if !found {
 		s.renderError(w, r, http.StatusNotFound, "No such target.")

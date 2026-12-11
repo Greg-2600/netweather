@@ -458,6 +458,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 	var (
 		row      TargetRow
 		since    int64
+		lastUp   int64
 		notAfter int64
 		dnsAt    int64
 	)
@@ -467,7 +468,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		       COALESCE(t.asn, 0), COALESCE(t.prefix, ''), COALESCE(t.cdn, ''), COALESCE(ts.measurability, 'ok'),
 		       COALESCE(t.as_country, ''), COALESCE(t.as_name, ''), COALESCE(t.ix_names, ''),
 		       COALESCE(t.status_url, ''),
-		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0),
+		       COALESCE(ts.state, 'unknown'), COALESCE(ts.since, 0), COALESCE(ts.last_up_at, 0),
 		       COALESCE(p.stage, ''), COALESCE(p.error_class, ''), COALESCE(p.http_status, 0),
 		       COALESCE(p.detail, ''),
 		       COALESCE(p.cert_issuer, ''), COALESCE(p.cert_not_after, 0),
@@ -493,7 +494,7 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 		&row.Sector, &row.Country, &row.Tier, &row.IntervalS,
 		&row.ASN, &row.Prefix, &row.CDN, &row.Measurability,
 		&row.ASCountry, &row.ASName, &row.IXNames, &row.StatusURL,
-		&row.State, &since,
+		&row.State, &since, &lastUp,
 		&row.Stage, &row.ErrorClass, &row.HTTPStatus, &row.Detail,
 		&row.CertIssuer, &notAfter, &row.CertPinned,
 		&row.CertChainLen, &row.CertIntermediateSPKI, &row.CertLeafFingerprint,
@@ -505,6 +506,9 @@ func (s *Store) TargetByID(ctx context.Context, vantageID, id string) (TargetRow
 	}
 	if since > 0 {
 		row.Since = time.UnixMilli(since).UTC()
+	}
+	if lastUp > 0 {
+		row.LastUp = time.UnixMilli(lastUp).UTC()
 	}
 	if notAfter > 0 {
 		row.CertNotAfter = time.UnixMilli(notAfter).UTC()

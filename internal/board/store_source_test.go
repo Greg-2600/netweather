@@ -78,6 +78,11 @@ func TestStoreSourceReadsTheBoard(t *testing.T) {
 	if !ok || one.State != state.Up || one.Sector != "financial/banking" {
 		t.Fatalf("LookupTarget(t1) = (%+v, %v), want the probed target", one, ok)
 	}
+	// A point lookup must carry the same last-up instant the board snapshot
+	// does, because detail and incident pages no longer read the whole fleet.
+	if one.LastUp.IsZero() || !one.LastUp.Equal(byID["t1"].LastUp) {
+		t.Fatalf("LookupTarget last up = %v, snapshot = %v", one.LastUp, byID["t1"].LastUp)
+	}
 	if _, ok, err := src.LookupTarget(ctx, "nope"); err != nil || ok {
 		t.Fatalf("LookupTarget(nope) = (_, %v, %v), want (false, nil)", ok, err)
 	}
