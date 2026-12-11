@@ -411,6 +411,12 @@ changed between two images without it.
 
 ### Changed
 
+- Embedded static CSS, JavaScript, JSON, and SVG assets now carry a weak
+  `ETag` computed from the embedded bytes and a
+  `Cache-Control: public, max-age=0, must-revalidate` policy. A repeat page
+  load revalidates with `If-None-Match` and gets `304 Not Modified` instead of
+  downloading the asset again; an upgrade changes the tag. HTML, API
+  responses, feeds, icons, and logos keep their existing cache rules.
 - The field-trial fleet replaces 27 targets that Tor exits or datacenter IPs
   could not reach with equivalents verified both directly and over Tor:
   `svc-akasa`→`svc-allianceair`, `svc-npm`→`svc-npmregistry`,

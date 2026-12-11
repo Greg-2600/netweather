@@ -84,7 +84,7 @@ func New(deps Deps) (http.Handler, error) {
 	})
 	mux.HandleFunc("/login", s.handleLogin)
 	mux.HandleFunc("/logout", s.requireSession(http.HandlerFunc(s.handleLogout)).ServeHTTP)
-	mux.Handle("/static/", noDirListing(http.FileServer(http.FS(staticFS))))
+	mux.Handle("/static/", noDirListing(withStaticETag(http.FileServer(http.FS(staticFS)))))
 	mux.Handle("/events", s.requireSession(http.HandlerFunc(s.handleEvents)))
 	legacyPage := func(next http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

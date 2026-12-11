@@ -1418,6 +1418,7 @@ Config changes apply without a restart. The path is polled every 30 seconds rath
 | Container runtime | `/var/run/docker.sock` is never mounted; host networking is never the default |
 | Telemetry | none, ever |
 | Response compression | gzip above 1 KiB for JSON, plain text, and static CSS/JS/SVG/JSON assets when the client offers it. **HTML is never compressed** because application pages and the login form embed a CSRF token (login also embeds the access token) and gzipping a body that mixes the response with a secret is the BREACH attack. SSE, CSV, Range/partial responses, `/metrics`, and already-encoded bodies stay identity |
+| Static asset revalidation | Embedded CSS/JS/SVG/JSON assets carry a weak `ETag` derived from the embedded bytes and `Cache-Control: public, max-age=0, must-revalidate`. A repeat page load revalidates and receives `304` instead of the body; the global `no-store` policy still applies to HTML, API responses, feeds, icons, and logos |
 
 Full rationale in `THREAT_MODEL.md`, `ACCEPTABLE_USE.md`, and `NETWORKING.md` §6.
 
