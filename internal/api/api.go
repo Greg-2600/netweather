@@ -25,6 +25,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
 	"github.com/Greg-2600/netweather/internal/corridor"
+	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/selfcheck"
@@ -420,7 +421,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 
 	root := http.NewServeMux()
 	root.HandleFunc("/healthz", onlyGET(s.handleHealthz))
-	root.Handle("/api/", withRateLimit(limiter, withBearerAuth(cfg.Token, withCompression(withIdempotency(s.idempotency, apiMux)))))
+	root.Handle("/api/", withRateLimit(limiter, withBearerAuth(cfg.Token, httpzip.WithCompression(withIdempotency(s.idempotency, apiMux)))))
 	if deps.Metrics != nil {
 		// Aggregate metrics still describe the operator's fleet, so they get the
 		// same credential as the API.

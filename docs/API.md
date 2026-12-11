@@ -994,7 +994,7 @@ Off by default: set `NETWEATHER_METRICS=true` to mount it. When a UI token is co
 |---|---|
 | Request ID | `X-Request-Id` honoured if 1–64 `[A-Za-z0-9_-]`; otherwise generated. Always echoed and always present in logs |
 | Security headers | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` |
-| Compression | gzip for JSON over 1 KB when the client offers it; SSE and CSV are never compressed, and small bodies stay identity |
+| Compression | gzip for JSON and static text assets over 1 KB when the client offers it. HTML is never compressed: every application page and the login form embed a CSRF token (login also embeds the access token), and gzipping a body that mixes the response with a secret is the BREACH attack. SSE, CSV, Range/partial responses, `/metrics`, and already-encoded bodies stay identity |
 | CORS | None. Same-origin only. No `Access-Control-Allow-*` headers are emitted |
 | Rate limit | 60 requests/minute per token, burst 20; `429` with `Retry-After` |
 | Body limit | 8 KiB for JSON actions (`/api/v1/debug/scopes`); unknown fields are rejected |

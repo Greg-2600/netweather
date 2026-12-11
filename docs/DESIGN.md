@@ -1403,6 +1403,7 @@ Config changes apply without a restart. The path is polled every 30 seconds rath
 | Default bind | `0.0.0.0:2600`. Non-loopback listen requires auth; `ui.auth: none` + non-loopback refuses to start unless `ui.allow_public: true` is also set (`NETWORKING.md` §7.1) |
 | Container runtime | `/var/run/docker.sock` is never mounted; host networking is never the default |
 | Telemetry | none, ever |
+| Response compression | gzip above 1 KiB for JSON, plain text, and static CSS/JS/SVG/JSON assets when the client offers it. **HTML is never compressed** because application pages and the login form embed a CSRF token (login also embeds the access token) and gzipping a body that mixes the response with a secret is the BREACH attack. SSE, CSV, Range/partial responses, `/metrics`, and already-encoded bodies stay identity |
 
 Full rationale in `THREAT_MODEL.md`, `ACCEPTABLE_USE.md`, and `NETWORKING.md` §6.
 
