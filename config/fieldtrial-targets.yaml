@@ -2436,7 +2436,7 @@ targets:
     tier: 3
   - id: cctld-tn
     name: "Tunisia ccTLD"
-    host: "ns-tn.afrinic.net"
+    host: "ns2.nic.fr"
     port: 53
     probe: dns
     qname: "tn"
@@ -6350,9 +6350,9 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
-  - id: svc-barclays
-    name: "Barclays"
-    host: "www.barclays.co.uk"
+  - id: svc-natwest
+    name: "NatWest"
+    host: "www.natwest.com"
     port: 443
     probe: http
     class: service
@@ -6395,9 +6395,9 @@ targets:
     sector: "us/hub"
     tier: 2
     interval_s: 300
-  - id: svc-bbva
-    name: "BBVA"
-    host: "www.bbva.com"
+  - id: svc-virginmoney
+    name: "Virgin Money"
+    host: "www.virginmoney.com"
     port: 443
     probe: http
     class: service
@@ -6413,7 +6413,7 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
-  - id: svc-rbc
+  - id: svc-tripcom
     name: "Trip.com"
     host: "www.trip.com"
     port: 443
@@ -6458,12 +6458,11 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
-  - id: svc-anz
-    name: "Seattle, WA hub — SEA airport"
-    host: "www.portseattle.org"
+  - id: svc-soundtransit
+    name: "Seattle, WA hub — Sound Transit"
+    host: "www.soundtransit.org"
     port: 443
     probe: http
-    path: "/sea"
     class: service
     sector: "us/hub"
     tier: 2
@@ -6700,6 +6699,7 @@ targets:
     host: "www.airbnb.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "airline"
     tier: 2
@@ -6755,6 +6755,7 @@ targets:
     host: "www.microsoft.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "cloud"
     tier: 1
@@ -6840,9 +6841,9 @@ targets:
     sector: "cloud"
     tier: 1
     interval_s: 120
-  - id: svc-akamai
-    name: "Baltimore, MD hub — BWI airport"
-    host: "bwiairport.com"
+  - id: svc-mdmta
+    name: "Baltimore, MD hub — Maryland MTA transit"
+    host: "www.mta.maryland.gov"
     port: 443
     probe: http
     class: service
@@ -7116,6 +7117,7 @@ targets:
     host: "www.amazon.com"
     port: 443
     probe: http
+    path: "/robots.txt"
     class: service
     sector: "retail"
     tier: 2
@@ -7301,9 +7303,9 @@ targets:
     sector: "retail"
     tier: 2
     interval_s: 300
-  - id: svc-adidas
-    name: "Chattanooga, TN hub — CHA airport"
-    host: "www.flycha.com"
+  - id: svc-epb
+    name: "Chattanooga, TN hub — EPB utility"
+    host: "www.epb.com"
     port: 443
     probe: http
     class: service
@@ -7409,12 +7411,11 @@ targets:
     sector: "news"
     tier: 2
     interval_s: 300
-  - id: svc-ap
-    name: "San Francisco, CA hub — city portal"
-    host: "www.sf.gov"
+  - id: svc-sfmta
+    name: "San Francisco, CA hub — SFMTA transit"
+    host: "www.sfmta.com"
     port: 443
     probe: http
-    path: "/robots.txt"
     class: service
     sector: "us/hub"
     tier: 2
@@ -7554,9 +7555,9 @@ targets:
     sector: "government"
     tier: 2
     interval_s: 300
-  - id: svc-oecd
-    name: "OECD"
-    host: "www.oecd.org"
+  - id: svc-wto
+    name: "World Trade Organization"
+    host: "www.wto.org"
     port: 443
     probe: http
     class: service
@@ -7617,9 +7618,9 @@ targets:
     sector: "education"
     tier: 2
     interval_s: 300
-  - id: svc-oxford
-    name: "Oxford"
-    host: "www.ox.ac.uk"
+  - id: svc-edinburgh
+    name: "University of Edinburgh"
+    host: "www.ed.ac.uk"
     port: 443
     probe: http
     class: service
@@ -7716,9 +7717,9 @@ targets:
     sector: "health"
     tier: 2
     interval_s: 300
-  - id: svc-att
-    name: "AT&T"
-    host: "www.att.com"
+  - id: svc-iinet
+    name: "iiNet"
+    host: "www.iinet.net.au"
     port: 443
     probe: http
     class: service
@@ -7770,12 +7771,11 @@ targets:
     sector: "us/hub"
     tier: 2
     interval_s: 300
-  - id: svc-vodafone
-    name: "Vodafone"
-    host: "www.vodafone.com"
+  - id: svc-o2uk
+    name: "O2 UK"
+    host: "www.o2.co.uk"
     port: 443
     probe: http
-    path: "/robots.txt"
     class: service
     sector: "telecom"
     tier: 2
@@ -7834,9 +7834,9 @@ targets:
     sector: "developer"
     tier: 1
     interval_s: 120
-  - id: svc-atlassian
-    name: "Atlassian"
-    host: "www.atlassian.com"
+  - id: svc-postman
+    name: "Postman"
+    host: "www.postman.com"
     port: 443
     probe: http
     class: service
@@ -7906,9 +7906,9 @@ targets:
     sector: "health"
     tier: 2
     interval_s: 300
-  - id: svc-anthropic
-    name: "UCSF Health"
-    host: "www.ucsfhealth.org"
+  - id: svc-uchicagomed
+    name: "UChicago Medicine"
+    host: "www.uchicagomedicine.org"
     port: 443
     probe: http
     class: service
@@ -7924,9 +7924,9 @@ targets:
     sector: "health"
     tier: 2
     interval_s: 300
-  - id: svc-npm
-    name: "npm"
-    host: "www.npmjs.com"
+  - id: svc-npmregistry
+    name: "npm registry"
+    host: "registry.npmjs.org"
     port: 443
     probe: http
     class: service
@@ -8050,9 +8050,9 @@ targets:
     sector: "news"
     tier: 2
     interval_s: 300
-  - id: svc-ecosia
-    name: "Ecosia"
-    host: "www.ecosia.org"
+  - id: svc-qwant
+    name: "Qwant"
+    host: "www.qwant.com"
     port: 443
     probe: http
     class: service
@@ -8249,21 +8249,20 @@ targets:
     sector: "education"
     tier: 2
     interval_s: 300
-  - id: svc-asus
-    name: "Duke University"
-    host: "www.duke.edu"
+  - id: svc-unc
+    name: "UNC Chapel Hill"
+    host: "www.unc.edu"
     port: 443
     probe: http
     class: service
     sector: "education"
     tier: 2
     interval_s: 300
-  - id: svc-acer
-    name: "University of Toronto"
-    host: "www.utoronto.ca"
+  - id: svc-uwaterloo
+    name: "University of Waterloo"
+    host: "uwaterloo.ca"
     port: 443
     probe: http
-    path: "/robots.txt"
     class: service
     sector: "education"
     tier: 2
@@ -8368,9 +8367,9 @@ targets:
     sector: "telecom"
     tier: 2
     interval_s: 300
-  - id: svc-americamovil
-    name: "América Móvil"
-    host: "www.americamovil.com"
+  - id: svc-claro
+    name: "Claro Brasil"
+    host: "www.claro.com.br"
     port: 443
     probe: http
     class: service
@@ -8521,9 +8520,9 @@ targets:
     sector: "telecom"
     tier: 2
     interval_s: 300
-  - id: svc-a1austria
-    name: "A1 Austria"
-    host: "www.a1.at"
+  - id: svc-magenta
+    name: "Magenta Telekom"
+    host: "www.magenta.at"
     port: 443
     probe: http
     class: service
@@ -8575,9 +8574,9 @@ targets:
     sector: "telecom"
     tier: 2
     interval_s: 300
-  - id: svc-a1bulgaria
-    name: "A1 Bulgaria"
-    host: "www.a1.bg"
+  - id: svc-a1group
+    name: "A1 Group"
+    host: "www.a1.group"
     port: 443
     probe: http
     class: service
@@ -8683,9 +8682,9 @@ targets:
     sector: "telecom"
     tier: 2
     interval_s: 300
-  - id: svc-airtelin
-    name: "Airtel India"
-    host: "www.airtel.in"
+  - id: svc-free
+    name: "Free"
+    host: "www.free.fr"
     port: 443
     probe: http
     class: service
@@ -8728,9 +8727,9 @@ targets:
     sector: "telecom"
     tier: 2
     interval_s: 300
-  - id: svc-vodafoneau
-    name: "Vodafone Australia"
-    host: "www.vodafone.com.au"
+  - id: svc-amaysim
+    name: "amaysim"
+    host: "www.amaysim.com.au"
     port: 443
     probe: http
     class: service
@@ -8791,9 +8790,9 @@ targets:
     sector: "government"
     tier: 2
     interval_s: 300
-  - id: svc-govza
-    name: "Government of South Africa"
-    host: "www.gov.za"
+  - id: svc-gcis
+    name: "South African Government (GCIS)"
+    host: "www.gcis.gov.za"
     port: 443
     probe: http
     class: service
@@ -8890,9 +8889,9 @@ targets:
     sector: "education"
     tier: 2
     interval_s: 300
-  - id: svc-unimelb
-    name: "University of Melbourne"
-    host: "www.unimelb.edu.au"
+  - id: svc-uwa
+    name: "University of Western Australia"
+    host: "www.uwa.edu.au"
     port: 443
     probe: http
     class: service
@@ -9099,9 +9098,9 @@ targets:
     sector: "health"
     tier: 2
     interval_s: 300
-  - id: svc-ally
-    name: "Ally"
-    host: "www.ally.com"
+  - id: svc-halifax
+    name: "Halifax"
+    host: "www.halifax.co.uk"
     port: 443
     probe: http
     class: service
@@ -9117,9 +9116,9 @@ targets:
     sector: "financial/banking"
     tier: 1
     interval_s: 120
-  - id: svc-amex
-    name: "American Express"
-    host: "www.americanexpress.com"
+  - id: svc-rbc
+    name: "RBC Royal Bank"
+    host: "www.rbc.com"
     port: 443
     probe: http
     class: service
@@ -9594,9 +9593,9 @@ targets:
     sector: "news"
     tier: 2
     interval_s: 300
-  - id: svc-aldi
-    name: "Aldi"
-    host: "www.aldi.com"
+  - id: svc-otto
+    name: "Otto"
+    host: "www.otto.de"
     port: 443
     probe: http
     class: service
@@ -9774,9 +9773,9 @@ targets:
     sector: "airline"
     tier: 2
     interval_s: 300
-  - id: svc-akasa
-    name: "Akasa Air"
-    host: "www.akasaair.com"
+  - id: svc-allianceair
+    name: "Alliance Air"
+    host: "www.allianceair.in"
     port: 443
     probe: http
     class: service

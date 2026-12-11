@@ -297,7 +297,7 @@ func serve(lg *logging.Logger) error {
 		}
 	}
 
-	targets, err := loadTargets(ctx, st)
+	targets, err := loadStartupTargets(ctx, st, lg.Logger)
 	if err != nil {
 		return err
 	}
@@ -790,6 +790,20 @@ func serve(lg *logging.Logger) error {
 // build does not dispatch fails loudly instead of silently dropping targets.
 func loadTargets(ctx context.Context, st *store.Store) ([]agent.Target, error) {
 	return loadTargetsWithLive(ctx, st, nil)
+}
+
+// loadStartupTargets applies the config at serve startup and retires targets
+// that are no longer in it, matching a reload. Seed keeps calling loadTargets
+// so it never disables anything.
+func loadStartupTargets(ctx context.Context, st *store.Store, lg *slog.Logger) ([]agent.Target, error) {
+	targets, err := loadTargets(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if err := retireRemovedTargets(ctx, st, targets, lg); err != nil {
+		return nil, err
+	}
+	return targets, nil
 }
 
 // loadTargetsWithLive is loadTargets plus the live-set check for skip_vantages.
