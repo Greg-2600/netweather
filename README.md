@@ -295,7 +295,7 @@ Every environment variable the binary reads, including the ones that exist for a
 | `NETWEATHER_RESOLVE_CHECK_HOSTS` | `www.cloudflare.com,example.com,www.wikipedia.org` | comma-separated names the `resolve` self-check tries through the system resolver; the check fails only when none resolve |
 | `NETWEATHER_ENRICH` | on | `false` disables ASN, prefix, and CDN learning |
 | `NETWEATHER_PEERINGDB` / `NETWEATHER_PEERINGDB_URL` | on | exchange-membership labels; `_URL` points at a mirror |
-| `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `ris-live`/`ris` |
+| `NETWEATHER_FEEDS` | none | comma list of `ioda`, `ioda-level`, `radar`, `statuspage`, `aws-status`, `gcp-status`, `azure-status`, `atlas`, `ris-live`/`ris`; `ris-live-ws` enables the WebSocket stream |
 | `NETWEATHER_FEED_INTERVALS` | none | comma list of `feed=duration` poll cadence overrides (1m–24h), e.g. `ioda=15m`; keyed by the `NETWEATHER_FEEDS` name |
 | `NETWEATHER_FEED_TIMEOUTS` | none | comma list of `feed=duration` request deadline overrides (5s–5m), e.g. `ioda=90s`; the header wait never exceeds it |
 | `NETWEATHER_IODA_LOOKBACK` | `24h` | `from` window for both `ioda` and `ioda-level` queries as a Go duration (1h–24h); a shorter window makes the slow upstream answer faster, an invalid value warns and keeps the default |
