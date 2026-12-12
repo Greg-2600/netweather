@@ -343,11 +343,17 @@ type pkgCoverage struct {
 }
 
 func taskCover() error {
-	profile := filepath.Join(os.TempDir(), coverageFile)
-	if err := os.Remove(profile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove stale coverage profile: %w", err)
+	// A unique directory keeps this run's profile separate from any other
+	// taskCover call. The devtool's own tests exercise taskCover through a fake
+	// toolchain, so a fixed os.TempDir() path let the inner run overwrite the
+	// outer run's profile and the gates then judged the fixture, not the suite.
+	dir, err := os.MkdirTemp("", "netweather-cover-")
+	if err != nil {
+		return fmt.Errorf("create coverage temp dir: %w", err)
 	}
-	err := runGo("test", "-count=1", "-covermode=atomic", "-coverprofile="+profile, "./...")
+	defer func() { _ = os.RemoveAll(dir) }()
+	profile := filepath.Join(dir, coverageFile)
+	err = runGo("test", "-count=1", "-covermode=atomic", "-coverprofile="+profile, "./...")
 	if err != nil {
 		return fmt.Errorf("tests failed; coverage is meaningless: %w", err)
 	}
