@@ -206,6 +206,92 @@ jobs:
           docker rm -f nw-ci || true
           docker volume rm nw-ci-data || true
 
+  # Native arm64 boot of the release image. ubuntu-24.04-arm is a GitHub-hosted
+  # runner, so the binary actually starts on the architecture the small Azure
+  # VM uses. The release and publish jobs still cross-build with QEMU.
+  arm64-smoke:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: version metadata
+        id: meta
+        run: |
+          echo "date=$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: build the arm64 image
+        env:
+          BUILD_DATE: ${{ steps.meta.outputs.date }}
+        run: |
+          docker build -t netweather:arm64-ci \
+            --build-arg VERSION=arm-smoke \
+            --build-arg "COMMIT=${GITHUB_SHA}" \
+            --build-arg "DATE=${BUILD_DATE}" \
+            .
+
+      - name: image is arm64
+        run: test "$(docker image inspect --format '{{.Architecture}}' netweather:arm64-ci)" = "arm64"
+
+      - name: run hardened
+        run: |
+          docker run -d --name nw-arm -p 127.0.0.1:2606:2600 \
+            --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e NETWEATHER_UI_TOKEN=ci-token-0123456789 \
+            -e NETWEATHER_SEED=none \
+            -v nw-arm-data:/data \
+            netweather:arm64-ci
+
+      - name: healthz answers on arm64
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:2606/healthz | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs nw-arm
+          exit 1
+
+      - name: runs as the release uid
+        run: test "$(docker inspect --format '{{.Config.User}}' nw-arm)" = "65532:65532"
+
+      - name: no shell in the image
+        run: |
+          if docker exec nw-arm sh -c true 2>/dev/null; then
+            echo "release image has a shell"
+            exit 1
+          fi
+
+      - name: cleanup
+        if: always()
+        run: |
+          docker rm -f nw-arm || true
+          docker volume rm nw-arm-data || true
+
+  arm-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: render the arm compose file
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cp deploy/arm/docker-compose.yml deploy/arm/Caddyfile "$work/"
+          cp deploy/arm/.env.example "$work/.env"
+          # env_file is .env beside the compose file. --env-file feeds interpolation.
+          docker compose --env-file "$work/.env" -f "$work/docker-compose.yml" config >/dev/null
+
+      - name: caddyfile parses
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/deploy/arm/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
   # The network-plane suite (QUALITY.md 5.5). Separate from the image smoke
   # test because it builds real networks, runs a second app on an internal
   # network, and asserts what a container can break. It builds its own image
@@ -237,13 +323,14 @@ jobs:
           done
 
   # Issue #8: the continuous integration image. It is built from the same
-  # Dockerfile as the release, after every blocking gate above has passed.
-  # Pull requests build it and stop, so a fork can never publish. A push to
-  # main publishes it to GHCR with an immutable sha-<commit> tag and a moving
-  # main tag. Version tags stay on release.yml, the signed path (IMAGE.md §6).
+  # Dockerfile as the release, after every blocking gate above has passed,
+  # including the native arm64 smoke test. Pull requests build it and stop,
+  # so a fork can never publish. A push to main publishes it to GHCR with an
+  # immutable sha-<commit> tag and a moving main tag. Version tags stay on
+  # release.yml, the signed path (IMAGE.md §6).
   image-build:
     if: github.event_name == 'pull_request'
-    needs: [quality, lint, vuln, secrets, dockerfile, build, uitest, container, compose]
+    needs: [quality, lint, vuln, secrets, dockerfile, build, uitest, container, compose, arm64-smoke, arm-compose]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -285,7 +372,7 @@ jobs:
 
   image-publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [quality, lint, vuln, secrets, dockerfile, build, uitest, container, compose]
+    needs: [quality, lint, vuln, secrets, dockerfile, build, uitest, container, compose, arm64-smoke, arm-compose]
     runs-on: ubuntu-latest
     # The only job in this workflow that may write a package, and only on main.
     permissions:

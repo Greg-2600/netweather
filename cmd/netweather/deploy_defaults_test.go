@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -684,5 +686,330 @@ func TestUptimeWorkflowIsPublicAndScheduled(t *testing.T) {
 		if strings.Contains(workflow, forbidden) {
 			t.Errorf("uptime.yml contains %q", forbidden)
 		}
+	}
+}
+
+func TestArmEnvPreservesKubernetesSettings(t *testing.T) {
+	t.Parallel()
+
+	var dep struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string          `yaml:"name"`
+						Env  []deploymentEnv `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/k8s/deployment.yaml")), &dep); err != nil {
+		t.Fatalf("deployment.yaml: %v", err)
+	}
+	var env map[string]deploymentEnv
+	for _, c := range dep.Spec.Template.Spec.Containers {
+		if c.Name != "netweather" {
+			continue
+		}
+		env = make(map[string]deploymentEnv, len(c.Env))
+		for _, e := range c.Env {
+			env[e.Name] = e
+		}
+	}
+	if len(env) == 0 {
+		t.Fatal("netweather container not found")
+	}
+
+	got := map[string]string{}
+	for _, line := range strings.Split(readRepoFile(t, "deploy/arm/.env.example"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Fatalf("env example line %q has no value", line)
+		}
+		got[key] = val
+	}
+	for name, spec := range env {
+		val, ok := got[name]
+		if !ok {
+			t.Errorf("arm env example is missing %s", name)
+			continue
+		}
+		if spec.ValueFrom.SecretKeyRef.Name != "" {
+			if val != "" {
+				t.Errorf("%s = %q in the example; secret values stay empty", name, val)
+			}
+			continue
+		}
+		if val != spec.Value {
+			t.Errorf("%s = %q, want the deployment value %q", name, val, spec.Value)
+		}
+	}
+	raw := readRepoFile(t, "deploy/arm/.env.example")
+	for _, name := range []string{"NETWEATHER_DAILY_MB", "NETWEATHER_TOR_DAILY_MB"} {
+		if got[name] != "COPY_FROM_LIVE" {
+			t.Errorf("%s = %q, want an explicit COPY_FROM_LIVE assignment", name, got[name])
+		}
+	}
+	if !strings.Contains(raw, "Copy both values from the live deployment") {
+		t.Error("env example does not say the budget values come from the live deployment")
+	}
+	if got["NETWEATHER_METRICS"] != "true" {
+		t.Fatalf("NETWEATHER_METRICS = %q, want true", got["NETWEATHER_METRICS"])
+	}
+}
+
+func TestMigrationRunbookUsesLiveEnvAndRealRSS(t *testing.T) {
+	t.Parallel()
+
+	doc := readRepoFile(t, "docs/MIGRATION_ARM.md")
+	for _, want := range []string{
+		"k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather",
+		"get deploy netweather -o jsonpath",
+		"envFrom",
+		"measure-rss.sh",
+		"NETWEATHER_DAILY_MB=6144",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("runbook missing %q", want)
+		}
+	}
+	if strings.Contains(doc, "binary defaults stay in force") {
+		t.Error("runbook still says the binary defaults stay in force")
+	}
+	if strings.Contains(doc, "base64 -d") {
+		t.Error("runbook prints a secret by decoding it to the terminal")
+	}
+}
+
+func TestExportLiveEnvHidesSecretsAndCompareChecksValues(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join("..", "..", "deploy", "arm")
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "kubectl")
+	if err := os.WriteFile(fake, []byte(`#!/bin/bash
+set -euo pipefail
+joined="$*"
+if [[ "$joined" == *'containers[0].env[*]'* ]]; then
+  printf '%b\n' 'NETWEATHER_DAILY_MB\t6144\t\t\t\t\t'
+  printf '%b\n' 'NETWEATHER_FEEDS\t\t\t\t\t\t'
+  printf '%b\n' 'NETWEATHER_UI_TOKEN\t\tnetweather-auth\ttoken\tfalse\t\t'
+  printf '%b\n' 'NETWEATHER_ATLAS_KEY\t\tmissing-secrets\tatlas-key\ttrue\t\t'
+  exit 0
+fi
+if [[ "$joined" == *'envFrom[*]'* ]]; then
+  printf '%b\n' 'live-settings\t'
+  printf '%b\n' '\tlive-secrets'
+  exit 0
+fi
+if [[ "$joined" == *'get configmap live-settings'* ]]; then
+  printf '%b\n' 'NETWEATHER_METRICS\ttrue'
+  exit 0
+fi
+if [[ "$joined" == *'get secret live-secrets'* && "$joined" == *'range'* ]]; then
+  printf 'NETWEATHER_RADAR_TOKEN\n'
+  exit 0
+fi
+if [[ "$joined" == *'get secret netweather-auth'* ]]; then
+  printf '%s' "$(printf '%s' 'super-secret-token-value' | base64 -w 0)"
+  exit 0
+fi
+if [[ "$joined" == *'get secret live-secrets'* ]]; then
+  printf '%s' "$(printf '%s' 'radar-secret-value' | base64 -w 0)"
+  exit 0
+fi
+if [[ "$joined" == *'get secret missing-secrets'* ]]; then
+  echo "not found" >&2
+  exit 1
+fi
+echo "unexpected kubectl: $joined" >&2
+exit 1
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	private := filepath.Join(dir, "live.env")
+	public := filepath.Join(dir, "public.txt")
+	cmd := exec.Command(filepath.Join(root, "export-live-env.sh"), private, public)
+	cmd.Env = append(os.Environ(), "KUBECTL="+fake, "KUBECONFIG="+filepath.Join(dir, "unused"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("export: %v\n%s", err, out)
+	}
+	if strings.Contains(string(out), "super-secret-token-value") || strings.Contains(string(out), "radar-secret-value") {
+		t.Fatalf("export printed a secret:\n%s", out)
+	}
+	priv := readFile(t, private)
+	pub := readFile(t, public)
+	if strings.Contains(pub, "super-secret-token-value") || strings.Contains(pub, "radar-secret-value") {
+		t.Fatalf("public report contains a secret:\n%s", pub)
+	}
+	for _, want := range []string{"NETWEATHER_DAILY_MB=6144", "NETWEATHER_FEEDS=", "NETWEATHER_METRICS=true", "NETWEATHER_UI_TOKEN=super-secret-token-value", "NETWEATHER_RADAR_TOKEN=radar-secret-value"} {
+		if !strings.Contains(priv, want) {
+			t.Errorf("private env missing %q\n%s", want, priv)
+		}
+	}
+	if strings.Contains(priv, "NETWEATHER_ATLAS_KEY=") {
+		t.Errorf("absent optional secret was written into the private env:\n%s", priv)
+	}
+	if !strings.Contains(pub, "literal\tNETWEATHER_DAILY_MB\t6144") || !strings.Contains(pub, "absent\tNETWEATHER_ATLAS_KEY") {
+		t.Fatalf("public report = %s", pub)
+	}
+
+	host := filepath.Join(dir, "host.env")
+	if err := os.WriteFile(host, []byte(priv+"NETWEATHER_IMAGE=ghcr.io/greg-2600/netweather@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmp := exec.Command(filepath.Join(root, "compare-live-env.sh"), public, host)
+	if out, err := cmp.CombinedOutput(); err != nil {
+		t.Fatalf("compare matching env: %v\n%s", err, out)
+	}
+
+	bad := filepath.Join(dir, "bad.env")
+	if err := os.WriteFile(bad, []byte(strings.Replace(priv, "NETWEATHER_DAILY_MB=6144", "NETWEATHER_DAILY_MB=2048", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badCmp := exec.Command(filepath.Join(root, "compare-live-env.sh"), public, bad)
+	out, err = badCmp.CombinedOutput()
+	if err == nil {
+		t.Fatal("compare accepted the binary default over the live budget")
+	}
+	if !strings.Contains(string(out), "NETWEATHER_DAILY_MB") {
+		t.Fatalf("compare output = %s", out)
+	}
+	if strings.Contains(string(out), "super-secret-token-value") {
+		t.Fatalf("compare printed a secret:\n%s", out)
+	}
+
+	db := filepath.Join(dir, "netweather.db")
+	if err := os.WriteFile(db, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(db, 50<<20); err != nil {
+		t.Fatal(err)
+	}
+	status := filepath.Join(dir, "status")
+	if err := os.WriteFile(status, []byte("VmRSS:\t35000 kB\nRssAnon:\t16000 kB\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	measure := exec.Command(filepath.Join(root, "measure-rss.sh"), "1", db)
+	measure.Env = append(os.Environ(), "PROC_STATUS="+status)
+	if out, err := measure.CombinedOutput(); err != nil {
+		t.Fatalf("measure within limit: %v\n%s", err, out)
+	}
+	over := filepath.Join(dir, "over")
+	if err := os.WriteFile(over, []byte("VmRSS:\t400000 kB\nRssAnon:\t16000 kB\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	measure = exec.Command(filepath.Join(root, "measure-rss.sh"), "1", db)
+	measure.Env = append(os.Environ(), "PROC_STATUS="+over)
+	if err := measure.Run(); err == nil {
+		t.Fatal("measure accepted RSS over 384 MB")
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestArmComposeFitsTheSmallHost(t *testing.T) {
+	t.Parallel()
+
+	var compose struct {
+		Services map[string]struct {
+			Image       string `yaml:"image"`
+			MemLimit    string `yaml:"mem_limit"`
+			NetworkMode string `yaml:"network_mode"`
+			EnvFile     any    `yaml:"env_file"`
+			Ports       []any  `yaml:"ports"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/arm/docker-compose.yml")), &compose); err != nil {
+		t.Fatalf("docker-compose.yml: %v", err)
+	}
+	for _, name := range []string{"netweather", "tor", "caddy"} {
+		svc, ok := compose.Services[name]
+		if !ok {
+			t.Fatalf("missing service %s", name)
+		}
+		if svc.MemLimit == "" {
+			t.Errorf("%s has no mem_limit", name)
+		}
+		if strings.Contains(strings.ToLower(svc.Image), "postgres") {
+			t.Errorf("%s uses postgres; the application stores SQLite", name)
+		}
+	}
+	if compose.Services["tor"].NetworkMode != "service:netweather" {
+		t.Fatalf("tor network_mode = %q, want the pod-style shared namespace", compose.Services["tor"].NetworkMode)
+	}
+	if compose.Services["netweather"].EnvFile == nil {
+		t.Fatal("netweather does not read the host env file")
+	}
+	if !strings.Contains(compose.Services["caddy"].Image, "@sha256:") {
+		t.Fatalf("caddy image %q is not digest pinned", compose.Services["caddy"].Image)
+	}
+	for _, port := range compose.Services["netweather"].Ports {
+		if strings.Contains(fmt.Sprint(port), "0.0.0.0:2600") {
+			t.Fatalf("app publishes 2600 on all interfaces: %v", port)
+		}
+	}
+	caddyfile := readRepoFile(t, "deploy/arm/Caddyfile")
+	if !strings.Contains(caddyfile, "netweather.westcountytech.com") {
+		t.Fatal("Caddyfile does not serve the production host")
+	}
+	if strings.Contains(caddyfile, "rate_limit") {
+		t.Fatal("Caddyfile adds an edge rate limit the k3s ingress does not have")
+	}
+}
+
+func TestAzureDeploySelectsK3sOrArm(t *testing.T) {
+	t.Parallel()
+
+	raw := readRepoFile(t, ".github/workflows/deploy-azure.yml")
+	for _, want := range []string{
+		"environment: azure-production",
+		"vars.DEPLOY_TARGET || 'azure-k3s'",
+		"azure-k3s",
+		"azure-arm",
+		"AZURE_ARM_VM_NAME",
+		"deploy/arm/deploy.sh",
+		"https://netweather.westcountytech.com/healthz",
+		"contents: read",
+		"id-token: write",
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("deploy-azure.yml lacks %q", want)
+		}
+	}
+	if strings.Contains(raw, "secrets.") {
+		t.Error("deploy-azure.yml reads a GitHub secret; OIDC uses repository variables")
+	}
+	if strings.Count(raw, "az vm run-command invoke") != 2 {
+		t.Fatalf("run-command invocations = %d, want one per target", strings.Count(raw, "az vm run-command invoke"))
+	}
+	remote := readRepoFile(t, "deploy/arm/deploy.sh")
+	for _, want := range []string{"rollback", "prune_repo", "pre-migration", "/healthz", "deploy: OK"} {
+		if !strings.Contains(remote, want) {
+			t.Errorf("deploy.sh lacks %q", want)
+		}
+	}
+	bootstrap := readRepoFile(t, "deploy/arm/bootstrap.sh")
+	for _, want := range []string{"1024", "2048", "ufw allow 80/tcp", "ufw allow 443/tcp"} {
+		if !strings.Contains(bootstrap, want) {
+			t.Errorf("bootstrap.sh lacks %q", want)
+		}
+	}
+	if strings.Contains(bootstrap, "az vm delete") || strings.Contains(bootstrap, "public-ip") {
+		t.Error("bootstrap must not move the public IP or delete a VM")
 	}
 }

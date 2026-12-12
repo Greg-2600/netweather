@@ -87,6 +87,9 @@ empty string to leave the pod free to schedule on any node.
   credentials.
 - `.github/workflows/uptime.yml`: scheduled public `/healthz` check every 15
   minutes with no credentials.
+- `deploy/arm` and `docs/MIGRATION_ARM.md`: Docker Compose path for a single
+  1 GiB Arm VM. The k3s deploy stays the default until `DEPLOY_TARGET` is
+  `azure-arm`. This module does not create that VM.
 
 The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
 The Helm chart in `deploy/helm/netweather` is a reference renderer of the same

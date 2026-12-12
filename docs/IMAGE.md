@@ -209,7 +209,7 @@ Cheap for a Go project, and expected of a tool that asks people to run it:
 
 | Item | Tooling | Status |
 |---|---|---|
-| Multi-arch build | `docker buildx` — `linux/amd64`, `linux/arm64` | **Implemented:** `.github/workflows/release.yml`, on every `v*` tag |
+| Multi-arch build | `docker buildx` — `linux/amd64`, `linux/arm64` | **Implemented:** `.github/workflows/release.yml`, on every `v*` tag. CI also builds both platforms. The `arm64-smoke` job in `.github/workflows/ci.yml` boots the arm64 image on a native Arm runner and checks `/healthz`. |
 | Image signing | `cosign sign` on every release tag | **Implemented:** keyless, through GitHub OIDC |
 | SBOM | `syft` → attached as an attestation | **Implemented:** buildx attaches an SPDX SBOM, and the release job attests a syft SPDX file with `cosign attest` |
 | Provenance | SLSA build provenance via GitHub Actions | **Implemented:** `provenance: mode=max` on the pushed manifest list |
