@@ -599,6 +599,12 @@ changed between two images without it.
 
 ### Fixed
 
+- A long probe step no longer reads as `STALE` while it is still running. Probes
+  are now written to the store in small batches (25 probes or 5 seconds) with
+  each probe's real timestamp, so `last_probe_at`, the board's "last cycle"
+  line and the live stream advance throughout the step. Reference targets are
+  probed first, and a cancelled or budget-stopped step still saves the probes
+  it already measured.
 - `scripts/gen_fieldtrial_targets.py` now emits the same 408 service targets
   and `GET /robots.txt` paths as `config/fieldtrial-targets.yaml`, so
   regenerating the field-trial fleet no longer restores the Tor-hostile

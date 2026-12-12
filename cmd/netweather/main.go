@@ -4060,6 +4060,12 @@ func probeLoop(ctx context.Context, lg *logging.Logger, ag *agent.Agent, changes
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
+	// A long step now writes probes as it goes. Refresh the board after each
+	// successful flush, not only when the whole step ends.
+	if changes != nil {
+		ag.Flushed = func(int) { changes.Notify() }
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
