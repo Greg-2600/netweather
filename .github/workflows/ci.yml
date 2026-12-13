@@ -279,18 +279,23 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          cp deploy/arm/docker-compose.yml deploy/arm/Caddyfile "$work/"
+          cp deploy/arm/docker-compose.yml "$work/"
           cp deploy/arm/.env.example "$work/.env"
           # env_file is .env beside the compose file. --env-file feeds interpolation.
           docker compose --env-file "$work/.env" -f "$work/docker-compose.yml" config >/dev/null
 
-      - name: caddyfile parses
-        run: |
-          set -euo pipefail
-          docker run --rm \
-            -v "$PWD/deploy/arm/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb \
-            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          # The app must bind loopback and the private VNet address, never 0.0.0.0.
+          rendered="$(docker compose --env-file "$work/.env" -f "$work/docker-compose.yml" config)"
+          grep -F 'host_ip: 127.0.0.1' <<<"$rendered"
+          grep -F 'host_ip: 10.240.1.5' <<<"$rendered"
+          if grep -F 'host_ip: 0.0.0.0' <<<"$rendered"; then
+            echo "arm compose publishes 2600 on all interfaces"
+            exit 1
+          fi
+          if grep -Eq '^  caddy:' <<<"$rendered"; then
+            echo "arm compose still has a caddy service; TLS is terminated on the main VM"
+            exit 1
+          fi
 
   # The network-plane suite (QUALITY.md 5.5). Separate from the image smoke
   # test because it builds real networks, runs a second app on an internal

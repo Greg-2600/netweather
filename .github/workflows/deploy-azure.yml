@@ -69,7 +69,7 @@ jobs:
           esac
 
       - name: sign in with OIDC
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94c3a4c4c906 # v3.1.0
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -169,7 +169,6 @@ jobs:
           app_ref="ghcr.io/greg-2600/netweather@${APP_DIGEST}"
           tor_ref="ghcr.io/greg-2600/netweather-tor@${TOR_DIGEST}"
           compose_b64="$(base64 -w 0 deploy/arm/docker-compose.yml)"
-          caddy_b64="$(base64 -w 0 deploy/arm/Caddyfile)"
 
           script="$(mktemp)"
           trap 'rm -f "$script"' EXIT
@@ -179,7 +178,6 @@ jobs:
             printf 'export APP_REF=%q\n' "$app_ref"
             printf 'export TOR_REF=%q\n' "$tor_ref"
             printf 'export COMPOSE_B64=%q\n' "$compose_b64"
-            printf 'export CADDY_B64=%q\n' "$caddy_b64"
             cat deploy/arm/deploy.sh
           } > "$script"
 
