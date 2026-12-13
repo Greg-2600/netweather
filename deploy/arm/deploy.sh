@@ -1,6 +1,10 @@
 #!/bin/bash
 # Runs on the ARM VM via az vm run-command. The workflow prepends VERSION,
-# APP_REF, TOR_REF, COMPOSE_B64, and CADDY_B64. Prints no secret values.
+# APP_REF, TOR_REF, and COMPOSE_B64. Prints no secret values.
+#
+# TLS is terminated by the Caddy edge on the main VM and forwarded over the
+# VNet to this host's private address, so the public health check resolves
+# normally and this script only ever reads the host .env, never prints it.
 
 set -euo pipefail
 
@@ -11,7 +15,6 @@ set -euo pipefail
 INSTALL_DIR="${INSTALL_DIR:-/opt/netweather}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:2600/healthz}"
 PUBLIC_URL="${PUBLIC_URL:-https://netweather.westcountytech.com/healthz}"
-PUBLIC_HOST="${PUBLIC_HOST:-netweather.westcountytech.com}"
 
 pinned() {
   local ref="$1"
@@ -90,7 +93,7 @@ curl_local() {
 }
 
 curl_public() {
-  curl -fsS --max-time 20 --resolve "${PUBLIC_HOST}:443:127.0.0.1" "$PUBLIC_URL"
+  curl -fsS --max-time 20 "$PUBLIC_URL"
 }
 
 wait_local_version() {
@@ -129,39 +132,6 @@ wait_local_status() {
   return 1
 }
 
-restore_backup() {
-  local newest="" newest_ts="" path base ts db
-  shopt -s nullglob
-  for path in "${INSTALL_DIR}/data"/netweather.db.pre-migration-v*.db; do
-    base="$(basename "$path")"
-    ts="$(printf '%s' "$base" | sed -n 's/^netweather\.db\.pre-migration-v[0-9][0-9]*-\([0-9]\{8\}T[0-9]\{6\}Z\)\.db$/\1/p')"
-    if [[ -z "$ts" || -z "$before_stamp" ]]; then
-      continue
-    fi
-    if [[ "$ts" < "$before_stamp" ]]; then
-      continue
-    fi
-    if [[ -z "$newest_ts" || "$ts" > "$newest_ts" ]]; then
-      newest="$path"
-      newest_ts="$ts"
-    fi
-  done
-  shopt -u nullglob
-  if [[ -z "$newest" ]]; then
-    echo "deploy: no pre-migration backup from this attempt"
-    return 0
-  fi
-  db="${INSTALL_DIR}/data/netweather.db"
-  echo "deploy: restoring pre-migration backup"
-  rm -f "${db}-wal" "${db}-shm"
-  if [[ -f "$db" ]]; then
-    mv "$db" "${db}.failed-${before_stamp}"
-  fi
-  cp "$newest" "$db"
-  chown 65532:65532 "$db"
-  chmod 600 "$db"
-}
-
 prune_repo() {
   local repo="$1"
   local id
@@ -183,7 +153,6 @@ compose() {
 
 prev_app="$(read_key NETWEATHER_IMAGE)"
 prev_tor="$(read_key NETWEATHER_TOR_IMAGE)"
-before_stamp=""
 
 rollback() {
   if ! pinned "$prev_app" netweather; then
@@ -198,7 +167,6 @@ rollback() {
   fi
   echo "deploy: rolling back to the previous digest"
   compose stop netweather tor || true
-  restore_backup
   set_key NETWEATHER_IMAGE "$prev_app"
   set_key NETWEATHER_TOR_IMAGE "$prev_tor"
   compose up -d --force-recreate --remove-orphans
@@ -217,8 +185,12 @@ fail() {
 }
 
 install -d -m 0750 "$INSTALL_DIR"
+# The deploy never rewrites database files. It only creates ./data when the
+# host bootstrap has not already done so.
+if [[ ! -d "${INSTALL_DIR}/data" ]]; then
+  install -d -m 0700 -o 65532 -g 65532 "${INSTALL_DIR}/data"
+fi
 write_payload "${INSTALL_DIR}/docker-compose.yml" "${COMPOSE_B64:-}"
-write_payload "${INSTALL_DIR}/Caddyfile" "${CADDY_B64:-}"
 
 echo "deploy: pulling ${VERSION}"
 set_key NETWEATHER_IMAGE "$APP_REF"
@@ -234,7 +206,6 @@ fi
 # applies forward-only SQLite migrations and writes a pre-migration backup
 # before it listens on /healthz.
 echo "deploy: starting ${VERSION}; migrations run as the process opens the database"
-before_stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 if ! compose up -d --force-recreate --remove-orphans; then
   fail "compose up failed"
 fi

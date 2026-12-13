@@ -1,8 +1,10 @@
 #!/bin/bash
 # Host bootstrap for the ARM production VM. Run as root on that VM.
 # Installs Docker and the compose plugin, a 1 to 2 GB swap file, and a host
-# firewall that accepts inbound 80 and 443 only. It does not move the public
-# IP, delete a VM, or start netweather. See docs/MIGRATION_ARM.md.
+# firewall that accepts inbound 2600 from the private VNet subnet only. This
+# VM has no public IP; the Caddy edge on the main VM terminates TLS and
+# proxies to it over the VNet. The script does not start netweather.
+# See docs/MIGRATION_ARM.md.
 
 set -euo pipefail
 
@@ -16,6 +18,7 @@ if [[ ! "$swap_size_mb" =~ ^[0-9]+$ ]] || ((swap_size_mb < 1024 || swap_size_mb 
   echo "bootstrap: SWAP_SIZE_MB must be an integer from 1024 to 2048" >&2
   exit 1
 fi
+subnet_cidr="${NETWEATHER_SUBNET_CIDR:-10.240.1.0/24}"
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -49,13 +52,11 @@ sysctl -p /etc/sysctl.d/99-swappiness.conf
 
 install -d -m 0750 /opt/netweather
 install -d -m 0700 /opt/netweather/data
-install -d -m 0755 /opt/netweather/caddy/data /opt/netweather/caddy/config
 chown 65532:65532 /opt/netweather/data
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "${script_dir}/docker-compose.yml" && -f "${script_dir}/Caddyfile" ]]; then
+if [[ -f "${script_dir}/docker-compose.yml" ]]; then
   install -m 0644 "${script_dir}/docker-compose.yml" /opt/netweather/docker-compose.yml
-  install -m 0644 "${script_dir}/Caddyfile" /opt/netweather/Caddyfile
 fi
 for helper in compare-live-env.sh measure-rss.sh export-live-env.sh; do
   if [[ -f "${script_dir}/${helper}" ]]; then
@@ -68,13 +69,13 @@ if [[ ! -f /opt/netweather/.env && -f "${script_dir}/.env.example" ]]; then
 fi
 
 # Last, so a dropped SSH session cannot skip Docker or swap. Inbound SSH is
-# closed here on purpose. Azure run-command does not need it. The Azure
-# network security group is unchanged.
+# closed here on purpose. Azure run-command does not need it. Only the private
+# VNet subnet may reach the app port; the Caddy edge on the main VM uses it.
+# The Azure network security group is unchanged.
 ufw default deny incoming
 ufw default allow outgoing
-ufw allow 80/tcp
-ufw allow 443/tcp
+ufw allow from "${subnet_cidr}" to any port 2600 proto tcp
 ufw --force enable
 
-echo "bootstrap: docker, ${swap_size_mb} MB swap, and firewall (80 and 443 only) are in place"
-echo "bootstrap: public IP move and VM deletion are not done; those wait for Greg"
+echo "bootstrap: docker, ${swap_size_mb} MB swap, and firewall (2600 from ${subnet_cidr} only) are in place"
+echo "bootstrap: the Caddy edge on the main VM terminates TLS; this host has no public IP"

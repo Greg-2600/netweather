@@ -903,13 +903,19 @@ exit 1
 		t.Fatalf("measure within limit: %v\n%s", err, out)
 	}
 	over := filepath.Join(dir, "over")
-	if err := os.WriteFile(over, []byte("VmRSS:\t400000 kB\nRssAnon:\t16000 kB\n"), 0o644); err != nil {
+	if err := os.WriteFile(over, []byte("VmRSS:\t700000 kB\nRssAnon:\t16000 kB\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	measure = exec.Command(filepath.Join(root, "measure-rss.sh"), "1", db)
 	measure.Env = append(os.Environ(), "PROC_STATUS="+over)
 	if err := measure.Run(); err == nil {
-		t.Fatal("measure accepted RSS over 384 MB")
+		t.Fatal("measure accepted RSS over the 600 MB gate")
+	}
+	// The gate is configurable, so a tight budget rejects the same process.
+	measure = exec.Command(filepath.Join(root, "measure-rss.sh"), "1", db)
+	measure.Env = append(os.Environ(), "PROC_STATUS="+status, "RSS_LIMIT_MB=20")
+	if err := measure.Run(); err == nil {
+		t.Fatal("measure ignored RSS_LIMIT_MB")
 	}
 }
 
@@ -929,6 +935,7 @@ func TestArmComposeFitsTheSmallHost(t *testing.T) {
 		Services map[string]struct {
 			Image       string `yaml:"image"`
 			MemLimit    string `yaml:"mem_limit"`
+			MemSwap     string `yaml:"memswap_limit"`
 			NetworkMode string `yaml:"network_mode"`
 			EnvFile     any    `yaml:"env_file"`
 			Ports       []any  `yaml:"ports"`
@@ -937,7 +944,10 @@ func TestArmComposeFitsTheSmallHost(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy/arm/docker-compose.yml")), &compose); err != nil {
 		t.Fatalf("docker-compose.yml: %v", err)
 	}
-	for _, name := range []string{"netweather", "tor", "caddy"} {
+	if _, ok := compose.Services["caddy"]; ok {
+		t.Fatal("arm compose has a caddy service; the Caddy edge lives on the main VM")
+	}
+	for _, name := range []string{"netweather", "tor"} {
 		svc, ok := compose.Services[name]
 		if !ok {
 			t.Fatalf("missing service %s", name)
@@ -949,26 +959,59 @@ func TestArmComposeFitsTheSmallHost(t *testing.T) {
 			t.Errorf("%s uses postgres; the application stores SQLite", name)
 		}
 	}
+	if got := compose.Services["netweather"].MemLimit; got != "640m" {
+		t.Errorf("netweather mem_limit = %q, want 640m", got)
+	}
+	if got := compose.Services["netweather"].MemSwap; got != "1280m" {
+		t.Errorf("netweather memswap_limit = %q, want 1280m", got)
+	}
+	if got := compose.Services["tor"].MemLimit; got != "128m" {
+		t.Errorf("tor mem_limit = %q, want 128m", got)
+	}
+	if got := compose.Services["tor"].MemSwap; got != "256m" {
+		t.Errorf("tor memswap_limit = %q, want 256m", got)
+	}
 	if compose.Services["tor"].NetworkMode != "service:netweather" {
 		t.Fatalf("tor network_mode = %q, want the pod-style shared namespace", compose.Services["tor"].NetworkMode)
 	}
 	if compose.Services["netweather"].EnvFile == nil {
 		t.Fatal("netweather does not read the host env file")
 	}
-	if !strings.Contains(compose.Services["caddy"].Image, "@sha256:") {
-		t.Fatalf("caddy image %q is not digest pinned", compose.Services["caddy"].Image)
+
+	wantPorts := map[string]bool{
+		"127.0.0.1:2600:2600":                              false,
+		"${NETWEATHER_PRIVATE_BIND:-10.240.1.5}:2600:2600": false,
+	}
+	for _, port := range compose.Services["netweather"].Ports {
+		got := fmt.Sprint(port)
+		if _, ok := wantPorts[got]; ok {
+			wantPorts[got] = true
+			continue
+		}
+		t.Errorf("unexpected netweather port %q", got)
+	}
+	for port, found := range wantPorts {
+		if !found {
+			t.Errorf("netweather does not publish %q", port)
+		}
 	}
 	for _, port := range compose.Services["netweather"].Ports {
 		if strings.Contains(fmt.Sprint(port), "0.0.0.0:2600") {
 			t.Fatalf("app publishes 2600 on all interfaces: %v", port)
 		}
 	}
-	caddyfile := readRepoFile(t, "deploy/arm/Caddyfile")
-	if !strings.Contains(caddyfile, "netweather.westcountytech.com") {
-		t.Fatal("Caddyfile does not serve the production host")
+}
+
+func TestAzureLoginPinIsTheReviewedTag(t *testing.T) {
+	t.Parallel()
+
+	const pin = "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906"
+	raw := readRepoFile(t, ".github/workflows/deploy-azure.yml")
+	if !strings.Contains(raw, "azure/login@"+pin+" # v3.1.0") {
+		t.Fatalf("deploy-azure.yml does not pin azure/login to %s (# v3.1.0)", pin)
 	}
-	if strings.Contains(caddyfile, "rate_limit") {
-		t.Fatal("Caddyfile adds an edge rate limit the k3s ingress does not have")
+	if strings.Contains(raw, "a641126d1b8aa4d1fa005f4f92df94c3a4c4c906") {
+		t.Fatal("deploy-azure.yml still has the mistyped azure/login pin")
 	}
 }
 
@@ -994,6 +1037,9 @@ func TestAzureDeploySelectsK3sOrArm(t *testing.T) {
 	if strings.Contains(raw, "secrets.") {
 		t.Error("deploy-azure.yml reads a GitHub secret; OIDC uses repository variables")
 	}
+	if strings.Contains(raw, "caddy") || strings.Contains(raw, "CADDY") {
+		t.Error("deploy-azure.yml still ships a Caddy artifact; TLS terminates on the main VM")
+	}
 	if strings.Count(raw, "az vm run-command invoke") != 2 {
 		t.Fatalf("run-command invocations = %d, want one per target", strings.Count(raw, "az vm run-command invoke"))
 	}
@@ -1003,8 +1049,11 @@ func TestAzureDeploySelectsK3sOrArm(t *testing.T) {
 			t.Errorf("deploy.sh lacks %q", want)
 		}
 	}
+	if strings.Contains(remote, "Caddyfile") || strings.Contains(remote, "CADDY_B64") {
+		t.Error("deploy.sh still writes or reads Caddy artifacts")
+	}
 	bootstrap := readRepoFile(t, "deploy/arm/bootstrap.sh")
-	for _, want := range []string{"1024", "2048", "ufw allow 80/tcp", "ufw allow 443/tcp"} {
+	for _, want := range []string{"1024", "2048", "ufw allow from", "port 2600"} {
 		if !strings.Contains(bootstrap, want) {
 			t.Errorf("bootstrap.sh lacks %q", want)
 		}
