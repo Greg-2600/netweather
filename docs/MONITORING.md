@@ -10,7 +10,8 @@ netweather serves Prometheus text on `/metrics` on the same listener as
 `NETWEATHER_METRICS=true` and requires `Authorization: Bearer <token>`.
 
 The metrics are fleet-level aggregates only. There are no per-target labels, so
-a scrape cannot multiply cardinality or expose the target list.
+a scrape cannot multiply cardinality or expose the target list. Feed freshness
+carries only the feed name, never an event payload.
 
 Production layout after the k3s cutover:
 
@@ -82,6 +83,24 @@ The app metrics and the open-incident alert do not change:
 | `NetweatherDown` | `up{job="netweather"}` is 0, or the series is absent | 5m | Scrape target is down, the token was rejected, or metrics are disabled |
 | `NetweatherHealthzFailing` | blackbox probe of `/healthz` fails | 5m | The process is up but the public health document is not ok |
 | `NetweatherIncidentsOpenRising` | open incidents rose by at least 10 over the last hour | 15m | A sustained rise in open incidents; tune the threshold |
+| `NetweatherFeedStale` | `time() - netweather_feed_last_success_timestamp_seconds{job="netweather"} > 1800` | 10m | A configured feed has not succeeded for 30 minutes, so its evidence is stale |
+
+### Feed freshness
+
+The existing feed-state read is also exported, so a feed that silently stops
+answering can alert even when nobody opens `/feeds`.
+
+| Metric | Meaning |
+|---|---|
+| `netweather_feed_last_success_timestamp_seconds{feed}` | Unix time of that feed's last successful poll, or `0` if it has only ever failed |
+| `netweather_feed_consecutive_failures{feed}` | The current consecutive failure count |
+
+Rows come from the same `feed_state` read as the `/feeds` page and the API. A
+feed that has not run yet has no row and therefore no series. `/feeds` calls a
+feed stale after 30 minutes without a success; the alert above mirrors that
+default. If a feed has a slower `NETWEATHER_FEED_INTERVALS` override, widen the
+threshold to roughly three of that feed's intervals. The alerts only need the
+two metrics above; the scrape and token setup are unchanged.
 
 With k3s gone there is no kube-state-metrics
 `kube_deployment_status_replicas_available` series. The old
@@ -124,6 +143,8 @@ them use metrics that netweather actually exports and keep matching through the
 | Unmeasurable targets | `netweather_unmeasurable_targets{job="netweather"}` |
 | Targets by class | `netweather_targets_class{job="netweather"}` |
 | Top ASN share | `netweather_top_asn_share{job="netweather"}` |
+| Feed staleness | `time() - netweather_feed_last_success_timestamp_seconds{job="netweather"}` |
+| Feed consecutive failures | `netweather_feed_consecutive_failures{job="netweather"}` |
 
 ## Test locally
 

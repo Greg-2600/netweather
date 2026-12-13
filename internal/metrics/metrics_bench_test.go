@@ -44,6 +44,10 @@ func (b benchSource) FleetStats(context.Context, string) (store.FleetStats, erro
 	return b.fleet, nil
 }
 
+func (b benchSource) FeedStates(context.Context) ([]store.FeedState, error) {
+	return nil, nil
+}
+
 // BenchmarkHandler measures one complete Prometheus scrape. The source is
 // fixed so the numbers reflect only the exposition rendering.
 func BenchmarkHandler(b *testing.B) {
