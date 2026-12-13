@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- A bot challenge now names the wall's provider when the classifier's
+  signature identifies one (for example `Bot challenge (AWS WAF)`), and the
+  target page repeats the plain-language explanation and the first blocked
+  date below the state. The stored state stays `BLOCKED`; an unrecognised
+  challenge keeps the generic label, and a plain blocked result is unchanged.
 - The Atlas page, which is what a browser shows in place of `/incidents`,
   lists the five most recently closed incidents next to the open ones and
   links the incident Atom feed. When maintenance windows are configured it
