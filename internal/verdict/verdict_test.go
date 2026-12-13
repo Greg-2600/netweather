@@ -287,3 +287,44 @@ func TestBuildPassesTheFailureSpread(t *testing.T) {
 		t.Fatalf("verdict = %s (%s), want the spread-based LOCAL", got.Verdict, got.Detail)
 	}
 }
+
+func TestBuildCountsDownAndUnknownReferencesAsFailing(t *testing.T) {
+	t.Parallel()
+
+	now := base()
+	src := &fakeStore{
+		last: now.Add(-10 * time.Second),
+		// The reference set has two failures, one of each failing state, and
+		// only one healthy member. DESIGN.md §7.1 counts a reference group as
+		// failing when its state is DOWN or UNKNOWN, so this is LOCAL.
+		counts:    map[state.State]int{state.Up: 7},
+		reference: map[state.State]int{state.Up: 1, state.Down: 1, state.Unknown: 1},
+		history:   make([]float64, 28),
+	}
+
+	got := (&verdict.Builder{
+		Store: src, Vantage: "local", StartedAt: now.Add(-time.Hour),
+		Now: func() time.Time { return now },
+	}).Build(context.Background())
+	if got.Verdict != verdict.Local {
+		t.Fatalf("verdict = %s (%s), want LOCAL with 2 of 3 references failing", got.Verdict, got.Detail)
+	}
+	if !strings.Contains(got.Detail, "2 of 3 reference targets failing") {
+		t.Fatalf("detail = %q, want the reference counts", got.Detail)
+	}
+}
+
+func TestEvaluateFillsAMissingClockFromTheWallClock(t *testing.T) {
+	t.Parallel()
+
+	// A zero Now is filled from time.Now. A process that has never probed is
+	// STALE rather than STARTING, because the wall clock is much later than
+	// the zero StartedAt; this assertion holds at any real test time.
+	got := verdict.Evaluate(verdict.Inputs{})
+	if got.Verdict != verdict.Stale {
+		t.Fatalf("verdict = %s (%s), want STALE without a probe", got.Verdict, got.Detail)
+	}
+	if got.Detail != "no probe cycle has completed" {
+		t.Fatalf("detail = %q, want the no-cycle wording", got.Detail)
+	}
+}
