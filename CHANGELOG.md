@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- Sector and country group headers on the board and in the Atlas group table
+  now show a compact 30-day daily strip beside the current health percentage.
+  Each day is summed over the group's judged members from one daily batch read
+  for the page, using the same up/degraded/down rule and the same "no data"
+  cell as the target strip. `GET /sectors/{id}/history.csv` and
+  `GET /countries/{cc}/history.csv` download those days in the target CSV shape;
+  a group with no judged targets is 30 `no data` rows, and unmeasurable targets
+  stay out of the group history. Synthetic `other` and unknown-country buckets
+  have no export.
 - A target's 30-day daily uptime strip is now available as JSON at
   `GET /api/v1/targets/{id}/history`. It returns the same 30 UTC days as the
   target page and its CSV export, oldest first, from one daily rollup read:

@@ -726,6 +726,19 @@ body.auth {
   text-transform: none;
   font-weight: 500;
 }
+/* A compact 30-day strip in a group header. The cells use the target strip's
+   colour and state classes; the title carries the exact day without adding a
+   second tooltip implementation. */
+.sector-history {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  text-transform: none; font-weight: 500;
+}
+.sector-history-days { display: inline-flex; align-items: center; gap: 2px; }
+.sector-history .uptime-day {
+  display: block; flex: 0 0 auto;
+  width: 0.42rem; height: 0.85rem; border-radius: 1px;
+}
+.sector-history-csv { font-size: 0.68rem; font-weight: 500; color: var(--accent); }
 .up-collapse { margin-top: 0.6rem; }
 .up-collapse > summary {
   cursor: pointer; display: flex; align-items: center; gap: 0.45rem;

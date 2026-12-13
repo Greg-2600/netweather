@@ -98,6 +98,10 @@ func New(deps Deps) (http.Handler, error) {
 		}
 	}
 	mux.HandleFunc("/targets/", s.requireSession(http.HandlerFunc(s.handleTarget)).ServeHTTP)
+	// Sector and country group history exports. The HTML group strip lives on
+	// the board and Atlas group headers; only the CSV is a route of its own.
+	mux.HandleFunc("/sectors/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
+	mux.HandleFunc("/countries/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
 	mux.HandleFunc("/incidents", legacyPage(s.requireSession(http.HandlerFunc(s.handleIncidents))))
 	mux.HandleFunc("/incidents/", s.requireSession(http.HandlerFunc(s.handleIncident)).ServeHTTP)
 	// The Atom feed is the same list, not a legacy HTML page. A browser Accept
@@ -644,8 +648,14 @@ type groupView struct {
 	// (DESIGN.md §6.5).
 	Learning      string
 	LearningTitle string
-	Down          int
-	Blocked       int
+	// History is the group's 30-day daily strip, summed over its members from
+	// one daily read. Empty means this lens is not a sector or country, the
+	// group is synthetic, or the read is not configured/failed. HistoryHref is
+	// the matching CSV export.
+	History     []uptimeDayView
+	HistoryHref string
+	Down        int
+	Blocked     int
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -1280,6 +1290,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
 	s.annotateScopeLearning(ctx, groups, params.Group)
+	s.annotateGroupHistory(ctx, groups, params.Group)
 
 	// Comfortable tiles are large, so each group shows one page at a time
 	// (DESIGN.md §10.2). The paging links carry every other view control.

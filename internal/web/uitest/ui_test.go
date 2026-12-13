@@ -521,6 +521,48 @@ func TestTargetDetailNavigation(t *testing.T) {
 	}
 }
 
+// groupHistoryBatch is the one daily batch read behind the board's sector and
+// country group strips.
+type groupHistoryBatch struct {
+	series map[string][]store.Rollup
+}
+
+func (f groupHistoryBatch) SeriesForTargets(context.Context, []string, string, string, time.Time, time.Time) (map[string][]store.Rollup, error) {
+	return f.series, nil
+}
+
+func TestBoardGroupDailyHistoryStrip(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	label := day.Format("2006-01-02") + " UTC, up, 100.0%"
+	h := newHarnessWithDeps(t, fixture(), func(deps *web.Deps) {
+		deps.SeriesBatch = groupHistoryBatch{series: map[string][]store.Rollup{
+			"1": {{Bucket: day, N: 4, Up: 4}},
+		}}
+	})
+	h.login(t)
+
+	expect := playwright.NewPlaywrightAssertions(5000)
+	banking := h.page.Locator(`[data-sector="financial/banking"]`)
+	strip := banking.Locator(`[data-testid="sector-history"]`)
+	if err := expect.Locator(strip).ToBeVisible(); err != nil {
+		t.Fatalf("sector history strip: %v", err)
+	}
+	if err := expect.Locator(strip.Locator(`[data-testid="sector-history-day"]`)).ToHaveCount(30); err != nil {
+		t.Fatalf("sector history cells: %v", err)
+	}
+	cell := strip.Locator(`[data-date="` + day.Format("2006-01-02") + `"]`)
+	if err := expect.Locator(cell).ToHaveAttribute("title", label); err != nil {
+		t.Fatal(err)
+	}
+	csv := banking.Locator(`[data-testid="sector-history-csv"]`)
+	if err := expect.Locator(csv).ToHaveAttribute("href", "/sectors/financial/banking/history.csv"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // uptimeStripSeries is the daily and hourly rollups behind the target strip.
 type uptimeStripSeries struct {
 	byResolution map[string][]store.Rollup
