@@ -18,13 +18,11 @@ queue above)
 ## Next (ready to pick)
 
 Each row is offline-testable and needs no new dependency, cloud resource, or
-live paid API. The first three need no schema change; the last is larger and
+live paid API. The first needs no schema change; the last is larger and
 starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Feed freshness on `/metrics` | `/feeds` already marks a silent feed stale, but Prometheus cannot alert on it. | `netweather_feed_last_success_timestamp_seconds{feed}` and `netweather_feed_consecutive_failures{feed}` come from the existing feed-state read; a never-polled feed is `0`; offline metrics tests and `docs/MONITORING.md` cover it. |
-| Target history as JSON | The 30-day daily strip and its CSV are for people; an API client has no equivalent. | `GET /api/v1/targets/{id}/history` returns the same 30 UTC days as the page and CSV, with `404` for an unknown id and 30 `no data` rows for an empty history; `docs/API.md`, the capabilities list, and offline tests cover it. |
 | Sector and country daily history | Per-target history exists, but a group page shows only the current health percentage. | A group page shows a 30-day strip and a matching `/sectors/{id}/history.csv`, from one daily read per group, with `no data` for missing days; no schema change; offline tests cover a group with no judged targets. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -55,7 +53,8 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines, DNS divergence, certificate pins, and the operational
+Azure, Atlas, RIS Live), incident timelines, DNS divergence, certificate pins,
+the target daily history API and CSV, feed freshness metrics, and the operational
 CLI (seed, export, doctor, backup, debug bundle). Containers: hardened release
 image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy cadence. UI:
 board, world, corridors, coverage, incidents, feeds status, and a FinViz-style

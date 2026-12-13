@@ -20,6 +20,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/targets/{id}/disable` | **implemented** - stops probing one target at runtime; the row and history stay |
 | `GET /api/v1/targets/{id}` | **implemented** - one target with its current state |
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
+| `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
@@ -218,7 +219,7 @@ Auth: bearer.
     "auth": "bearer",
     "schema_version": 32,
     "egress": {"used_bytes": 1048576, "limit_bytes": 2147483648, "exhausted": false},
-    "capabilities": ["health", "meta", "logs", "board", "targets", "control", "probes", "series", "incidents", "annotations", "maintenance_windows", "scopes", "anomalies", "coverage", "selfcheck", "export", "events", "feeds", "debug", "coverage_history", "trace", "corridors", "ihi", "target_control"],
+    "capabilities": ["health", "meta", "logs", "board", "targets", "control", "probes", "series", "target_history", "incidents", "annotations", "maintenance_windows", "scopes", "anomalies", "coverage", "selfcheck", "export", "events", "feeds", "debug", "coverage_history", "trace", "corridors", "ihi", "target_control"],
     "ring": {"records": 128, "capacity": 2000}
   },
   "meta": {"request_id": "9f2c1a7b4e8d0356"}
@@ -618,6 +619,35 @@ The body is the 30 UTC days behind that page's daily strip, oldest first, from t
 `state` is the strip's own rule. Up means every judged observation was up or degraded. Degraded means some were down and at least half were up or degraded. Down means fewer than half were up or degraded. A day with no judged observations, or outside the one-year daily retention, is `no data` and is never written as up. An empty history is still those 30 days, each `no data`, not an empty file and not an error.
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when historical uptime is not configured, the target cannot be read, or the daily read fails. Those failures use the same sentences as the target page and do not return a CSV of zeros. The target page links here, next to the daily strip, as `Download the 30-day daily history (CSV)`.
+
+### 6.10.2 `GET /api/v1/targets/{id}/history` — stable
+
+Auth: bearer. The same 30 UTC days behind the target page's daily strip and the CSV export above, as JSON, oldest first. It is a script-friendly form of the strip, not a replacement for the raw `/series` buckets.
+
+```json
+{
+  "data": [
+    {"date": "2026-11-13", "judged": 0, "up": 0, "degraded": 0, "down": 0,
+     "state": "no data"},
+    {"date": "2026-12-12", "judged": 5, "up": 4, "degraded": 1, "down": 0,
+     "state": "up"}
+  ],
+  "meta": {"request_id": "…", "count": 30}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `date` | UTC day, `YYYY-MM-DD` |
+| `judged` | `up + degraded + down`. Unknown, blocked, and missing observations are excluded |
+| `up`, `degraded`, `down` | Judged observations in each state that day |
+| `state` | `up`, `degraded`, `down`, or `no data`, using the strip's own rule |
+
+- The response always has 30 rows, including days the daily rollup did not return. A known target with no history is 30 `no data` rows, not an empty list.
+- The current UTC day is excluded, matching the closed days the strip draws. The read is one daily series query over the trailing 30 days; it does not scan the raw probe table or issue a query per day.
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` for an unknown target. `503` when the probe history reader is not configured, the target cannot be read, or the daily read fails.
+- `/api/v1/meta` advertises `target_history` when this reader is wired.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

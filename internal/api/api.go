@@ -541,6 +541,7 @@ func (s *server) capabilitiesFor() []string {
 	add(d.Control != nil, "control")
 	add(d.Probes != nil, "probes")
 	add(d.Probes != nil, "series")
+	add(d.Probes != nil, "target_history")
 	add(d.Incidents != nil, "incidents")
 	add(d.Annotator != nil, "annotations")
 	add(d.Maintenance != nil, "maintenance_windows")
@@ -1056,6 +1057,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.serveSeries(w, r, id)
+	case "history":
+		s.serveTargetHistory(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}

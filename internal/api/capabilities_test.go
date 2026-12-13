@@ -68,10 +68,17 @@ func TestCapabilitiesAreRuntimeTruth(t *testing.T) {
 			t.Errorf("bare instance is missing %q: %v", want, bare)
 		}
 	}
-	for _, want := range []string{"trace", "target_control", "incidents", "feeds", "export", "debug"} {
+	for _, want := range []string{"trace", "target_control", "incidents", "feeds", "export", "debug", "target_history"} {
 		if hasCapability(bare, want) {
 			t.Errorf("bare instance advertises %q it does not serve: %v", want, bare)
 		}
+	}
+
+	// The history reader is the same one that serves probes and series, and
+	// /meta must name the history surface only when that reader is wired.
+	withHistory := metaCapabilities(t, api.Deps{Probes: &historyProbes{}})
+	if !hasCapability(withHistory, "target_history") {
+		t.Errorf("target history is wired but not advertised: %v", withHistory)
 	}
 
 	// Trace is advertised only with the reader, the resolver, and the opt-in.
