@@ -1,9 +1,29 @@
-# Deploy netweather on Azure with k3s
+# Deploy netweather on Azure
 
-This directory contains a small Terraform module and Kubernetes manifests for a
-two node k3s deployment. Terraform creates a resource group, a virtual network,
-a subnet, a network security group, one public IP address, and two Linux VMs.
-The first VM is the k3s server and the second VM is a k3s agent. Cloud init
+Production now runs netweather and Tor in Docker Compose on the Arm VM
+`netweather-agent-1` (`Standard_B2pts_v2`, private `10.240.1.5`, **no public
+IP**). TLS is not terminated on that host. A Caddy edge proxy on the main VM
+`netweather` terminates TLS for `netweather.westcountytech.com` and forwards
+plain HTTP to `10.240.1.5:2600` over `netweather-vnet` / `netweather-subnet`;
+the NSG default `AllowVnetInBound` rule already allows that hop, so no NSG
+change is needed. Prometheus also runs in Compose on the main VM and scrapes
+`10.240.1.5:2600/metrics` with the bearer token, keeping `job="netweather"`
+and adding `namespace="netweather"` so the existing alerts keep matching.
+The Caddy and Prometheus compose stacks live in the **oobir** repo under
+`deploy/azure-compose`.
+
+After cutover the deploy workflow targets the Arm host:
+
+- `DEPLOY_TARGET=azure-arm`
+- `AZURE_ARM_VM_NAME=netweather-agent-1`
+
+The k3s manifests in `deploy/k8s` stay in this repository for rollback. The
+k3s material below remains the rollback path and the historical design.
+
+The rest of this directory contains a small Terraform module and Kubernetes
+manifests for a two node k3s deployment. Terraform creates a resource group, a
+virtual network, a subnet, a network security group, one public IP address, and
+two Linux VMs. The first VM is the k3s server and the second VM is a k3s agent. Cloud init
 installs k3s on both nodes and the server applies the manifests. There is no
 Azure Kubernetes Service control plane and no managed Kubernetes service.
 
@@ -87,9 +107,11 @@ empty string to leave the pod free to schedule on any node.
   credentials.
 - `.github/workflows/uptime.yml`: scheduled public `/healthz` check every 15
   minutes with no credentials.
-- `deploy/arm` and `docs/MIGRATION_ARM.md`: Docker Compose path for a single
-  1 GiB Arm VM. The k3s deploy stays the default until `DEPLOY_TARGET` is
-  `azure-arm`. This module does not create that VM.
+- `deploy/arm` and `docs/MIGRATION_ARM.md`: the production Docker Compose
+  path on the existing 1 GiB Arm VM `netweather-agent-1`. It runs netweather
+  plus Tor with no public IP; the main-VM Caddy edge terminates TLS. This
+  module does not create that VM. The k3s deploy is the rollback path until
+  the k3s server is deleted.
 
 The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
 The Helm chart in `deploy/helm/netweather` is a reference renderer of the same

@@ -1,132 +1,118 @@
 # Monitoring
 
-This page covers Prometheus metrics, the ServiceMonitor and PrometheusRule that
-scrape and alert on them, and the independent public uptime check. It contains
-no token values.
+This page covers Prometheus metrics, where they are scraped now, and the
+independent public uptime check. It contains no token values.
 
 ## Overview
 
 netweather serves Prometheus text on `/metrics` on the same listener as
-`/healthz`: container port `2600`, named port `http`. The endpoint is enabled
-only when `NETWEATHER_METRICS=true` and requires
-`Authorization: Bearer <token>`.
+`/healthz`: port `2600`. The endpoint is enabled only when
+`NETWEATHER_METRICS=true` and requires `Authorization: Bearer <token>`.
 
 The metrics are fleet-level aggregates only. There are no per-target labels, so
-a scrape cannot multiply cardinality or expose the target list. The raw
-manifests in `deploy/k8s` are canonical; the Helm chart is not part of this
-deployment path.
+a scrape cannot multiply cardinality or expose the target list.
+
+Production layout after the k3s cutover:
+
+- **App host:** `netweather-agent-1`, Docker Compose, private `10.240.1.5`,
+  no public IP. `netweather` publishes 2600 on `127.0.0.1` and on the private
+  bind only.
+- **Monitoring host:** the main VM `netweather`. Prometheus runs in Compose
+  there (the stack lives in the **oobir** repo under `deploy/azure-compose`)
+  and scrapes the app over the VNet.
+- **TLS edge:** Caddy in the same main-VM Compose stack terminates TLS for
+  `netweather.westcountytech.com` and proxies to `10.240.1.5:2600`.
+
+The k8s `ServiceMonitor` and `PrometheusRule` in `deploy/k8s/monitoring` stay
+in this repository for rollback. They are no longer applied by production.
 
 ## Enable metrics
 
-Set `NETWEATHER_METRICS=true` on the `netweather` container. The raw manifest
-`deploy/k8s/deployment.yaml` already sets it.
+Set `NETWEATHER_METRICS=true` in the host `.env` on the Arm VM. The example
+`deploy/arm/.env.example` and the live deployment both set it.
 
-The deploy workflow only changes image tags with `kubectl set image`, so a
-changed manifest does not reach the live cluster by itself. A maintainer
-enables it on the running deployment:
+The deploy workflow only swaps pinned image digests, so an env change is a
+host edit followed by a restart:
 
 ```sh
-kubectl -n netweather set env deployment/netweather NETWEATHER_METRICS=true
-kubectl -n netweather rollout status deployment/netweather --timeout=180s
+cd /opt/netweather
+docker compose --env-file .env -f docker-compose.yml up -d --force-recreate
 ```
 
-The reference Helm chart does not enable metrics by default. If you install it,
-add `--set-string env.NETWEATHER_METRICS=true` (or set it under `env` in your
-values file).
+The reference Helm chart is a renderer only and is not part of production.
 
 ## Where the token comes from and how the scrape authenticates
 
-`/metrics` uses the same UI token as the rest of the authenticated surface. The
-token lives in the Kubernetes Secret `netweather-auth`, key `token`, in
-namespace `netweather`.
+`/metrics` uses the same UI token as the rest of the authenticated surface.
+After cutover the token is the `NETWEATHER_UI_TOKEN` value in
+`/opt/netweather/.env` on the Arm VM, mode 600. It is never committed and never
+printed.
 
-The ServiceMonitor references that Secret directly:
+Prometheus on the main VM reads that token from the compose secret/env for the
+monitoring stack and sends it as a bearer token. Configure the scrape as:
 
 ```yaml
-authorization:
-  type: Bearer
-  credentials:
-    name: netweather-auth
-    key: token
+scrape_configs:
+  - job_name: netweather
+    scheme: http
+    static_configs:
+      - targets: ["10.240.1.5:2600"]
+        labels:
+          namespace: netweather
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/netweather_ui_token
 ```
 
-The Prometheus Operator reads the Secret and writes the bearer token into the
-scrape configuration. There is no second copy of the token, and no token value
-belongs in a manifest, a test, or this repository.
+The `job` label is `netweather` (from `job_name`) and the static label
+`namespace=netweather` keeps the existing alert expressions and dashboards
+matching without edits. Do not put a token value in a manifest, a test, or
+this repository.
 
-## Apply the scrape objects
+If you keep a copy of the token for the monitoring stack, mount it as a file
+with mode 0400 owned by the Prometheus user and point `credentials_file` at it.
 
-**This is a maintainer step.** Applying these objects to the live cluster is not
-automated by this repository.
+## Alerts in the Compose layout
 
-Prerequisites:
-
-- The Prometheus Operator CRDs (`monitoring.coreos.com/v1`).
-- kube-state-metrics for the `kube_deployment_status_replicas_available` series.
-- A Prometheus that selects the `netweather` namespace and these objects. With
-  kube-prometheus-stack the Prometheus uses `serviceMonitorSelector` and
-  `ruleSelector` labels such as `release: <name>`, so add that label when
-  applying.
-
-```sh
-kubectl apply -f deploy/k8s/monitoring/servicemonitor.yaml \
-  -f deploy/k8s/monitoring/prometheusrule.yaml
-```
-
-Cloud init applies an explicit list of files from `deploy/k8s` and is not
-recursive, so it never applies `deploy/k8s/monitoring`.
-
-## Rotate the token without editing manifests
-
-Rotation is the same as the UI token rotation in
-[`SECRETS.md`](SECRETS.md). Create a new token, apply the Secret, and restart
-the pods:
-
-```sh
-new_token="$(openssl rand -hex 24)"
-sudo k3s kubectl -n netweather create secret generic netweather-auth \
-  --from-literal=token="$new_token" --dry-run=client -o yaml \
-  | sudo k3s kubectl apply -f -
-unset new_token
-sudo k3s kubectl -n netweather rollout restart deployment/netweather
-sudo k3s kubectl -n netweather rollout status deployment/netweather --timeout=180s
-```
-
-No manifest changes are needed. The Operator picks up the new Secret value and
-rewrites the scrape configuration. Expect `up == 0` for about a minute during
-the restart, which is shorter than the 5m alert delay.
-
-## Alerts
-
-`deploy/k8s/monitoring/prometheusrule.yaml` defines one group, `netweather`,
-with three alerts.
+The app metrics and the open-incident alert do not change:
 
 | Alert | Expression in words | For | Why |
 |---|---|---|---|
-| `NetweatherDown` | `up` for the job is 0, or the `up` series is absent | 5m | Scrape target is down, the token was rejected, metrics are disabled, or no ServiceMonitor is selected |
-| `NetweatherHealthzFailing` | available replicas for the deployment is 0 | 5m | The pod only counts as available while the `/healthz` readiness probe passes; needs kube-state-metrics |
-| `NetweatherIncidentsOpenRising` | open incidents rose by at least 10 over the last hour | 15m | A sustained rise in open incidents; the threshold is a starting point to tune |
+| `NetweatherDown` | `up{job="netweather"}` is 0, or the series is absent | 5m | Scrape target is down, the token was rejected, or metrics are disabled |
+| `NetweatherHealthzFailing` | blackbox probe of `/healthz` fails | 5m | The process is up but the public health document is not ok |
+| `NetweatherIncidentsOpenRising` | open incidents rose by at least 10 over the last hour | 15m | A sustained rise in open incidents; tune the threshold |
 
-The external uptime workflow is the independent check that does not depend on
-in-cluster scraping.
+With k3s gone there is no kube-state-metrics
+`kube_deployment_status_replicas_available` series. The old
+`NetweatherHealthzFailing` expression that read that series is replaced in the
+main-VM Compose stack by a blackbox exporter probe of
+`https://netweather.westcountytech.com/healthz` (or the private
+`http://10.240.1.5:2600/healthz`). Keep the same alert name, `for`, severity,
+and annotations so Alertmanager routing is unchanged.
+
+The k8s PrometheusRule still contains the kube-state-metrics form because the
+manifests are kept for rollback. Do not apply it after cutover.
 
 ## Independent uptime check
 
 `.github/workflows/uptime.yml` runs every 15 minutes and on
 `workflow_dispatch`. It makes one unauthenticated request to the public
 `https://netweather.westcountytech.com/healthz` URL and fails on any status
-other than 200. It uses no credentials, no checkout, and no third-party actions.
+other than 200. It uses no credentials, no checkout, and no third-party
+actions. This path still goes through the main-VM Caddy edge.
 
 Run it manually from Actions, then **uptime**, then **Run workflow**. GitHub
 emails the repository owners when a scheduled run fails. GitHub may delay
 scheduled runs, and scheduled workflows are paused after 60 days without
 repository activity. This check complements, but does not replace, the
-in-cluster alerts.
+in-Compose alerts.
 
 ## Dashboard / PromQL query set
 
 Use these queries in Grafana or another Prometheus-compatible dashboard. All of
-them use metrics that netweather actually exports.
+them use metrics that netweather actually exports and keep matching through the
+`job` and `namespace` labels above.
 
 | Panel | PromQL |
 |---|---|
@@ -141,7 +127,7 @@ them use metrics that netweather actually exports.
 
 ## Test locally
 
-You do not need production access to check the monitoring objects.
+You do not need production access to check the metric surface.
 
 Run the Go manifest tests:
 
@@ -149,8 +135,8 @@ Run the Go manifest tests:
 go test ./cmd/netweather/ -run 'Kubernetes|ServiceMonitor|Prometheus|Uptime'
 ```
 
-Validate the custom resources and the rules with kubeconform and promtool. The
-CRD schema location is the same one the `monitoring` CI job uses:
+Validate the rollback custom resources and rules with kubeconform and
+promtool. The CRD schema location is the same one the `monitoring` CI job uses:
 
 ```sh
 crd_catalog="https://raw.githubusercontent.com/datreeio/CRDs-catalog"
@@ -177,19 +163,16 @@ cp deploy/prometheus-tests/alerts_test.yaml "$tmp/"
 (cd "$tmp" && promtool check rules rules.yaml && promtool test rules alerts_test.yaml)
 ```
 
-For an optional kind or k3d check, set `NETWEATHER_METRICS=true`, create a local
-throwaway token with `openssl`, and send it with curl without echoing it:
+For a local scrape check, start the compose stack with a throwaway token and
+send it with curl without echoing it:
 
 ```sh
 LOCAL_TOKEN="$(openssl rand -hex 24)"
-kubectl -n netweather create secret generic netweather-auth \
-  --from-literal=token="$LOCAL_TOKEN" --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n netweather rollout restart deployment/netweather
-kubectl -n netweather rollout status deployment/netweather --timeout=180s
-kubectl -n netweather port-forward svc/netweather 2600:80 &
+NETWEATHER_UI_TOKEN="$LOCAL_TOKEN" NETWEATHER_METRICS=true \
+  docker compose -f compose.yaml up -d netweather
 sleep 3
 curl -fsS -H "Authorization: Bearer $LOCAL_TOKEN" http://127.0.0.1:2600/metrics | head
-kill %1
+docker compose -f compose.yaml down
 unset LOCAL_TOKEN
 ```
 
@@ -197,7 +180,7 @@ Never use the production token for a local check.
 
 ## What is not covered
 
-- A blackbox `Probe` for an in-cluster `/healthz` check is optional and needs a
-  blackbox exporter.
 - Alertmanager routing and notification policy are the maintainer's
   responsibility.
+- The blackbox exporter container lives in the main-VM Compose stack, not in
+  this repository.

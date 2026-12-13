@@ -1,19 +1,32 @@
-# Move production from k3s to one Arm VM
+# Move production from k3s to Docker Compose on the Arm VM
 
-This runbook is the cutover from the k3s cluster to one Azure VM,
-`Standard_B2pts_v2` (2 vCPU Arm, about 1 GiB of RAM, about 944 MB usable),
-running Docker Compose. DNS stays on `netweather.westcountytech.com`. The
-address `130.131.120.88` moves from the k3s server NIC to the Arm NIC, so the
-A record does not change.
+Production currently runs as a k3s pod on the Arm VM `netweather-agent-1`
+(`Standard_B2pts_v2`, 2 vCPU Arm, about 944 MB usable). The k3s server on the
+main VM `netweather` is being removed. This runbook moves the app to Docker
+Compose on `netweather-agent-1` and leaves TLS and monitoring on the main VM.
 
-Nothing in this repository creates the VM, moves the address, or deletes the
-k3s hosts. Two steps below are marked **Approval required from Greg** and are
-not part of the deploy workflow: moving `130.131.120.88`, and deleting the
-k3s VMs.
+The new shape:
 
-The deploy workflow keeps the `azure-production` approval gate. Until the
-repository variable `DEPLOY_TARGET` is `azure-arm`, a release still updates
-the k3s VM named `netweather` in `netweather-rg`.
+- `netweather-agent-1` runs `netweather` and one client-only `tor` sidecar in
+  Docker Compose. It has **no public IP** and uses the private address
+  `10.240.1.5`.
+- The main VM `netweather` keeps its public address `130.131.120.88`. A Caddy
+  edge proxy there (in the **oobir** repo, `deploy/azure-compose`) terminates
+  TLS for `netweather.westcountytech.com` and forwards plain HTTP to
+  `10.240.1.5:2600` over the private VNet.
+- Both VMs share `netweather-vnet` / `netweather-subnet`. The NSG default rule
+  `AllowVnetInBound` already allows the proxy-to-app hop, so there is no NSG
+  change.
+- Prometheus also runs in Compose on the main VM. It scrapes
+  `10.240.1.5:2600/metrics` with the bearer token, keeps the job label
+  `netweather`, and adds the static label `namespace=netweather` so the
+  existing alert expressions still match.
+
+The DNS A record still points at `130.131.120.88`, so it does not change. The
+ARM VM stays private; no public address moves to it.
+
+Nothing in this repository creates a VM, moves a public address, or deletes a
+host. Removing the k3s server is marked **Approval required from Greg**.
 
 ## What production is
 
@@ -24,133 +37,86 @@ so the process rotates exits through that single sidecar.
 
 The database is SQLite, file `/data/netweather.db` on the `netweather-data`
 volume. Migrations are SQL files embedded in the binary. They run when the
-process opens the database, before it listens. There is no Postgres server
-and the binary has no Postgres driver. `deploy/arm/docker-compose.yml` does
-not start Postgres. A Postgres container would not fit this host (see the
-memory budget) and would not hold this data.
+process opens the database, before it listens. There is no Postgres server and
+the binary has no Postgres driver. `deploy/arm/docker-compose.yml` does not
+start Postgres. A Postgres container would not fit this host and would not
+hold this data.
 
-Traefik terminates TLS for `netweather.westcountytech.com`. The Ingress and
-the Traefik chart do not set an edge rate limit. The process still enforces
-60 API requests per minute with a burst of 20, and 5 login attempts per
-minute per client with a process wide cap of 30 per minute. The Caddyfile
-does not add a second limit.
+`NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB` are not in the Deployment
+manifest. The live deployment is the source of truth. On 2026-12-04 Greg set
+`NETWEATHER_DAILY_MB=6144` on the cluster. Copy both names from the live
+object. Do not leave them blank: a blank value selects the binary default,
+which is not what production runs.
 
-`NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB` are not in the
-Deployment manifest. The live deployment is the source of truth. On
-2026-12-04 Greg set `NETWEATHER_DAILY_MB=6144` on the cluster. Copy both
-names from the live object. Do not leave them blank: a blank value selects
-the binary default, which is not what production runs.
+TLS and rate limits do not change with the move. The Caddy edge on the main
+VM terminates TLS and does not add an edge rate limit, matching the k3s
+Ingress and Traefik chart. The process still enforces 60 API requests per
+minute with a burst of 20, and 5 login attempts per minute per client with a
+process-wide cap of 30 per minute.
+
+The k8s manifests stay in the repository for rollback. Nothing deletes them.
 
 ## Memory budget
 
-Measured on a build of this repository (cold database, not the production
-file). RSS is from `/proc/<pid>/status`. Section 5 repeats the measurement
-on the Arm VM against the restored production database before the public IP
-moves. That later number is the cutover gate. The table below is only the
-cold start.
-
-| Process | What was measured | VmRSS | Anonymous |
-| --- | --- | --- | --- |
-| netweather | 1002 target fleet, metrics on, Tor rotation configured, about 60 seconds of probing. Database file 688 KB, WAL about 4 MB. | 35 MB | 16 MB |
-| tor | Tor 0.4.9.11, client only, a few seconds after start | 64 MB | 52 MB |
-| caddy | Caddy 2.10.2 serving one site | 43 MB | 10 MB |
-
-The release binary was 22 MB. SQLite is capped in `internal/store/store.go`
-at a 16 MiB page cache (`cache_size(-16000)`) and a 256 MiB memory map
-(`mmap_size(268435456)`). `docs/SCHEMA.md` estimates about 715 MB for the
-database file once retention is full. That figure is disk, not RSS. File
-cache is reclaimable when the container hits its memory limit. The map cap
-stops the process from pinning the whole file.
-
-Container limits in `deploy/arm/docker-compose.yml`:
+The live workload was measured on the running pod: `netweather serve` uses
+about 376 MB RSS and `tor` about 59 MB, about 440 MB together. The container
+limits in `deploy/arm/docker-compose.yml` leave headroom:
 
 | Service | RAM limit | RAM plus swap |
 | --- | --- | --- |
-| netweather | 384 MB | 768 MB |
+| netweather | 640 MB | 1280 MB |
 | tor | 128 MB | 256 MB |
-| caddy | 64 MB | 128 MB |
-| Total | 576 MB | 1152 MB |
+| Total | 768 MB | 1536 MB |
 
-384 MB is about eleven times the measured cold RSS and sits above the 256 MiB
-map cap plus that cold heap, so growth of the page cache and the Go heap has
-room before the kernel reclaims cache. 128 MB is about twice the measured Tor
-RSS and below the 256 MiB Kubernetes limit, which cannot be reserved beside
-the app on this host. 64 MB covers the measured Caddy RSS.
+640 MB is comfortably above the measured 376 MB and the 256 MiB SQLite map cap
+plus the Go heap. 128 MB is about twice the measured Tor RSS. `docs/SCHEMA.md`
+estimates about 715 MB for the database file once retention is full; that is
+disk, not RSS, and file cache is reclaimable when the container reaches its
+limit.
 
-576 MB of container limits plus about 250 MB for Ubuntu and `dockerd` is
-about 826 MB. That fits in the roughly 850 MB envelope and in the 944 MB the
-size leaves usable. The 250 MB operating system figure is an estimate. It was
-not measured on a `Standard_B2pts_v2`.
+768 MB of container limits plus about 150 MB for Ubuntu and `dockerd` is about
+918 MB, inside the 944 MB usable. The real working set is about 440 MB plus
+the host, roughly 590 MB. The 150 MB operating-system figure is an estimate;
+it was not measured on a `Standard_B2pts_v2`.
 
 The bootstrap script creates a 2048 MB swap file (any size from 1024 through
-2048 is accepted) and sets `vm.swappiness=10`, the same swap policy as the
-k3s cloud init. Swap is the overflow for a cold start and for map pages, not
-the steady state. The measured working set fits in RAM.
+2048 is accepted) and sets `vm.swappiness=10`, the same swap policy as the k3s
+cloud init. Swap is the overflow for a cold start and for map pages, not the
+steady state.
 
-It fits one app, one Tor process, and Caddy. It does not fit the six regional
-Tor sidecars from `compose.yaml` (six times the measured 64 MB is already
-384 MB before the app). Production does not run those six. It does not fit a
-Postgres server either. A small server at `shared_buffers=32MB` is still on
-the order of 70 to 120 MB, which would push the total past 944 MB once the
-operating system is counted, and the application would keep using SQLite.
+It does not fit the six regional Tor sidecars from `compose.yaml` (six times
+about 59 MB is already 354 MB before the app). Production does not run those
+six. It does not fit a Postgres server either.
 
-If a soak against the real database shows anonymous RSS above the 384 MB
-limit, this host is too small. The limit and the VM size would both have to
-rise. Do not discover that by deleting the k3s VMs first.
+If a soak against the real database shows RSS above the 600 MB gate, this host
+is too small. The limit and the VM size would both have to rise. Do not
+discover that by deleting the k3s hosts first.
 
-## 1. Create the Arm VM
+## 1. Confirm the target host
 
-Do this yourself. This repository does not apply it.
-
-Create an Ubuntu 24.04 Arm64 VM, size `Standard_B2pts_v2`, in
-`netweather-rg`, on `netweather-vnet` / `netweather-subnet`, attached to the
-existing `netweather-nsg`. Do not attach `netweather-public-ip`. That address
-stays on `netweather-server-nic` until the approval step below.
+The target is the existing Arm VM `netweather-agent-1`. It is already on
+`netweather-vnet` / `netweather-subnet` and has no public IP. Confirm the
+private address and that no public address is attached:
 
 ```sh
-az vm create \
+az vm show \
   --resource-group netweather-rg \
   --name "$AZURE_ARM_VM_NAME" \
-  --image Canonical:ubuntu-24_04-lts:server-arm64:latest \
-  --size Standard_B2pts_v2 \
-  --admin-username azureuser \
-  --ssh-key-values ~/.ssh/id_ed25519.pub \
-  --public-ip-address "" \
-  --nsg netweather-nsg \
-  --vnet-name netweather-vnet \
-  --subnet netweather-subnet
+  --show-details \
+  --query '{private: privateIps, public: publicIps}' \
+  --output json
 ```
 
-Confirm the production address is still on the k3s server and the new VM has
-no public address:
+`private` should include `10.240.1.5` and `public` should be empty. The deploy
+workflow reads the VM name from the repository variable `AZURE_ARM_VM_NAME`.
+Do not set `DEPLOY_TARGET` to `azure-arm` until the checklist below says so.
 
-```sh
-az network public-ip show \
-  --resource-group netweather-rg \
-  --name netweather-public-ip \
-  --query ipAddress \
-  --output tsv
-az vm list-ip-addresses \
-  --resource-group netweather-rg \
-  --name "$AZURE_ARM_VM_NAME" \
-  --output table
-```
+## 2. Copy the database and env while k3s still runs
 
-The public IP query should print `130.131.120.88`. Record the new NIC name
-and the private IP. The deploy workflow reads the VM name from the repository
-variable `AZURE_ARM_VM_NAME`. Set that variable when the VM exists. Leave
-`DEPLOY_TARGET` unset, or set it to `azure-k3s`, until the checklist says
-otherwise.
-
-## 2. Copy the database while SSH still works
-
-Do this before bootstrap. Bootstrap's last step allows inbound TCP 80 and
-443 only, which closes SSH from the k3s server.
-
-Take the backup on the live pod. `VACUUM INTO` is consistent while the
-process is running. The release image has no shell and no `tar`, so
-`kubectl cp` cannot extract the file. Copy it from the volume directory on
-the node that mounts the claim.
+Take the backup on the live pod. `VACUUM INTO` is consistent while the process
+is running. The release image has no shell and no `tar`, so `kubectl cp`
+cannot extract the file. Copy it from the volume directory on the node that
+mounts the claim.
 
 ```sh
 sudo k3s kubectl -n netweather exec deploy/netweather -- \
@@ -159,11 +125,58 @@ sudo k3s kubectl -n netweather get pod -o wide
 ```
 
 On that node, the local-path volume is under
-`/var/lib/rancher/k3s/storage/`. Copy `netweather-migrate.db` out. Do not
-copy `netweather.db`, `netweather.db-wal`, or `netweather.db-shm`. A live
-copy of those three is a corrupt backup.
+`/var/lib/rancher/k3s/storage/`. Copy `netweather-migrate.db` out. Do not copy
+`netweather.db`, `netweather.db-wal`, or `netweather.db-shm`. A live copy of
+those three is a corrupt backup.
 
-Copy `deploy/arm` and the backup to the Arm host over the private IP. Then:
+Export the live container env before stopping anything. Secret values are
+written only to the private file and are not printed. Non-secret names and
+values go to the public report.
+
+```sh
+sudo ./deploy/arm/export-live-env.sh /tmp/netweather-live.env /tmp/netweather-env-public.txt
+```
+
+`export-live-env.sh` reads the same fields with:
+
+```sh
+k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather \
+  get deploy netweather -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\t"}{.value}{"\t"}{.valueFrom.secretKeyRef.name}{"\t"}{.valueFrom.secretKeyRef.key}{"\t"}{.valueFrom.secretKeyRef.optional}{"\t"}{.valueFrom.configMapKeyRef.name}{"\t"}{.valueFrom.configMapKeyRef.key}{"\n"}{end}'
+```
+
+and the matching `envFrom` query for every configMapRef and secretRef. Do not
+`cat` the private file.
+
+## 3. Stop the k3s agent on the Arm VM
+
+The app pod runs on `netweather-agent-1`, so stopping the agent is the
+downtime window. Do this only after sections 2 finished and the backup and env
+files are on the host.
+
+```sh
+sudo systemctl disable --now k3s-agent
+```
+
+Leave the k3s server on the main VM running until the rollback window closes.
+The k8s manifests stay usable during that time.
+
+## 4. Bootstrap the host
+
+Run `deploy/arm/bootstrap.sh` as root on `netweather-agent-1`. It installs
+Docker Engine and the compose plugin, creates the swap file, creates
+`/opt/netweather`, and enables a host firewall that accepts inbound TCP 2600
+from the private subnet only. It does not change the Azure network security
+group.
+
+```sh
+sudo ./deploy/arm/bootstrap.sh
+```
+
+`SWAP_SIZE_MB` overrides the swap size (default 2048, values outside 1024 to
+2048 are rejected). `NETWEATHER_SUBNET_CIDR` overrides the allowed source
+subnet (default `10.240.1.0/24`).
+
+Restore the production database and the private env:
 
 ```sh
 sudo install -d -m 0700 -o 65532 -g 65532 /opt/netweather/data
@@ -171,57 +184,15 @@ sudo install -m 0600 -o 65532 -g 65532 \
   /tmp/netweather-migrate.db /opt/netweather/data/netweather.db
 sudo rm -f /opt/netweather/data/netweather.db-wal \
   /opt/netweather/data/netweather.db-shm
-```
-
-The restored file must be named `netweather.db` and it must not have a WAL
-sibling beside it. Confirm the copy is the production file, on the order of
-the 715 MB steady state estimate, not a few kilobytes from an empty start.
-
-While SSH to the Arm host still works, export the live container env on the
-k3s server and copy the files across. The export runs:
-
-```sh
-k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather \
-  get deploy netweather -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\t"}{.value}{"\t"}{.valueFrom.secretKeyRef.name}{"\t"}{.valueFrom.secretKeyRef.key}{"\t"}{.valueFrom.secretKeyRef.optional}{"\t"}{.valueFrom.configMapKeyRef.name}{"\t"}{.valueFrom.configMapKeyRef.key}{"\n"}{end}'
-```
-
-and the same `k3s kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n netweather get deploy netweather -o jsonpath` for `envFrom`, including every configMapRef and secretRef. `deploy/arm/export-live-env.sh` is that pair of queries. Secret values are written only into the private file. They are not printed. Non-secret names and values are written to the public report.
-
-From a checkout of this repository on the k3s server:
-
-```sh
-sudo ./deploy/arm/export-live-env.sh /tmp/netweather-live.env /tmp/netweather-env-public.txt
-scp /tmp/netweather-live.env azureuser@"$ARM_PRIVATE_IP":/tmp/netweather-live.env
-scp /tmp/netweather-env-public.txt azureuser@"$ARM_PRIVATE_IP":/tmp/netweather-env-public.txt
-rm -f /tmp/netweather-live.env
-```
-
-Do not `cat` the private file. On the Arm host:
-
-```sh
 sudo install -m 0600 -o root -g root /tmp/netweather-live.env /opt/netweather/.env
 rm -f /tmp/netweather-live.env
 ```
 
-## 3. Bootstrap the host
+The restored file must be named `netweather.db` and it must not have a WAL
+sibling beside it. Confirm the copy is the production file, on the order of
+the 715 MB steady-state estimate, not a few kilobytes from an empty start.
 
-Run `deploy/arm/bootstrap.sh` as root. It installs Docker Engine and the
-compose plugin, creates the swap file, creates `/opt/netweather`, and
-enables a host firewall that allows inbound TCP 80 and 443 only. It does
-not change the Azure network security group, and it does not move the
-public IP.
-
-```sh
-sudo ./bootstrap.sh
-```
-
-`SWAP_SIZE_MB` overrides the size. The default is 2048. Values outside 1024
-to 2048 are rejected.
-
-The firewall closes inbound SSH at the end of the script. Azure
-`run-command` does not use SSH and still works.
-
-## 4. Check the copied env before start
+## 5. Check the copied env before start
 
 `deploy/arm/.env.example` lists the manifest names, including
 `NETWEATHER_DAILY_MB` and `NETWEATHER_TOR_DAILY_MB`, with `COPY_FROM_LIVE`
@@ -242,17 +213,16 @@ sudo chmod 600 /opt/netweather/.env
 Compare names and non-secret values against the public report. The script
 prints a non-secret mismatch. A secret mismatch names the variable and does
 not print the value. Stop if this command exits non-zero. `NETWEATHER_DAILY_MB`
-on the host must be the live value (6144 on 2026-12-04, unless the live
-object has changed since).
+on the host must be the live value (for example `NETWEATHER_DAILY_MB=6144` on
+2026-12-04, unless the live object has changed since).
 
 ```sh
 sudo /opt/netweather/compare-live-env.sh /tmp/netweather-env-public.txt /opt/netweather/.env
 ```
 
-## 5. Start on the private address
+## 6. Start on the private address
 
-With the public IP still on the k3s server, start the stack from a
-run-command on the Arm VM:
+With the app pod stopped, start the stack:
 
 ```sh
 cd /opt/netweather
@@ -261,16 +231,14 @@ docker compose --env-file .env -f docker-compose.yml up -d
 curl -fsS http://127.0.0.1:2600/healthz
 ```
 
-`/healthz` should report `"status":"ok"` and the version you pinned. Caddy
-will not have a publicly trusted certificate yet, because Let's Encrypt
-still reaches the k3s host. That is expected. Leave the k3s VMs running.
+`/healthz` should report `"status":"ok"` and the version you pinned. Port 2600
+is published on `127.0.0.1` and on `10.240.1.5` only, never `0.0.0.0`.
 
-Measure RSS against this database, not against a fresh file. The container
-has no shell, so read `/proc/<pid>/status` on the host.
-`deploy/arm/measure-rss.sh` exits non-zero when the file is under 50 MB
-(that is not the production copy) or when `VmRSS` is over the 384 MB limit.
-Do not continue to the IP move when it fails. Record the printed file size
-next to the 715 MB steady state estimate.
+Measure RSS against this database, not against a fresh file. The container has
+no shell, so read `/proc/<pid>/status` on the host. `deploy/arm/measure-rss.sh`
+exits non-zero when the file is under 50 MB (that is not the production copy)
+or when `VmRSS` is over the 600 MB gate. Override the gate with
+`RSS_LIMIT_MB`. Do not point the edge at this host when it fails.
 
 ```sh
 cd /opt/netweather
@@ -279,116 +247,127 @@ pid="$(docker inspect -f '{{.State.Pid}}' "$cid")"
 sudo /opt/netweather/measure-rss.sh "$pid" /opt/netweather/data/netweather.db
 ```
 
-## 6. Move the public IP
+## 7. Point the Caddy edge at the Arm VM
 
-**Approval required from Greg.** Do not run this section unless Greg has
-approved the move. The workflow does not run it. DNS is unchanged only
-because this address is the one the A record already uses.
+TLS terminates on the main VM `netweather`, in the **oobir** repository under
+`deploy/azure-compose`. That stack owns the Caddy site for
+`netweather.westcountytech.com`. Change its upstream from the old k3s
+Ingress to the private ARM address:
 
-Confirm the address, then detach it from the k3s server NIC and attach it
-to the Arm NIC recorded in section 1. `internal` is the ip-config name
-Terraform uses on the server NIC.
-
-```sh
-az network public-ip show \
-  --resource-group netweather-rg \
-  --name netweather-public-ip \
-  --query ipAddress \
-  --output tsv
-
-az network nic ip-config update \
-  --resource-group netweather-rg \
-  --nic-name netweather-server-nic \
-  --name internal \
-  --remove publicIPAddress
-
-az network nic ip-config update \
-  --resource-group netweather-rg \
-  --nic-name "$ARM_NIC_NAME" \
-  --name internal \
-  --public-ip-address netweather-public-ip
+```caddyfile
+netweather.westcountytech.com {
+	encode gzip
+	reverse_proxy 10.240.1.5:2600
+}
 ```
 
-Stop if the show command prints anything other than `130.131.120.88`.
+Reload or redeploy that stack in the oobir repo. It reaches the app over the
+VNet. The ARM VM has no public IP, and no NSG change is needed because
+`AllowVnetInBound` already allows the hop.
 
-After the address answers on the Arm VM, restart Caddy so it can finish the
-HTTP challenge:
+Confirm the public path through the edge:
 
 ```sh
-cd /opt/netweather
-docker compose --env-file .env -f docker-compose.yml restart caddy
 curl -fsS https://netweather.westcountytech.com/healthz
 ```
 
-## 7. Turn on the arm deploy path
+It should report `"status":"ok"` and the same version as the local check.
 
-Repository variables, not secrets:
+## 8. Move monitoring to Compose on the main VM
 
-- `AZURE_ARM_VM_NAME`: the VM name from section 1.
+Prometheus now runs in Compose on the main VM. It scrapes the Arm VM over the
+VNet with the bearer token and keeps the labels the alert rules already use:
+
+- target `10.240.1.5:2600`, path `/metrics`, bearer token from the same
+  secret the app uses;
+- `job: netweather`;
+- static label `namespace=netweather`.
+
+That static label is what lets the existing dashboard and alert expressions
+such as `netweather_targets{job="netweather"}` keep matching without edits.
+
+Kubernetes provided the `up` and `kube_deployment_status_replicas_available`
+series through kube-state-metrics. With no cluster, the
+`NetweatherHealthzFailing` alert is replaced by a blackbox exporter probe of
+`https://netweather.westcountytech.com/healthz` (or the private
+`http://10.240.1.5:2600/healthz`). Keep the same alert name, `for`, severity,
+and annotations so routing is unchanged. `NetweatherDown` still watches `up`
+for the `netweather` job, and `NetweatherIncidentsOpenRising` is unaffected.
+
+The ServiceMonitor and PrometheusRule under `deploy/k8s/monitoring` stay in the
+repository with the rest of the manifests for rollback. They are not applied
+after cutover.
+
+## 9. Turn on the arm deploy path
+
+Set repository variables (not secrets) in the `azure-production` environment:
+
+- `AZURE_ARM_VM_NAME`: `netweather-agent-1`.
 - `DEPLOY_TARGET`: `azure-arm`.
 
 Leave `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as
-they are. The job still signs in with the existing `netweather-gha`
-identity and still waits on the `azure-production` environment.
+they are. The job still signs in with the existing `netweather-gha` identity
+and still waits on the `azure-production` environment gate.
 
-Set `DEPLOY_TARGET` only after the public `/healthz` in section 6 succeeded.
-The arm path pulls the manifest list digest for the app and for
-`netweather-tor`, writes those digests into `.env`, runs `docker compose up
--d`, and waits until `http://127.0.0.1:2600/healthz` and
-`https://netweather.westcountytech.com/healthz` both report the release
-version. Opening the database is the migration. There is no separate migrate
-command. On failure it restores `netweather.db.pre-migration-v*.db` from
-this attempt when one exists (an older binary refuses a newer schema),
-starts the previous digests, and does not print `deploy: OK`. After a
-success it deletes image IDs older than the newest three for each
-repository.
+Set `DEPLOY_TARGET` only after the public `/healthz` in section 7 succeeded.
+The arm path pulls the manifest-list digest for the app and for
+`netweather-tor`, writes those digests into `/opt/netweather/.env`, runs
+`docker compose pull` and `docker compose up -d`, and waits until both
+`http://127.0.0.1:2600/healthz` and
+`https://netweather.westcountytech.com/healthz` report the release version.
+Opening the database is the migration; there is no separate migrate command.
+On failure it starts the previous digests and does not print `deploy: OK`.
+After a success it deletes image IDs older than the newest three for each
+repository. It never reads or prints the rest of `.env` and never rewrites
+`./data`.
 
-Unset `DEPLOY_TARGET`, or set it back to `azure-k3s`, to return later
-deploys to the k3s VM. That does not move the IP back.
+Unset `DEPLOY_TARGET`, or set it back to `azure-k3s`, to return later deploys
+to the k3s VM during the rollback window.
 
-## 8. Verification
+## 10. Verification
 
 - `https://netweather.westcountytech.com/healthz` returns `"status":"ok"` and
-  the expected `"version"`.
-- `dig +short netweather.westcountytech.com` is still `130.131.120.88`.
-- `docker compose ps` shows `netweather`, `tor`, and `caddy` running.
-- Section 4 compared env names and non-secret values with the live
-  deployment, and `NETWEATHER_DAILY_MB` matched the live value.
-- Section 5 measured `VmRSS` on the restored production database and it was
-  within 384 MB.
+  the expected `"version"` through the main-VM edge.
+- `dig +short netweather.westcountytech.com` is still `130.131.120.88` (the
+  main VM), unchanged.
+- `docker compose ps` on `netweather-agent-1` shows only `netweather` and
+  `tor` running. There is no Caddy container on this host.
+- Section 5 compared env names and non-secret values with the live deployment,
+  and `NETWEATHER_DAILY_MB` matched the live value.
+- Section 6 measured `VmRSS` on the restored production database and it was
+  within the 600 MB gate.
 - `docker stats --no-stream` shows each container under its RAM limit.
 - `free -h` still shows the swap file, and `swapon --show` lists `/swapfile`.
-- `ufw status` allows 80/tcp and 443/tcp and does not allow 22.
+- `ufw status` allows 2600/tcp from `10.240.1.0/24` and does not allow 22.
 - Tor's log shows a client circuit. It must not show a relay descriptor.
-- `/metrics` on port 2600 requires the bearer token. The public proxy does
-  not need a separate Prometheus container. The k3s monitoring manifests
-  were never applied by cloud init.
-- The k3s VMs are still running.
+- `/metrics` on port 2600 requires the bearer token. Prometheus in Compose on
+  the main VM scrapes it with `job="netweather"` and `namespace="netweather"`.
+- The k3s server on the main VM is still running until the rollback window
+  closes.
 
-## 9. Roll back to k3s
+## 11. Roll back to k3s
 
-1. Set `DEPLOY_TARGET` to `azure-k3s`, or delete the variable.
-2. **Approval required from Greg** to move `130.131.120.88` back. Reverse
-   section 6: remove the address from the Arm NIC and attach
-   `netweather-public-ip` to `netweather-server-nic` ip-config `internal`.
-3. The k3s database is the copy from before cutover. Probes stored on the
-   Arm host after the move are not on that copy. Do not copy the Arm
-   database onto the k3s pod if the Arm process has applied a newer schema.
-   The older binary refuses to open it.
-4. Dispatch the deploy workflow if you want the k3s path to set the image
-   tags again. The `azure-production` gate still applies.
+The k8s manifests and the k3s server are kept for this window.
 
-## 10. Delete the k3s VMs
+1. Point the Caddy edge back at the k3s Ingress in the oobir repo and reload.
+2. Set `DEPLOY_TARGET` back to `azure-k3s` (or delete the variable) and, if
+   needed, re-enable the agent with `sudo systemctl enable --now k3s-agent`.
+3. The k3s database is the copy from before cutover. Probes stored on the Arm
+   host after the move are not on that copy. Do not copy the Arm database onto
+   the k3s pod if the Arm process has applied a newer schema. The older binary
+   refuses to open it.
+4. Dispatch the deploy workflow if you want the k3s path to set the image tags
+   again. The `azure-production` gate still applies.
 
-**Approval required from Greg.** Do not run this because the Arm host
-answered `/healthz` once. Delete only after Greg decides the k3s hosts are
-finished. Deleting them throws away the pre-cutover database on the volume.
+## 12. Delete the k3s server
 
-The server VM is `netweather`. The agent, when `agent_count` is 1, is
-`netweather-agent-1`. Do not delete `netweather-public-ip`. The Arm NIC is
-using it.
+**Approval required from Greg.** Do not delete it because the Arm host answered
+`/healthz` once. Delete only after Greg decides the rollback window is closed.
+Deleting it throws away the pre-cutover database on the server volume.
+
+The server VM is `netweather`. Keep `netweather-public-ip`: the main VM and
+the Caddy edge use it.
 
 ```sh
 az vm delete --resource-group netweather-rg --name netweather --yes
-az vm delete --resource-group netweather-rg --name netweather-agent-1 --yes
 ```
