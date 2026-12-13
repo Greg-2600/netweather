@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- A target's 30-day daily uptime strip is now available as JSON at
+  `GET /api/v1/targets/{id}/history`. It returns the same 30 UTC days as the
+  target page and its CSV export, oldest first, from one daily rollup read:
+  date, judged observations, up, degraded, down, and the cell state. A known
+  target with no history is 30 `no data` rows, an unknown target is `404`, and
+  `/api/v1/meta` advertises `target_history` when the reader is wired.
 - `/metrics` now exports feed freshness as
   `netweather_feed_last_success_timestamp_seconds{feed}` and
   `netweather_feed_consecutive_failures{feed}`, from the same feed-state read
