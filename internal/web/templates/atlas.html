@@ -523,6 +523,7 @@
                 <polyline class="spark-line" points="" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"></polyline>
               </svg>
               {{else}}<span class="muted">—</span>{{end}}
+              <a class="corridor-history-csv" href="/corridors/{{.ID}}/history.csv" data-testid="corridor-history-csv" title="Download the 24-hour history (CSV)">CSV</a>
             </td>
           </tr>
           {{end}}

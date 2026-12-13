@@ -739,6 +739,10 @@ body.auth {
   width: 0.42rem; height: 0.85rem; border-radius: 1px;
 }
 .sector-history-csv { font-size: 0.68rem; font-weight: 500; color: var(--accent); }
+.corridor-history-csv {
+  display: inline-block; margin-left: 0.4rem;
+  font-size: 0.68rem; font-weight: 500; color: var(--accent);
+}
 .up-collapse { margin-top: 0.6rem; }
 .up-collapse > summary {
   cursor: pointer; display: flex; align-items: center; gap: 0.45rem;
