@@ -1682,30 +1682,78 @@ func isBotChallenge(detail string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(detail)), "challenge:")
 }
 
+// botChallengeTarget reports a BLOCKED result whose classifier detail is a
+// challenge signature. The stored state stays BLOCKED; only the label and the
+// explanation change.
+func botChallengeTarget(t board.Target) bool {
+	return t.State == board.StateBlocked &&
+		(isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass))
+}
+
+// challengeProviders maps the classifier's challenge signatures to the product
+// that issued the wall. It is presentation only: an unknown signature keeps the
+// generic label, and the stored state is unchanged. The order is fixed so two
+// signatures in one detail still produce the same label.
+var challengeProviders = []struct {
+	name    string
+	markers []string
+}{
+	{"AWS WAF", []string{"x-amzn-waf-action", "awswafintegration", "aws-waf"}},
+	{"Cloudflare", []string{"cf-mitigated", "cf-error-details", "cf_chl", "cdn-cgi/challenge-platform"}},
+	{"Akamai", []string{"akamai-403", "akamai-reference"}},
+	{"DataDome", []string{"x-datadome", "captcha-delivery.com", "/ddm/"}},
+	{"Imperva", []string{"x-iinfo", "incapsula"}},
+	{"PerimeterX", []string{"x-px", "px-captcha", "/px/"}},
+	{"Sucuri", []string{"x-sucuri-block"}},
+	{"Kasada", []string{"x-kpsdk"}},
+	{"Vercel", []string{"x-vercel-mitigated"}},
+	{"Radware", []string{"radware"}},
+}
+
+// challengeProvider names the wall when a known signature is present. A
+// challenge with no recognised signature is still a challenge, just unnamed.
+func challengeProvider(t board.Target) string {
+	haystack := strings.ToLower(strings.TrimSpace(t.Detail + " " + t.ErrorClass))
+	for _, provider := range challengeProviders {
+		for _, marker := range provider.markers {
+			if strings.Contains(haystack, marker) {
+				return provider.name
+			}
+		}
+	}
+	return ""
+}
+
 // displayState is the tile label. A bot challenge is not shown as a bare
 // "Blocked", and every other state keeps its usual text.
 func displayState(t board.Target) string {
-	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+	if botChallengeTarget(t) {
 		return "Bot challenge"
 	}
 	return t.State.Text()
 }
 
-// stateTitle is the tooltip for a bot-challenge label. Other states have no
-// extra title; the badge title already names their stage.
+// stateTitle is the tooltip and target-page note for a bot-challenge label. It
+// names the provider when the signature identifies one, so an AWS WAF 202 is
+// not left as the raw header name. Other states have no extra title; the badge
+// title already names their stage.
 func stateTitle(t board.Target) string {
-	if !isBotChallenge(t.Detail) && !isBotChallenge(t.ErrorClass) {
+	if !botChallengeTarget(t) {
 		return ""
 	}
 	detail := strings.TrimSpace(t.Detail)
 	if detail == "" {
 		detail = strings.TrimSpace(t.ErrorClass)
 	}
+	label := "Bot challenge"
+	if provider := challengeProvider(t); provider != "" {
+		label += " (" + provider + ")"
+	}
 	when := ""
 	if !t.Since.IsZero() {
 		when = " since " + t.Since.UTC().Format("2006-01-02 15:04 MST")
 	}
-	return "Bot challenge" + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
+	return label + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
 }
 
 func toTile(t board.Target) tileView {
