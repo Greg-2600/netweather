@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/big"
@@ -40,6 +42,113 @@ func TestCountFailed(t *testing.T) {
 	}
 	if got := countFailed(nil); got != 0 {
 		t.Fatalf("countFailed(nil) = %d, want 0", got)
+	}
+}
+
+func TestWriteDoctorReportJSONFailureUsesTheErrorEnvelope(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	err := writeDoctorReport(&out, []doctor.Result{{
+		Name: "data dir", Status: doctor.FAIL, Fatal: true, Detail: "not writable",
+	}}, true)
+	if err == nil || err.Error() != "doctor: 1 fatal check(s) failed" {
+		t.Fatalf("fatal report error = %v", err)
+	}
+
+	var env struct {
+		Data  []any `json:"data"`
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("doctor --json output is not an envelope: %v: %q", err, out.String())
+	}
+	if env.Error == nil {
+		t.Fatalf("fatal check wrote a data envelope: %q", out.String())
+	}
+	if env.Error.Code != "unavailable" {
+		t.Fatalf("error code = %q, want unavailable", env.Error.Code)
+	}
+	if env.Error.Message != "doctor: 1 fatal check(s) failed" {
+		t.Fatalf("error message = %q", env.Error.Message)
+	}
+	if env.Data != nil {
+		t.Fatalf("fatal check also wrote data: %q", out.String())
+	}
+}
+
+func TestWriteDoctorReportJSONSuccessUsesTheDataEnvelope(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	if err := writeDoctorReport(&out, []doctor.Result{{
+		Name: "tls", Status: doctor.OK, Detail: "certificate accepted",
+	}}, true); err != nil {
+		t.Fatalf("successful report: %v", err)
+	}
+
+	var env struct {
+		Data []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"data"`
+		Error any `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("doctor --json output is not an envelope: %v: %q", err, out.String())
+	}
+	if env.Error != nil {
+		t.Fatalf("success wrote an error envelope: %q", out.String())
+	}
+	if len(env.Data) != 1 || env.Data[0].Name != "tls" || env.Data[0].Status != "ok" {
+		t.Fatalf("data = %+v, want the tls ok row", env.Data)
+	}
+}
+
+func TestWriteDoctorReportJSONWarningIsNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	if err := writeDoctorReport(&out, []doctor.Result{{
+		Name: "icmp (optional)", Status: doctor.WARN, Detail: "socket denied",
+	}}, true); err != nil {
+		t.Fatalf("warning report: %v", err)
+	}
+
+	var env struct {
+		Data []struct {
+			Status string `json:"status"`
+		} `json:"data"`
+		Error any `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("doctor --json output is not an envelope: %v: %q", err, out.String())
+	}
+	if env.Error != nil {
+		t.Fatalf("a warning wrote an error envelope: %q", out.String())
+	}
+	if len(env.Data) != 1 || env.Data[0].Status != "warn" {
+		t.Fatalf("data = %+v, want one warn row", env.Data)
+	}
+}
+
+func TestWriteDoctorReportHumanFailureStillPrintsTheTable(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	err := writeDoctorReport(&out, []doctor.Result{{
+		Name: "data dir", Status: doctor.FAIL, Fatal: true, Detail: "not writable",
+	}}, false)
+	if err == nil {
+		t.Fatal("a fatal check did not fail the report")
+	}
+	for _, want := range []string{"CHECK", "data dir", "fail", "not writable"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("human report missing %q:\n%s", want, out.String())
+		}
 	}
 }
 
