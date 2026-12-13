@@ -1159,7 +1159,7 @@ When `--signing-secret` is set, the agent signs the raw request body as hex HMAC
 Rules:
 
 - **stdout is data, stderr is diagnostics.** A pipeline must never receive a log line.
-- `--json` is available on `version`, `healthcheck`, `doctor`, and `debug status`. It emits the same envelope as the HTTP API (`data` on success, `error` on failure), so a script can parse either surface with one decoder. A failed command still returns a non-zero exit code and still writes its human line to stderr.
+- `--json` is available on `version`, `healthcheck`, `doctor`, and `debug status`. It emits the same envelope as the HTTP API (`data` on success, `error` on failure), so a script can parse either surface with one decoder. A failed command still returns a non-zero exit code and still writes its human line to stderr. `netweather doctor --json` writes only the error envelope when a fatal check fails; the check table is the human-mode output and is not mixed into the JSON failure.
 - Exit codes are stable and documented; unknown command is `2`.
 
 ---
