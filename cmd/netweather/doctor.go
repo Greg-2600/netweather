@@ -103,7 +103,45 @@ func doctorCommand(args []string, out io.Writer) error {
 	runner := &doctor.Runner{Checks: checks}
 	results := runner.Run(context.Background())
 
-	if *asJSON {
+	if err := writeDoctorReport(out, results, *asJSON); err != nil {
+		return err
+	}
+
+	warnings := 0
+	for _, res := range results {
+		if res.Status == doctor.WARN {
+			warnings++
+		}
+	}
+	if warnings > 0 && !*asJSON {
+		// A summary line belongs on stdout with the table, not stderr: this is
+		// the command's output, not a log record.
+		_, _ = fmt.Fprintf(out, "\n%d optional capability(ies) unavailable; probes continue with reduced fidelity\n", warnings)
+	}
+
+	// DESIGN.md §6.4: the fleet view exists to judge an interval choice. A
+	// fresh host has no database yet, which is stated rather than printed as an
+	// error.
+	if !*asJSON {
+		_, _ = fmt.Fprint(out, "\n"+fleetReport(dataDir))
+	}
+	return nil
+}
+
+// writeDoctorReport renders the check results and turns a fatal failure into
+// the documented exit path. --json always emits one API envelope: data on
+// success and error on a fatal check (API.md §9), instead of a data envelope
+// beside a non-zero exit that a script would read as a success.
+func writeDoctorReport(out io.Writer, results []doctor.Result, asJSON bool) error {
+	failed := doctor.Failed(results)
+	if asJSON {
+		if failed {
+			err := fmt.Errorf("doctor: %d fatal check(s) failed", countFailed(results))
+			if werr := writeJSONError(out, "unavailable", err); werr != nil {
+				return fmt.Errorf("doctor: write report: %w", werr)
+			}
+			return err
+		}
 		type item struct {
 			Name     string `json:"name"`
 			Status   string `json:"status"`
@@ -121,30 +159,16 @@ func doctorCommand(args []string, out io.Writer) error {
 		if err := writeJSON(out, items); err != nil {
 			return fmt.Errorf("doctor: write report: %w", err)
 		}
-	} else if err := doctor.Write(out, results); err != nil {
+		return nil
+	}
+
+	// A human still gets the table on a fatal failure: the failing row is the
+	// useful output, and the summary error is what main reports on stderr.
+	if err := doctor.Write(out, results); err != nil {
 		return fmt.Errorf("doctor: write report: %w", err)
 	}
-
-	warnings := 0
-	for _, res := range results {
-		if res.Status == doctor.WARN {
-			warnings++
-		}
-	}
-	if doctor.Failed(results) {
+	if failed {
 		return fmt.Errorf("doctor: %d fatal check(s) failed", countFailed(results))
-	}
-	if warnings > 0 && !*asJSON {
-		// A summary line belongs on stdout with the table, not stderr: this is
-		// the command's output, not a log record.
-		_, _ = fmt.Fprintf(out, "\n%d optional capability(ies) unavailable; probes continue with reduced fidelity\n", warnings)
-	}
-
-	// DESIGN.md §6.4: the fleet view exists to judge an interval choice. A
-	// fresh host has no database yet, which is stated rather than printed as an
-	// error.
-	if !*asJSON {
-		_, _ = fmt.Fprint(out, "\n"+fleetReport(dataDir))
 	}
 	return nil
 }

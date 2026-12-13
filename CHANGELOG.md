@@ -604,6 +604,9 @@ changed between two images without it.
 
 ### Fixed
 
+- `netweather doctor --json` now writes the documented error envelope when a
+  fatal check fails, instead of a success envelope beside exit code 1. The
+  human table is unchanged, and a warning still returns the data envelope.
 - A long probe step no longer reads as `STALE` while it is still running. Probes
   are now written to the store in small batches (25 probes or 5 seconds) with
   each probe's real timestamp, so `last_probe_at`, the board's "last cycle"
