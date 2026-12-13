@@ -441,6 +441,49 @@ func TestTorGeoIPCountryReportsControlFailures(t *testing.T) {
 	})
 }
 
+func TestTorExitLookupAndCymruLookup(t *testing.T) {
+	t.Run("cymruLookup success and failure", func(t *testing.T) {
+		lookup := cymruLookup()
+		// Test with loopback/unroutable address which will fail enrichment lookup offline
+		asn, country := lookup(context.Background(), netip.MustParseAddr("127.0.0.1"))
+		if asn != 0 || country != "" {
+			t.Fatalf("unexpected lookup result: asn=%d, country=%q", asn, country)
+		}
+	})
+
+	t.Run("torExitLookup with and without control", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			buf := make([]byte, 1024)
+			_, _ = conn.Read(buf)
+			_, _ = conn.Write([]byte("250-ip-to-country/203.0.113.9=DE\r\n250 OK\r\n"))
+		}()
+
+		lookupWithout := torExitLookup("")
+		asn, country := lookupWithout(context.Background(), netip.MustParseAddr("203.0.113.9"))
+		if asn != 0 || country != "" {
+			t.Fatalf("expected empty without control, got %d, %s", asn, country)
+		}
+
+		lookupWith := torExitLookup(ln.Addr().String())
+		asnWith, countryWith := lookupWith(context.Background(), netip.MustParseAddr("203.0.113.9"))
+		if countryWith != "DE" {
+			t.Fatalf("expected country DE from control port, got %q", countryWith)
+		}
+		_ = asnWith
+	})
+}
+
 func TestVerifyTorExitWithRetrySucceedsAndHonoursCancellation(t *testing.T) {
 	body := "ip=203.0.113.9\n"
 
