@@ -10,6 +10,24 @@ changed between two images without it.
 
 ### Added
 
+- A bot challenge now names the wall's provider when the classifier's
+  signature identifies one (for example `Bot challenge (AWS WAF)`), and the
+  target page repeats the plain-language explanation and the first blocked
+  date below the state. The stored state stays `BLOCKED`; an unrecognised
+  challenge keeps the generic label, and a plain blocked result is unchanged.
+- The Atlas page, which is what a browser shows in place of `/incidents`,
+  lists the five most recently closed incidents next to the open ones and
+  links the incident Atom feed. When maintenance windows are configured it
+  also links the maintenance calendar. A resolved outage stays on the
+  timeline instead of disappearing from the only page a browser renders.
+  The incidents list shows the same links in the page.
+- A target's 30-day daily uptime strip can be downloaded at
+  `GET /targets/{id}/history.csv`. The file is the same daily rollup the strip
+  draws: date, judged observations, up, degraded, and down counts, and the
+  cell state, with a day that has no judged observations marked `no data`.
+  It uses the target page's session, is linked beside the strip, and is quoted
+  as CSV (RFC 4180) with `Content-Disposition: attachment`. The read is the
+  strip's single 30-day daily query.
 - The target page now draws a 30-day daily uptime strip next to the existing
   24h, 7d, and 30d percentages. Each cell is one UTC day from the same daily
   rollups. A day is up when every judged observation was up or degraded,
@@ -398,6 +416,12 @@ changed between two images without it.
 
 ### Changed
 
+- Embedded static CSS, JavaScript, JSON, and SVG assets now carry a weak
+  `ETag` computed from the embedded bytes and a
+  `Cache-Control: public, max-age=0, must-revalidate` policy. A repeat page
+  load revalidates with `If-None-Match` and gets `304 Not Modified` instead of
+  downloading the asset again; an upgrade changes the tag. HTML, API
+  responses, feeds, icons, and logos keep their existing cache rules.
 - The field-trial fleet replaces 27 targets that Tor exits or datacenter IPs
   could not reach with equivalents verified both directly and over Tor:
   `svc-akasa`→`svc-allianceair`, `svc-npm`→`svc-npmregistry`,
@@ -580,6 +604,16 @@ changed between two images without it.
 
 ### Fixed
 
+- A long probe step no longer reads as `STALE` while it is still running. Probes
+  are now written to the store in small batches (25 probes or 5 seconds) with
+  each probe's real timestamp, so `last_probe_at`, the board's "last cycle"
+  line and the live stream advance throughout the step. Reference targets are
+  probed first, and a cancelled or budget-stopped step still saves the probes
+  it already measured.
+- `scripts/gen_fieldtrial_targets.py` now emits the same 408 service targets
+  and `GET /robots.txt` paths as `config/fieldtrial-targets.yaml`, so
+  regenerating the field-trial fleet no longer restores the Tor-hostile
+  targets retired in #199 or the `www.sf.gov` hub target from #115.
 - Tapping an info tip label on a phone no longer closes the tip about 0.2 s
   after it opens. The compatibility mouse events that follow a touch are
   ignored for a short window, while a real mouse hover still opens and closes

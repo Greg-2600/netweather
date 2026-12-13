@@ -20,6 +20,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/targets/{id}/disable` | **implemented** - stops probing one target at runtime; the row and history stay |
 | `GET /api/v1/targets/{id}` | **implemented** - one target with its current state |
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
+| `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -30,6 +31,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
+| `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
@@ -393,7 +395,7 @@ The feed's own `updated` is the newest entry `updated`. An empty log is a valid 
 
 Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and the page content security policy. Those pages have no conditional-GET helper, so this feed does not add an `ETag` or `Last-Modified`.
 
-The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`.
+The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`, and the page shows the same URL as a visible link. The Atlas page, which a browser renders instead of that list, does both as well.
 
 This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
 
@@ -482,7 +484,42 @@ The response carries the window `id`, `state: "completed"`, and `completed_at`,
 and a completed row in the list carries the same `completed_at` field.
 Both actions are logged with `maintenance_window_created` /
 `maintenance_window_completed` events. The incidents page shows the same rows
-with their derived `planned`/`completed` state.
+with their derived `planned`/`completed` state. `GET /maintenance.ics`
+(§6.8.3) publishes the same declarations as a calendar.
+
+### 6.8.3 `GET /maintenance.ics` — stable
+
+Auth: the session cookie used by `GET /incidents` and `GET /incidents.atom`, not a bearer token. When the instance has no UI token, the incidents pages are already open and this feed is open with them.
+
+RFC 5545 (`Content-Type: text/calendar; charset=utf-8`) of the operator-declared maintenance windows from §6.8.2. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the calendar. The route is not one of the legacy HTML pages that redirect to `/`.
+
+The calendar lists a window when it is upcoming or active, or when it was completed in the last 30 days. Upcoming or active means the window is not completed and its end is still after the request time. The end instant is exclusive, the same rule the board uses for a window that covers now. A planned window whose end has passed, and that nobody marked complete, is left out. A completed window stays for 30 days from `completed_at`, compared at Unix-second resolution, which is the precision the table stores. Completion exactly 30 days ago is included.
+
+At most 100 events. Newest start first, then the higher id. An empty selection is a valid calendar with no `VEVENT`. A missing maintenance reader is `503` with `maintenance windows are not configured`. A failed read is `503` with `maintenance windows unavailable`, and the error text stays in the log.
+
+Each window is one `VEVENT`:
+
+| Property | Value |
+|---|---|
+| `UID` | Stable tag URI `tag:netweather,2026:maintenance:{id}`. `2026` names the tag namespace, not the window's date, so the id does not change when the window is completed |
+| `DTSTAMP` | The time the document was built, UTC, `YYYYMMDDTHHMMSSZ` |
+| `DTSTART` | `starts_at`, UTC, `YYYYMMDDTHHMMSSZ` |
+| `DTEND` | `ends_at`, UTC, `YYYYMMDDTHHMMSSZ`. This is the non-inclusive end, matching the window the operator declared |
+| `SUMMARY` | The declared reason. A blank reason is `Maintenance` |
+| `DESCRIPTION` | The prefix `Affected:` and the declared components. A blank component list is `none recorded` |
+| `STATUS` | `CONFIRMED` while the window is planned or active. `COMPLETED` once the operator has marked it complete |
+
+`COMPLETED` is the status value that means the declared work is finished. RFC 5545 §3.8.1.11 defines that token for `VTODO` and limits a `VEVENT` to `TENTATIVE`, `CONFIRMED`, and `CANCELLED`. `CANCELLED` would mean the work was called off, and `TENTATIVE` would mean it was never declared, so this feed uses `COMPLETED` on the `VEVENT` anyway.
+
+`TEXT` values (`UID`, `SUMMARY`, `DESCRIPTION`) escape `\`, `;`, `,`, and newlines as `\\`, `\;`, `\,`, and `\n`. Other control characters are dropped. Lines are folded at 75 octets with CRLF and a leading space on the continuation, and a fold never splits a UTF-8 sequence. The document uses CRLF.
+
+The calendar object is `VERSION:2.0` with `PRODID:-//netweather//maintenance//EN`, `CALSCALE:GREGORIAN`, and `METHOD:PUBLISH`.
+
+Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, and the page content security policy. Those pages have no conditional-GET helper, so this feed does not add an `ETag` or `Last-Modified`.
+
+The incidents list document points here, next to the Atom link, with `<link rel="alternate" type="text/calendar" href="/maintenance.ics">`. The list shows a visible link, and the Atlas page adds both the alternate link and a visible link, when a maintenance reader is configured.
+
+This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
 
 ### 6.9 `GET /api/v1/targets` — stable
 
@@ -558,6 +595,29 @@ Auth: bearer. Rollup buckets over a window.
 - A bucket with no observations is absent, not zero-filled; a client that needs a continuous series must fill gaps itself.
 - `resolution=1h` requires the hourly fold to have run (it runs every ten minutes); `1d` likewise.
 - Unknown resolution, an unparseable timestamp, or `from >= to` is `400`.
+
+### 6.10.1 `GET /targets/{id}/history.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. It is not a separate anonymous mode. The route is the target page's own subtree, so it does not have a second session check.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is the 30 UTC days behind that page's daily strip, oldest first, from the same daily rollup read (`resolution=1d` over the trailing 30 days). The current UTC day is excluded, matching the closed days the strip draws. The read is that one window: it does not scan the raw probe table, and it does not issue a query per day. The file has a header and at most those 30 rows.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with a filename taken from the target id. Characters outside letters, digits, `.`, `_`, and `-` are replaced, so the header stays a single quoted parameter. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `date` | UTC day, `YYYY-MM-DD` |
+| `judged observations` | `up + degraded + down`. Unknown, blocked, and missing observations are excluded, as they are on the strip |
+| `up` | Up observations that day |
+| `degraded` | Degraded observations that day |
+| `down` | Down observations that day |
+| `state` | `up`, `degraded`, `down`, or `no data` |
+
+`state` is the strip's own rule. Up means every judged observation was up or degraded. Degraded means some were down and at least half were up or degraded. Down means fewer than half were up or degraded. A day with no judged observations, or outside the one-year daily retention, is `no data` and is never written as up. An empty history is still those 30 days, each `no data`, not an empty file and not an error.
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when historical uptime is not configured, the target cannot be read, or the daily read fails. Those failures use the same sentences as the target page and do not return a CSV of zeros. The target page links here, next to the daily strip, as `Download the 30-day daily history (CSV)`.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
@@ -1125,6 +1185,6 @@ Rules:
 
 - **No GraphQL.** The queries are fixed and few; a schema layer would be cost without a payoff.
 - **No write API for targets.** Targets are config-as-code (`DESIGN.md` §13); the API reads them. Editing via HTTP would fork the source of truth.
-- **No webhooks.** Notifications are explicitly out of scope; polling `/api/v1/incidents?open=true` is the supported machine integration. `GET /incidents.atom` (§6.7.1) is a read-only Atom document of the same timeline for a feed reader. It is not a subscription and it does not push.
+- **No webhooks.** Notifications are explicitly out of scope; polling `/api/v1/incidents?open=true` is the supported machine integration. `GET /incidents.atom` (§6.7.1) is a read-only Atom document of the same timeline for a feed reader, and `GET /maintenance.ics` (§6.8.3) is a read-only calendar of declared maintenance windows. Neither is a subscription and neither pushes.
 - **No CORS and no browser tokens.** The UI is same-origin; third-party browser apps are not a use case.
 - **No public/anonymous mode.** Every data endpoint requires the token. A read-only public board was considered and rejected: the board *is* the disclosure.

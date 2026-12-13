@@ -630,6 +630,40 @@ func TestDNSZeroValueUsesDefaults(t *testing.T) {
 	}
 }
 
+func TestDNSZeroValueDoNSUsesDefaults(t *testing.T) {
+	t.Parallel()
+
+	// DoNS has its own default dialer branch; a struct literal must use it too.
+	server := startDNSResponder(t, func(query []byte) []byte {
+		msg, ok := decodeQuery(query)
+		if !ok || len(msg.Questions) == 0 {
+			return nil
+		}
+		name, err := dnsmessage.NewName("ns1.example.net.")
+		if err != nil {
+			return nil
+		}
+		msg.Response = true
+		msg.RecursionAvailable = true
+		msg.Answers = []dnsmessage.Resource{{
+			Header: dnsmessage.ResourceHeader{
+				Name: msg.Questions[0].Name, Type: dnsmessage.TypeNS,
+				Class: dnsmessage.ClassINET, TTL: 60,
+			},
+			Body: &dnsmessage.NSResource{NS: name},
+		}}
+		return packMessage(msg)
+	})
+
+	res := (&probe.DNS{}).DoNS(context.Background(), server, "example.com")
+	if res.Failed() {
+		t.Fatalf("zero-value DoNS failed: %s: %v", res.ErrorClass, res.Err)
+	}
+	if len(res.Names) != 1 || res.Names[0] != "ns1.example.net" {
+		t.Fatalf("names = %v", res.Names)
+	}
+}
+
 func TestDNSRejectsAnUnusableQName(t *testing.T) {
 	t.Parallel()
 
@@ -1414,6 +1448,32 @@ func TestDNSDoNSTimeoutIsRetriedOnce(t *testing.T) {
 	defer mu.Unlock()
 	if calls != 2 {
 		t.Fatalf("UDP exchanges = %d, want 2", calls)
+	}
+}
+
+func TestDNSDoNSRetryStopsWhenBudgetExpiresBetweenAttempts(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	calls := 0
+	p := probe.NewDNS(func(context.Context, string, string) (net.Conn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		return &retryScriptConn{fail: true}, nil
+	})
+	p.Timeout = 80 * time.Millisecond
+	p.Retries = 1
+	p.RetryDelay = 500 * time.Millisecond // longer than the whole lookup budget
+
+	res := p.DoNS(context.Background(), "127.0.0.1:53", "example.com")
+	if res.ErrorClass != "dns_timeout" {
+		t.Fatalf("class = %q, want dns_timeout (%v)", res.ErrorClass, res.Err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("UDP exchanges = %d, want 1; the retry must not start after the budget ends", calls)
 	}
 }
 

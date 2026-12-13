@@ -49,6 +49,7 @@ var (
 	errCoverageNotConfigured    = errors.New("coverage is not configured")
 	errFeedStatesFailed         = errors.New("feed states failed")
 	errFeedEventsFailed         = errors.New("external events failed")
+	errMaintenanceNotConfigured = errors.New("maintenance windows are not configured")
 )
 
 // New builds the browser-facing handler: login, board, target detail, and the
@@ -83,7 +84,7 @@ func New(deps Deps) (http.Handler, error) {
 	})
 	mux.HandleFunc("/login", s.handleLogin)
 	mux.HandleFunc("/logout", s.requireSession(http.HandlerFunc(s.handleLogout)).ServeHTTP)
-	mux.Handle("/static/", noDirListing(http.FileServer(http.FS(staticFS))))
+	mux.Handle("/static/", noDirListing(withStaticETag(http.FileServer(http.FS(staticFS)))))
 	mux.Handle("/events", s.requireSession(http.HandlerFunc(s.handleEvents)))
 	legacyPage := func(next http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +104,10 @@ func New(deps Deps) (http.Handler, error) {
 	// must still receive the document, and the session gate is the one the
 	// incidents list already uses.
 	mux.HandleFunc("/incidents.atom", s.requireSession(http.HandlerFunc(s.handleIncidentFeed)).ServeHTTP)
+	// The maintenance calendar is the same list of declared windows, not a
+	// legacy HTML page. A browser Accept still receives the document, and the
+	// session gate is the one the incidents list and the Atom feed already use.
+	mux.HandleFunc("/maintenance.ics", s.requireSession(http.HandlerFunc(s.handleMaintenanceFeed)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
@@ -1677,30 +1682,78 @@ func isBotChallenge(detail string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(detail)), "challenge:")
 }
 
+// botChallengeTarget reports a BLOCKED result whose classifier detail is a
+// challenge signature. The stored state stays BLOCKED; only the label and the
+// explanation change.
+func botChallengeTarget(t board.Target) bool {
+	return t.State == board.StateBlocked &&
+		(isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass))
+}
+
+// challengeProviders maps the classifier's challenge signatures to the product
+// that issued the wall. It is presentation only: an unknown signature keeps the
+// generic label, and the stored state is unchanged. The order is fixed so two
+// signatures in one detail still produce the same label.
+var challengeProviders = []struct {
+	name    string
+	markers []string
+}{
+	{"AWS WAF", []string{"x-amzn-waf-action", "awswafintegration", "aws-waf"}},
+	{"Cloudflare", []string{"cf-mitigated", "cf-error-details", "cf_chl", "cdn-cgi/challenge-platform"}},
+	{"Akamai", []string{"akamai-403", "akamai-reference"}},
+	{"DataDome", []string{"x-datadome", "captcha-delivery.com", "/ddm/"}},
+	{"Imperva", []string{"x-iinfo", "incapsula"}},
+	{"PerimeterX", []string{"x-px", "px-captcha", "/px/"}},
+	{"Sucuri", []string{"x-sucuri-block"}},
+	{"Kasada", []string{"x-kpsdk"}},
+	{"Vercel", []string{"x-vercel-mitigated"}},
+	{"Radware", []string{"radware"}},
+}
+
+// challengeProvider names the wall when a known signature is present. A
+// challenge with no recognised signature is still a challenge, just unnamed.
+func challengeProvider(t board.Target) string {
+	haystack := strings.ToLower(strings.TrimSpace(t.Detail + " " + t.ErrorClass))
+	for _, provider := range challengeProviders {
+		for _, marker := range provider.markers {
+			if strings.Contains(haystack, marker) {
+				return provider.name
+			}
+		}
+	}
+	return ""
+}
+
 // displayState is the tile label. A bot challenge is not shown as a bare
 // "Blocked", and every other state keeps its usual text.
 func displayState(t board.Target) string {
-	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+	if botChallengeTarget(t) {
 		return "Bot challenge"
 	}
 	return t.State.Text()
 }
 
-// stateTitle is the tooltip for a bot-challenge label. Other states have no
-// extra title; the badge title already names their stage.
+// stateTitle is the tooltip and target-page note for a bot-challenge label. It
+// names the provider when the signature identifies one, so an AWS WAF 202 is
+// not left as the raw header name. Other states have no extra title; the badge
+// title already names their stage.
 func stateTitle(t board.Target) string {
-	if !isBotChallenge(t.Detail) && !isBotChallenge(t.ErrorClass) {
+	if !botChallengeTarget(t) {
 		return ""
 	}
 	detail := strings.TrimSpace(t.Detail)
 	if detail == "" {
 		detail = strings.TrimSpace(t.ErrorClass)
 	}
+	label := "Bot challenge"
+	if provider := challengeProvider(t); provider != "" {
+		label += " (" + provider + ")"
+	}
 	when := ""
 	if !t.Since.IsZero() {
 		when = " since " + t.Since.UTC().Format("2006-01-02 15:04 MST")
 	}
-	return "Bot challenge" + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
+	return label + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
 }
 
 func toTile(t board.Target) tileView {
@@ -1944,7 +1997,7 @@ func uptimeWindow(label string, points []store.Rollup) uptimeWindowView {
 // queried on its own. A failed read is a missing panel, not a missing target.
 func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, []uptimeDayView, string) {
 	if s.deps.Series == nil {
-		return nil, nil, "Historical uptime is not configured on this instance."
+		return nil, nil, uptimeNotConfiguredNote
 	}
 	windows := []struct {
 		label      string
@@ -1953,7 +2006,7 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 	}{
 		{"24h", "1h", 24 * time.Hour},
 		{"7d", "1h", 7 * 24 * time.Hour},
-		{"30d", "1d", 30 * 24 * time.Hour},
+		{"30d", "1d", dailyUptimeWindow()},
 	}
 	out := make([]uptimeWindowView, 0, len(windows))
 	var days []uptimeDayView
@@ -1963,7 +2016,7 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 			s.deps.Logger.Warn("uptime series failed",
 				"event", "uptime_series_failed", "component", "http",
 				"target_id", targetID, "window", w.label, "error", err)
-			return nil, nil, "Historical uptime is temporarily unavailable."
+			return nil, nil, uptimeUnavailableNote
 		}
 		out = append(out, uptimeWindow(w.label, points))
 		if w.resolution == "1d" {
@@ -2245,15 +2298,22 @@ func toProbeView(row store.ProbeRow) probeView {
 }
 
 func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
-	// The trace and disable actions are POSTs under the same subtree. They
-	// have their own method and CSRF checks, so they must be dispatched before
-	// the page's GET guard.
+	// The trace and disable actions are POSTs under the same subtree. The
+	// daily history CSV is a GET on that same subtree. Each has its own method
+	// check, so they are dispatched before the page's GET guard. All of them
+	// are mounted on /targets/ and inherit that route's session gate.
 	if strings.HasSuffix(r.URL.Path, "/trace") {
 		s.handleTraceAction(w, r)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/disable") {
 		s.handleTargetDisable(w, r)
+		return
+	}
+	// CutSuffix keeps a target whose id is the bare filename on the page.
+	// Only /targets/{id}/history.csv is the export.
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
+		s.handleTargetHistoryCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2365,7 +2425,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	now := time.Now().UTC()
+	now := targetPageNow()
 	if s.deps.Series == nil {
 		view.StripNote = "24-hour history is not configured on this instance."
 	} else {
@@ -2588,10 +2648,54 @@ type maintenanceRow struct {
 type incidentListView struct {
 	// Insecure marks a plaintext browser connection so the page can say so
 	// (NETWORKING.md 7.1, THREAT_MODEL.md T8).
-	Insecure           bool
-	NoAuth             bool
-	Incidents          []incidentRow
-	MaintenanceWindows []maintenanceRow
+	Insecure              bool
+	NoAuth                bool
+	Incidents             []incidentRow
+	MaintenanceWindows    []maintenanceRow
+	RecentClosed          []incidentRow
+	RecentClosedTruncated bool
+	RecentClosedLimit     int
+	// Calendar is true when a maintenance reader is configured, so the page
+	// can link the calendar without advertising a feed that returns 503.
+	Calendar bool
+}
+
+// recentClosedLimit is how many resolved incidents the Atlas attention panel
+// shows. A browser is redirected from /incidents to that panel, so this is the
+// timeline a person actually sees. Five keeps a resolved outage on screen; the
+// Atom feed still carries the newest 50.
+const recentClosedLimit = 5
+
+// recentClosedIncidents returns closed rows newest close first, capped at
+// limit. Open rows and rows with no close time are left out. truncated is
+// true when more closed rows existed than limit. A non-positive limit returns
+// nothing. Equal close times break ties by id descending so the order does
+// not follow whatever order the list query happened to use. Close times are
+// UTC "2006-01-02 15:04", which sorts in the same order as the instants.
+func recentClosedIncidents(rows []incidentRow, limit int) (shown []incidentRow, truncated bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	closed := make([]incidentRow, 0)
+	for _, row := range rows {
+		if row.Open || row.ClosedAt == "" {
+			continue
+		}
+		closed = append(closed, row)
+	}
+	if len(closed) == 0 {
+		return nil, false
+	}
+	sort.Slice(closed, func(i, j int) bool {
+		if closed[i].ClosedAt != closed[j].ClosedAt {
+			return closed[i].ClosedAt > closed[j].ClosedAt
+		}
+		return closed[i].ID > closed[j].ID
+	})
+	if len(closed) > limit {
+		return closed[:limit], true
+	}
+	return closed, false
 }
 
 type attributionView struct {
@@ -2705,10 +2809,13 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 		view.Incidents = append(view.Incidents, row)
 	}
+	view.RecentClosed, view.RecentClosedTruncated = recentClosedIncidents(view.Incidents, recentClosedLimit)
+	view.RecentClosedLimit = recentClosedLimit
 
 	// Planned work is context, not a second detector. A failed read is surfaced
 	// rather than showing an incident list that looks complete without it.
 	if s.deps.Maintenance != nil {
+		view.Calendar = true
 		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 8)
 		if err != nil {
 			return incidentListView{}, err

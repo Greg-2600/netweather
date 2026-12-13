@@ -94,6 +94,9 @@ func TestAccessibilityRulesPass(t *testing.T) {
 	if !strings.Contains(incidentsPage, `<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`) {
 		t.Fatal("incidents list is missing the atom alternate link")
 	}
+	if !strings.Contains(incidentsPage, `<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`) {
+		t.Fatal("incidents list is missing the maintenance calendar link")
+	}
 	incidentPage := accessibilityPage(t, incClient, incTS.URL+"/incidents/inc-open")
 
 	cases := []struct {

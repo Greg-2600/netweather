@@ -249,8 +249,16 @@ record without a separate status-page service or schema migration.
   row, plus an operator-annotation milestone when ground truth is recorded.
 - Existing attribution, affected targets, feed corroboration, archived probes,
   and annotations remain in place below the timeline.
+- The Atlas attention panel is the incident list a browser sees, because a
+  browser request for `/incidents` is redirected to `/`. It shows every open
+  incident from that read and the five most recently closed, newest close
+  first, each linked to its timeline. It links the Atom feed, and the
+  maintenance calendar when that reader is configured. An unconfigured log
+  omits the links. The legacy incidents document keeps visible links to the
+  same feeds for non-browser clients.
 - Acceptance: open, closed, and annotation branches are covered by incident
-  page tests.
+  page tests. The Atlas panel is covered for ordering, the five-row cap, the
+  feed links, and the case where the log is not configured.
 
 ---
 
@@ -259,19 +267,22 @@ record without a separate status-page service or schema migration.
 | Item | Status |
 |---|---|
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
-| Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list, with the same access as that list. Email and webhook subscriptions remain **Later** |
+| Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
-| Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up |
+| Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
+| Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
 | Sector health on group headers | **Implemented:** each board group header and the Atlas group table show the same judged health percentage as the overview line, plus down and blocked counts. Never-up, blocked, unknown, and unmeasurable targets stay out of the percentage, and a group with no judged targets omits it |
 
 OIDC and subscriptions are not present merely because public incident detail
-pages exist. Public incident timeline records, the Atom feed, bounded historical
-uptime (percentages and the 30-day daily strip), and operator-declared
-maintenance windows are implemented; email and webhook subscriptions remain
-later and need their own delivery boundary.
+pages exist. Public incident timeline records, the Atom feed, the maintenance
+iCalendar feed, bounded historical uptime (percentages, the 30-day daily strip,
+and its CSV), and operator-declared maintenance windows are implemented. The
+Atlas attention panel shows recently closed incidents and links both feeds,
+because a browser does not stay on `/incidents`. Email and webhook
+subscriptions remain later and need their own delivery boundary.
 
 ---
 
@@ -395,10 +406,11 @@ compiled cadence for every feed.
 | Stable egress through a NAT gateway | **Later** | Paid, and needs the owner's approval. The direct vantage egress IP changes, which also made vantage change noise |
 | Move the pod off the 1 GB agent VM or resize it | **Later** | Paid, and needs approval |
 | Fallback probe method (HEAD or GET `/robots.txt`) for the bot wall targets | **Implemented** | `svc-booking`, `svc-reddit`, `svc-wayfair`, `svc-microsoft`, `svc-airbnb`, and `svc-amazon` use `/robots.txt` directly. An `http` probe that a bot wall classifies `BLOCKED` now retries the same origin once with `GET /robots.txt`; a `200` or `404` there records `UP_REACHABILITY` with the fallback named, while any other answer keeps the original `BLOCKED` result. The fallback is same-origin, GET-only, skips a target already on `/robots.txt`, and never turns a challenge into a clean `UP`. |
-| Hub city score excludes bot walls, unmeasurable paths, and never-up targets ([#115](https://github.com/Greg-2600/netweather/issues/115)) | **Implemented** | A city marker and city block use the worst endpoint that is a real measurement. A bot challenge, an unmeasurable path, or a never-up target keeps its own tile and does not paint the city while another endpoint can be judged. When every endpoint is in that set, the city keeps that state and says so. A plain `BLOCKED` result that is not a bot challenge still counts. A bot-challenge tile names the state and shows the date the block started. The San Francisco city portal `www.sf.gov`, which challenged every probe, was replaced by `www.sfmta.com` (`svc-sfmta`) |
+| Hub city score excludes bot walls, unmeasurable paths, and never-up targets ([#115](https://github.com/Greg-2600/netweather/issues/115)) | **Implemented** | A city marker and city block use the worst endpoint that is a real measurement. A bot challenge, an unmeasurable path, or a never-up target keeps its own tile and does not paint the city while another endpoint can be judged. When every endpoint is in that set, the city keeps that state and says so. A plain `BLOCKED` result that is not a bot challenge still counts. A bot-challenge tile names the state and shows the date the block started. The label, tooltip, and target page also name the provider when the signature identifies one (for example AWS WAF), while an unrecognised challenge keeps the generic label. The San Francisco city portal `www.sf.gov`, which challenged every probe, was replaced by `www.sfmta.com` (`svc-sfmta`) |
 | Optional feeds: Cloudflare Radar, RIPE Atlas, and `ris-live-ws` | **Later** | Each is optional, off by default, and needs the owner's decision on keys or volume |
 | Deploy files PR for the feed environment variables | **Implemented** | The Helm values and raw Kubernetes manifest carry the feed list, cadence and timeout overrides, IODA lookback and level limit, provider endpoints, and the statuspage, Atlas, and RIS inputs. Empty defaults keep feeds opt-in; the manifest's Radar and Atlas credentials are optional secret references |
 | Atlas sections header navigation | **Implemented** | The duplicate section jump list is removed from the Atlas header. The page keeps its section ids and the map, board, search, and detail panels as the primary path, and an offline page test pins the absence of the header nav |
+| Static asset revalidation | **Implemented** | The global `no-store` policy made every page load fetch the embedded CSS, JavaScript, JSON, and SVG assets again. They now carry a weak `ETag` derived from the embedded bytes and `Cache-Control: public, max-age=0, must-revalidate`, so a repeat load revalidates with `If-None-Match` and gets `304`; an upgrade changes the tag. HTML, API responses, feeds, icons, and logos keep their existing cache rules |
 | `serve_stale` through NodeLocal DNSCache (or the cluster DNS cache) | **Later** | So a short cluster DNS outage does not blank the direct vantage. This is infrastructure on the live cluster and needs the owner's approval |
 | k3s upgrade persistence of CoreDNS patches | **Later** | A k3s upgrade can overwrite manual CoreDNS ConfigMap or Corefile patches, so the DNS fix must be made persistent, for example through a HelmChartConfig or the k3s manifests directory, and checked after every upgrade |
 

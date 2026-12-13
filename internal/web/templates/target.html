@@ -25,6 +25,9 @@
         {{if .Tile.Since}}<span class="muted">since {{.Tile.Since}}</span>{{end}}
         {{template "last-up" .Tile.LastUp}}
       </p>
+      {{if .Tile.StateTitle}}
+      <p class="muted small" data-testid="target-challenge-note">{{.Tile.StateTitle}}</p>
+      {{end}}
 
       {{if .Maintenance}}
       <section data-testid="target-maintenance">
@@ -91,6 +94,7 @@
         <span><span class="uptime-swatch uptime-day-down" aria-hidden="true"></span> down</span>
         <span><span class="uptime-swatch uptime-day-nodata" aria-hidden="true"></span> no data</span>
       </p>
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/history.csv" data-testid="uptime-history-csv">Download the 30-day daily history (CSV)</a></p>
       {{end}}
       <p class="muted small">Share of judged observations that were up or degraded,
         from retained rollups. Missing buckets, unknown observations, and

@@ -6,6 +6,12 @@
   <title>Atlas · netweather</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
+  {{if not .IncidentsNote}}
+  <link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">
+  {{if .Incidents.Calendar}}
+  <link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">
+  {{end}}
+  {{end}}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -131,7 +137,7 @@
           {{end}}
         </div>
 
-        <div class="attention-incidents" id="atlas-incidents" data-testid="atlas-incidents" aria-labelledby="atlas-incidents-title">
+        <div class="attention-incidents" id="atlas-incidents" data-testid="atlas-incidents" aria-label="Incidents">
           <h3 id="atlas-incidents-title">Open incidents</h3>
           {{if .IncidentsNote}}
           <p class="muted" data-testid="atlas-incidents-note">{{.IncidentsNote}}</p>
@@ -151,6 +157,22 @@
           {{if not $open}}
           <p class="muted small" data-testid="atlas-no-incidents">No open incidents are recorded.</p>
           {{end}}
+          {{if .Incidents.RecentClosed}}
+          <h3>Recently closed</h3>
+          <ul class="incident-list">
+            {{range .Incidents.RecentClosed}}
+            <li data-testid="atlas-closed-incident" data-incident="{{.ID}}">
+              <a href="/incidents/{{.ID}}">{{.Headline}}</a>
+              <span class="incident-meta">closed <span class="js-local-time" data-utc="{{.ClosedAt}}">{{.ClosedAt}} UTC</span>{{if .ClosedReason}} — {{.ClosedReason}}{{end}}</span>
+            </li>
+            {{end}}
+          </ul>
+          <p class="muted small" data-testid="atlas-closed-note">Closed incidents stay on the timeline. They are not current outages.{{if .Incidents.RecentClosedTruncated}} Showing the {{.Incidents.RecentClosedLimit}} most recently closed in this read. The incident feed lists more.{{end}}</p>
+          {{end}}
+          <p class="incident-feeds" data-testid="atlas-incident-feeds">
+            <a href="/incidents.atom" data-testid="incident-feed-link">Incident feed (Atom)</a>
+            {{if .Incidents.Calendar}}<a href="/maintenance.ics" data-testid="maintenance-calendar-link">Maintenance calendar</a>{{end}}
+          </p>
           {{end}}
           {{if .Incidents.MaintenanceWindows}}
           <h3>Planned maintenance</h3>

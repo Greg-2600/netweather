@@ -499,6 +499,7 @@ func TestStoreErrorsAfterClose(t *testing.T) {
 			return err
 		}},
 		{"CompleteMaintenanceWindow", func() error { return s.CompleteMaintenanceWindow(ctx, 1, now) }},
+		{"MaintenanceCalendar", func() error { _, err := s.MaintenanceCalendar(ctx, now, 10); return err }},
 		{"MaintenanceWindows", func() error { _, err := s.MaintenanceWindows(ctx, 10); return err }},
 		{"MarkAtypicalDay", func() error {
 			_, err := s.MarkAtypicalDay(ctx, "2026-11-17", "", "", "calendar", now)

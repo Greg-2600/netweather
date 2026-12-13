@@ -28,6 +28,27 @@ const (
 	uptimeDayNoData   = "nodata"
 )
 
+const (
+	// uptimeNotConfiguredNote and uptimeUnavailableNote are the sentences the
+	// target page shows when the strip cannot be drawn. The CSV of that strip
+	// uses the same sentences, so a download and the page do not disagree.
+	uptimeNotConfiguredNote = "Historical uptime is not configured on this instance."
+	uptimeUnavailableNote   = "Historical uptime is temporarily unavailable."
+)
+
+// dailyUptimeWindow is the span buildTargetUptime passes to the daily series
+// read and the span the CSV export reads. One value keeps the strip and the
+// file on the same closed window.
+func dailyUptimeWindow() time.Duration {
+	return time.Duration(uptimeDayCount) * 24 * time.Hour
+}
+
+// targetPageNow is the clock for the target page strip and the CSV of that
+// strip. Both call it so the window is chosen in one place.
+func targetPageNow() time.Time {
+	return time.Now().UTC()
+}
+
 // uptimeDayView is one UTC day on the target page strip. Label is the
 // accessible name: the UTC date plus the judged percentage, or "no data".
 // The same string is the title and the CSS tooltip, so hover, keyboard focus,
@@ -39,6 +60,14 @@ type uptimeDayView struct {
 	Class   string
 	Percent string
 	Label   string
+	// Up, Degraded, Down, and Judged are the observations this cell classified.
+	// Judged is their sum. Unknown, blocked, and missing observations are not
+	// included, so a no-data day stays at zero. The CSV writes these counts
+	// next to the same state the cell shows.
+	Up       int
+	Degraded int
+	Down     int
+	Judged   int
 }
 
 type uptimeDayClass struct {
@@ -143,12 +172,16 @@ func uptimeDays(now time.Time, points []store.Rollup) []uptimeDayView {
 		class := classifyUptimeDay(c.up, c.degraded, c.down, id >= retainID)
 		date := day.Format("2006-01-02")
 		out = append(out, uptimeDayView{
-			Date:    date,
-			When:    day.Format(time.RFC3339),
-			State:   class.State,
-			Class:   class.Class,
-			Percent: class.Percent,
-			Label:   class.label(date),
+			Date:     date,
+			When:     day.Format(time.RFC3339),
+			State:    class.State,
+			Class:    class.Class,
+			Percent:  class.Percent,
+			Label:    class.label(date),
+			Up:       c.up,
+			Degraded: c.degraded,
+			Down:     c.down,
+			Judged:   c.up + c.degraded + c.down,
 		})
 	}
 	return out

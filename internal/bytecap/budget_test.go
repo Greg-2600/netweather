@@ -2,6 +2,7 @@ package bytecap_test
 
 import (
 	"context"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -110,6 +111,52 @@ func TestBudgetCanBeDisabled(t *testing.T) {
 		if wait := budget.Pace(); wait != 0 {
 			t.Errorf("limit %d paced by %v", limit, wait)
 		}
+	}
+}
+
+func TestBudgetAllowanceReportsTheLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, limit := range []int64{-1, 0, 1, bytecap.DefaultDailyLimit} {
+		budget := bytecap.New(limit)
+		if got := budget.Allowance(); got != limit {
+			t.Errorf("Allowance() = %d, want %d", got, limit)
+		}
+	}
+}
+
+func TestBudgetIgnoresNonPositiveWrites(t *testing.T) {
+	t.Parallel()
+
+	for _, n := range []int64{0, -1, math.MinInt64} {
+		budget := bytecap.New(1)
+		budget.Now = fixedClock(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+
+		budget.Add(n)
+		if got := budget.Used(); got != 0 {
+			t.Errorf("Add(%d) recorded %d bytes, want zero", n, got)
+		}
+		if budget.Exhausted() {
+			t.Errorf("Add(%d) exhausted the budget", n)
+		}
+	}
+}
+
+func TestBudgetPaceTruncatesSubNanosecondWaits(t *testing.T) {
+	t.Parallel()
+
+	// An enormous allowance makes the even-spend line move faster than a
+	// nanosecond per byte. The computed wait rounds down to zero rather than
+	// producing a tiny negative duration.
+	budget := bytecap.New(math.MaxInt64)
+	budget.Now = fixedClock(time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC))
+
+	budget.Add(1)
+	if got := budget.Used(); got != 1 {
+		t.Fatalf("used = %d, want 1", got)
+	}
+	if wait := budget.Pace(); wait != 0 {
+		t.Fatalf("sub-nanosecond wait = %v, want zero", wait)
 	}
 }
 

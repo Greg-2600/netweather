@@ -2013,6 +2013,16 @@ main[data-testid="atlas"] {
   font-size: var(--font-small);
 }
 
+.incident-feeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-small);
+}
+.incident-feeds a { color: var(--muted); text-decoration: underline; }
+.incident-feeds a:hover { color: var(--text); }
+
 .js-local-time { font-variant-numeric: tabular-nums; }
 
 .atlas-disclosure { padding: 0; }
