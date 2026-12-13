@@ -61,6 +61,9 @@
     </div>
 
     <h2 class="section-title">Trend</h2>
+    {{if .TrendCSVHref}}
+    <p class="muted small"><a data-testid="coverage-trend-csv" href="{{.TrendCSVHref}}">Download the coverage trend (CSV)</a></p>
+    {{end}}
     {{if .Trend}}
     <table class="probes" data-testid="coverage-trend">
       <thead><tr><th scope="col">Day</th><th scope="col">Coverage</th><th scope="col">Measured</th></tr></thead>

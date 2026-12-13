@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first two rows are offline-testable, need no new dependency, cloud
-resource, or live paid API, and add no schema change. The last row is larger
-and starts with a short design note because it adds a migration.
+The first row is offline-testable, needs no new dependency, cloud resource, or
+live paid API, and adds no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Coverage trend CSV | The coverage page shows a daily trend and its JSON history exists, but an operator cannot diff it in a spreadsheet. | `GET /coverage/history.csv?scope=…&value=…&days=…` mirrors `GET /api/v1/coverage/history` from one bounded read, with the same scope, value, and 1–365 day validation and RFC 4180 quoting; offline tests cover global, a non-numeric ASN, an out-of-range day count, and a failed read. |
 | Incident log CSV | The incident API carries annotations and attribution, but the labelled backtest corpus cannot be exported without a client. | `GET /incidents.csv` writes the same bounded newest-first list as the incidents page with id, opened/closed, verdict, scope, headline, and annotation; the session matches the page; offline tests cover quoting, an empty log, and a reader failure. The note itself stays out of the Atom feed. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -57,8 +56,8 @@ views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines, DNS divergence, certificate pins,
 the target daily history API and CSV, sector and country group daily history,
-corridor 24-hour history CSV, feed freshness metrics, and the operational CLI
-(seed, export, doctor, backup,
+corridor 24-hour history CSV, coverage trend CSV, feed freshness metrics, and
+the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
 cadence. UI: board, world, corridors, coverage, incidents, feeds status, and a

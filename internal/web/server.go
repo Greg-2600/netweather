@@ -116,6 +116,10 @@ func New(deps Deps) (http.Handler, error) {
 	// legacy HTML page. A browser Accept still receives the document, and the
 	// session gate is the one the incidents list and the Atom feed already use.
 	mux.HandleFunc("/maintenance.ics", s.requireSession(http.HandlerFunc(s.handleMaintenanceFeed)).ServeHTTP)
+	// The coverage trend export lives under the coverage page's exact route,
+	// so a browser Accept for /coverage still redirects to the Atlas while the
+	// CSV inherits the same session gate as that page.
+	mux.HandleFunc("/coverage/history.csv", s.requireSession(http.HandlerFunc(s.handleCoverageHistoryCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
@@ -3219,6 +3223,7 @@ type coverageView struct {
 	Stale         []staleRow
 	Trend         []trendRow
 	TrendNote     string
+	TrendCSVHref  string
 }
 
 // concentrationView is the network-spread block from DESIGN.md §10.6. The
@@ -3353,6 +3358,7 @@ func (s *server) buildCoverageData(ctx context.Context) (coverageView, error) {
 	if s.deps.CoverageTrend == nil {
 		view.TrendNote = "Coverage history is not configured on this instance."
 	} else {
+		view.TrendCSVHref = "/coverage/history.csv?scope=global&days=14"
 		points, err := s.deps.CoverageTrend.CoverageHistory(ctx, "global", "", 14)
 		if err != nil {
 			s.deps.Logger.Warn("coverage history failed",
