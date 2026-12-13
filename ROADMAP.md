@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-Each row is offline-testable and needs no new dependency, cloud resource, or
-live paid API. The first needs no schema change; the last is larger and
+The remaining row is offline-testable and needs no new dependency, cloud
+resource, or live paid API. It is larger than the shipped queue items and
 starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Sector and country daily history | Per-target history exists, but a group page shows only the current health percentage. | A group page shows a 30-day strip and a matching `/sectors/{id}/history.csv`, from one daily read per group, with `no data` for missing days; no schema change; offline tests cover a group with no judged targets. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -294,6 +293,7 @@ record without a separate status-page service or schema migration.
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
+| Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |

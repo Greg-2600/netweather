@@ -22,6 +22,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
+| `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -648,6 +649,18 @@ Auth: bearer. The same 30 UTC days behind the target page's daily strip and the 
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` for an unknown target. `503` when the probe history reader is not configured, the target cannot be read, or the daily read fails.
 - `/api/v1/meta` advertises `target_history` when this reader is wired.
+
+### 6.10.3 `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` — stable
+
+Auth: the session cookie used by the board, not a bearer token. The board's group headers carry the same 30-day strip. A sector id may contain slashes, because the directory loader makes the folder path the sector (`financial/banking`); a country id is matched case-insensitively.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is the 30 UTC days behind that group's strip, oldest first, from one daily rollup batch read for every member of the group. Each day is the sum of the group's member rollups, classified by the same up/degraded/down rule as `GET /targets/{id}/history.csv`. The columns, CRLF records, RFC 4180 quoting, `Content-Type`, and `Content-Disposition` follow §6.10.1. The filename is `sector-{id}-history.csv` or `country-{cc}-history.csv`, with the same character replacement.
+
+Unknown, blocked, and missing observations are excluded. A day with no judged observations, or outside the one-year daily retention, is `no data`; a group with no judged targets is 30 `no data` rows, not an empty file. A target the calibration marks unmeasurable is in the board's quiet bucket rather than its old group, so it is not part of that group's history. The synthetic `other` sector and unknown-country bucket have no export.
+
+`404` with `no such group` for an unknown id or an extra path segment. `503` when group history is not configured, the target list cannot be read, or the daily read fails. A failed read never writes a CSV of zeros.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
