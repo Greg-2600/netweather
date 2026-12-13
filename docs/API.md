@@ -23,6 +23,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
+| `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -661,6 +662,27 @@ The body is the 30 UTC days behind that group's strip, oldest first, from one da
 Unknown, blocked, and missing observations are excluded. A day with no judged observations, or outside the one-year daily retention, is `no data`; a group with no judged targets is 30 `no data` rows, not an empty file. A target the calibration marks unmeasurable is in the board's quiet bucket rather than its old group, so it is not part of that group's history. The synthetic `other` sector and unknown-country bucket have no export.
 
 `404` with `no such group` for an unknown id or an extra path segment. `503` when group history is not configured, the target list cannot be read, or the daily read fails. A failed read never writes a CSV of zeros.
+
+### 6.10.4 `GET /corridors/{id}/history.csv` — stable
+
+Auth: the session cookie used by `GET /corridors`, not a bearer token. When the instance has no UI token, the corridor page is already open and this file is open with it. The corridor page links this file beside the 24-hour shape.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is the samples behind that corridor's 24-hour sparkline: one read over the trailing 24 hours, filtered to the corridor's current series key exactly as the page filters it. The read is bounded and oldest first; it does not scan the raw corridor table or issue a query per sample. The file has a header and the samples in that window. A known corridor with no samples is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-history.csv` under the same character replacement as §6.10.1. Records use CRLF. Quoting is RFC 4180.
+
+| Column | Meaning |
+|---|---|
+| `timestamp` | Sample time, RFC 3339 in UTC |
+| `vantage` | Effective sampler, `direct` or `tor:CC` |
+| `series` | Like-with-like key: vantage plus both endpoints |
+| `rtt_ms` | Path estimate in milliseconds: the absolute difference between the two endpoint medians |
+| `loss` | Percentage of far attempts that failed |
+| `ok` | `true` when the sample produced a path estimate, `false` for a no-reply sample |
+
+`404` with `no such corridor` for an unknown id, a blank id, or an extra path segment. `503` when no corridor reader is configured, the corridor list cannot be read, or the 24-hour read fails. A failed read never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

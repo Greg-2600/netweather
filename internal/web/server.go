@@ -102,6 +102,10 @@ func New(deps Deps) (http.Handler, error) {
 	// the board and Atlas group headers; only the CSV is a route of its own.
 	mux.HandleFunc("/sectors/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
 	mux.HandleFunc("/countries/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
+	// The corridor history export is a CSV under the corridor page's own
+	// subtree. The HTML page stays at exactly /corridors, so a browser Accept
+	// still redirects to the Atlas rather than reaching this handler.
+	mux.HandleFunc("/corridors/", s.requireSession(http.HandlerFunc(s.handleCorridorHistory)).ServeHTTP)
 	mux.HandleFunc("/incidents", legacyPage(s.requireSession(http.HandlerFunc(s.handleIncidents))))
 	mux.HandleFunc("/incidents/", s.requireSession(http.HandlerFunc(s.handleIncident)).ServeHTTP)
 	// The Atom feed is the same list, not a legacy HTML page. A browser Accept

@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A corridor's 24-hour samples can be downloaded at
+  `GET /corridors/{id}/history.csv`. The file is the same bounded read and the
+  same current-series filter behind the corridor sparkline: timestamp, vantage,
+  series, RTT, loss, and ok, quoted as RFC 4180 CSV with CRLF records. A known
+  corridor with no samples is the header alone, an unknown corridor is `404`,
+  and a missing or failed reader is `503`. The corridor row links the export
+  beside the 24-hour shape.
 - Sector and country group headers on the board and in the Atlas group table
   now show a compact 30-day daily strip beside the current health percentage.
   Each day is summed over the group's judged members from one daily batch read
