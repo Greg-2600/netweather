@@ -17,12 +17,15 @@ queue above)
 
 ## Next (ready to pick)
 
-The remaining row is offline-testable and needs no new dependency, cloud
-resource, or live paid API. It is larger than the shipped queue items and
-starts with a short design note because it adds a migration.
+The first three rows are offline-testable, need no new dependency, cloud
+resource, or live paid API, and add no schema change. The last row is larger
+and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
+| Corridor 24-hour history CSV | The corridor table draws a 24-hour shape but cannot be exported, while target, sector, and country history all download. | `GET /corridors/{id}/history.csv` writes the same bounded 24-hour samples the sparkline reads as RFC 4180 CSV (timestamp, vantage, series, RTT, loss, ok); an unknown corridor is `404`, a missing reader is `503`, and offline tests cover the header, an empty series, and a failed read. |
+| Coverage trend CSV | The coverage page shows a daily trend and its JSON history exists, but an operator cannot diff it in a spreadsheet. | `GET /coverage/history.csv?scope=…&value=…&days=…` mirrors `GET /api/v1/coverage/history` from one bounded read, with the same scope, value, and 1–365 day validation and RFC 4180 quoting; offline tests cover global, a non-numeric ASN, an out-of-range day count, and a failed read. |
+| Incident log CSV | The incident API carries annotations and attribution, but the labelled backtest corpus cannot be exported without a client. | `GET /incidents.csv` writes the same bounded newest-first list as the incidents page with id, opened/closed, verdict, scope, headline, and annotation; the session matches the page; offline tests cover quoting, an empty log, and a reader failure. The note itself stays out of the Atom feed. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -32,9 +35,10 @@ starts with a short design note because it adds a migration.
 **MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later). The
 2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
-The two PRs open at this refresh were #47 (incident subscriptions, section 4)
-and #246 (doctor `--json` error envelope, section 8 acceptance). Neither is in
-the queue above; do not start a second implementation of either.
+The only PR still open is #47 (incident subscriptions, section 4); it is not in
+the queue above, and a second implementation must not be started. PR #246
+(doctor `--json` error envelope, section 8 acceptance) merged on 2026-12-13, so
+that work is recorded as shipped rather than left in flight.
 
 Verified on the current project tree:
 
@@ -53,11 +57,12 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines, DNS divergence, certificate pins,
-the target daily history API and CSV, feed freshness metrics, and the operational
-CLI (seed, export, doctor, backup, debug bundle). Containers: hardened release
-image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy cadence. UI:
-board, world, corridors, coverage, incidents, feeds status, and a FinViz-style
-treemap map view.
+the target daily history API and CSV, sector and country group daily history,
+feed freshness metrics, and the operational CLI (seed, export, doctor, backup,
+debug bundle, and the documented `doctor --json` error envelope). Containers:
+hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
+cadence. UI: board, world, corridors, coverage, incidents, feeds status, and a
+FinViz-style treemap map view.
 
 Known limits, stated rather than hidden: single shared token (no user accounts);
 detection is floor-only until ~28 weeks of hour-of-week baseline exist; no
