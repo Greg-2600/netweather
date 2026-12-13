@@ -5,8 +5,28 @@ A living plan, not a promise. The **Status** column is the truth; anything marke
 keeps the phase record, `CHANGELOG.md` records what shipped, and this file says
 what is next and how it will be judged done.
 
-Legend: **Shipped** · **Now** (release hardening) · **Next** (phase 3) ·
-**Later** · **Not planned**
+Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
+**Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
+queue above)
+
+> **Refreshed 2026-12-13.** Every concrete item in sections 2-7 is shipped or
+> explicitly deferred for a stated reason, and no status row is left marked in
+> flight. The ready queue below is the only unclaimed work. This list is a
+> snapshot: check `gh pr list --state open` before claiming a row, and remove a
+> row from the queue when its PR merges.
+
+## Next (ready to pick)
+
+Each row is offline-testable and needs no new dependency, cloud resource, or
+live paid API. The first three need no schema change; the last is larger and
+starts with a short design note because it adds a migration.
+
+| Item | Why | Done when |
+|---|---|---|
+| Feed freshness on `/metrics` | `/feeds` already marks a silent feed stale, but Prometheus cannot alert on it. | `netweather_feed_last_success_timestamp_seconds{feed}` and `netweather_feed_consecutive_failures{feed}` come from the existing feed-state read; a never-polled feed is `0`; offline metrics tests and `docs/MONITORING.md` cover it. |
+| Target history as JSON | The 30-day daily strip and its CSV are for people; an API client has no equivalent. | `GET /api/v1/targets/{id}/history` returns the same 30 UTC days as the page and CSV, with `404` for an unknown id and 30 `no data` rows for an empty history; `docs/API.md`, the capabilities list, and offline tests cover it. |
+| Sector and country daily history | Per-target history exists, but a group page shows only the current health percentage. | A group page shows a 30-day strip and a matching `/sectors/{id}/history.csv`, from one daily read per group, with `no data` for missing days; no schema change; offline tests cover a group with no judged targets. |
+| Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
 
@@ -15,11 +35,15 @@ Legend: **Shipped** · **Now** (release hardening) · **Next** (phase 3) ·
 **MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later). The
 2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
+The two PRs open at this refresh were #47 (incident subscriptions, section 4)
+and #246 (doctor `--json` error envelope, section 8 acceptance). Neither is in
+the queue above; do not start a second implementation of either.
+
 Verified on the current project tree:
 
 | Gate | Command | Evidence |
 |---|---|---|
-| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total 87.4–87.5% |
+| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.3% at the 2026-12-13 refresh) |
 | Real image + Docker network plane | `go run ./internal/devtool compose` | `ok … 110.7s` |
 | Browser UI | `go test -tags=uitest ./internal/web/uitest` | `ok 7.9s` |
 | Real internet, real instruments | `NETWEATHER_E2E=1 go test -tags=e2e ./internal/e2e -run TestRealEndpoints` | PASS 1.58s, 6/6 endpoints |
@@ -44,7 +68,7 @@ copy as the rollback point.
 
 ---
 
-## 2. Now - release hardening (complete)
+## 2. Release hardening (complete, kept as the acceptance record)
 
 All five items below are implemented and verified on this tree. The section is
 kept as a record of what "release hardening" meant, so a future reader can see
@@ -144,7 +168,7 @@ repository, and a broken build never replaces a working one.
 
 ---
 
-## 3. Phase 3 (status)
+## 3. Phase 3 (complete except OIDC)
 
 ### 3.1 Remote vantage agent (federation-lite) — **Implemented**
 
@@ -286,9 +310,12 @@ subscriptions remain later and need their own delivery boundary.
 
 ---
 
-## 5. Later
+## 5. Formerly later (all implemented)
 
-| Item | Why later |
+Everything in this table was once deferred and has since shipped. It stays as
+the record of the decision and its resolution; no row here is open work.
+
+| Item | Why it was later |
 |---|---|
 | IPv6 as a first-class probe family | **Implemented:** `family: 4\|6` on targets; DNS/DoH/DoT AAAA queries; IPv6 literals allowed for country/network classes; netx already blocks IPv6 special-use ranges |
 | DoT (853) | **Implemented:** `internal/probe/dot.go` (DNS over TLS), port 853 allowlisted |
@@ -503,3 +530,7 @@ filled cap, an empty calibration, and the per-vantage store read.
    extend the Playwright suite.
 4. Every commit is signed off (`git commit -s`), and a user-visible change adds
    a `CHANGELOG.md` line.
+5. Before picking work, read the queue above and run
+   `gh pr list --state open` plus `gh pr list --state merged --limit 40`. A row
+   covered by an open PR stays unclaimed, and a merged item moves into the
+   shipped record instead of being implemented twice.
