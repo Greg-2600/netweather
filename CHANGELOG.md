@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- `/metrics` now exports feed freshness as
+  `netweather_feed_last_success_timestamp_seconds{feed}` and
+  `netweather_feed_consecutive_failures{feed}`, from the same feed-state read
+  that backs `/feeds` and the API. A feed that has only ever failed reports a
+  last-success timestamp of `0`, so Prometheus can alert on a silent feed
+  without opening the page. The labels carry the feed name only, never an event
+  payload.
 - A bot challenge now names the wall's provider when the classifier's
   signature identifies one (for example `Bot challenge (AWS WAF)`), and the
   target page repeats the plain-language explanation and the first blocked

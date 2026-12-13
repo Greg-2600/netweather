@@ -19,9 +19,11 @@ type fakeSource struct {
 	counts    map[state.State]int
 	open      int
 	fleet     store.FleetStats
+	feeds     []store.FeedState
 	countsErr error
 	openErr   error
 	fleetErr  error
+	feedsErr  error
 }
 
 func (f *fakeSource) StateCounts(context.Context, string) (map[state.State]int, error) {
@@ -34,6 +36,10 @@ func (f *fakeSource) OpenIncidentCount(context.Context) (int, error) {
 
 func (f *fakeSource) FleetStats(context.Context, string) (store.FleetStats, error) {
 	return f.fleet, f.fleetErr
+}
+
+func (f *fakeSource) FeedStates(context.Context) ([]store.FeedState, error) {
+	return f.feeds, f.feedsErr
 }
 
 func scrape(t *testing.T, src metrics.Source) *httptest.ResponseRecorder {
@@ -96,6 +102,70 @@ func TestExposition(t *testing.T) {
 	}
 }
 
+func TestFeedFreshnessExposition(t *testing.T) {
+	t.Parallel()
+
+	lastOK := time.Date(2026, 12, 13, 9, 30, 0, 0, time.UTC)
+	src := &fakeSource{feeds: []store.FeedState{
+		// Deliberately unsorted: the exposition orders rows by feed name.
+		{Feed: "radar", ConsecutiveFailures: 3},
+		{Feed: "ioda", LastOKAt: lastOK, ConsecutiveFailures: 2},
+	}}
+	body := scrape(t, src).Body.String()
+
+	for _, want := range []string{
+		"# TYPE netweather_feed_last_success_timestamp_seconds gauge",
+		"# TYPE netweather_feed_consecutive_failures gauge",
+		`netweather_feed_last_success_timestamp_seconds{feed="ioda"} 1797154200`,
+		`netweather_feed_consecutive_failures{feed="ioda"} 2`,
+		// A feed that has never succeeded reports 0, not an invented time.
+		`netweather_feed_last_success_timestamp_seconds{feed="radar"} 0`,
+		`netweather_feed_consecutive_failures{feed="radar"} 3`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("exposition missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Index(body, `feed="ioda"`) > strings.Index(body, `feed="radar"`) {
+		t.Errorf("feed rows are not ordered by name:\n%s", body)
+	}
+}
+
+func TestFeedFreshnessReadsStoreState(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "feed-metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := time.Date(2026, 12, 13, 9, 30, 0, 0, time.UTC)
+	if err := st.RecordFeedSuccess(ctx, "ioda", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFeedFailure(ctx, "ioda", "503 from upstream", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	// A feed with only failures has never succeeded: its timestamp is 0.
+	if err := st.RecordFeedFailure(ctx, "radar", "timeout", now); err != nil {
+		t.Fatal(err)
+	}
+
+	body := scrape(t, st).Body.String()
+	for _, want := range []string{
+		`netweather_feed_last_success_timestamp_seconds{feed="ioda"} 1797154200`,
+		`netweather_feed_consecutive_failures{feed="ioda"} 1`,
+		`netweather_feed_last_success_timestamp_seconds{feed="radar"} 0`,
+		`netweather_feed_consecutive_failures{feed="radar"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("exposition missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestStoreFailureIsUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -107,6 +177,11 @@ func TestStoreFailureIsUnavailable(t *testing.T) {
 	rec = scrape(t, &fakeSource{openErr: errors.New("db down")})
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("open count failure status = %d, want 503", rec.Code)
+	}
+
+	rec = scrape(t, &fakeSource{feedsErr: errors.New("db down")})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("feed state failure status = %d, want 503", rec.Code)
 	}
 }
 

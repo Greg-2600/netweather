@@ -22,6 +22,9 @@ type Source interface {
 	// FleetStats supplies the DESIGN.md §6.4 view: class counts, scheduled
 	// rate, blocked share, and coverage. It carries no per-target data.
 	FleetStats(ctx context.Context, vantageID string) (store.FleetStats, error)
+	// FeedStates supplies the existing feed-health rows so a silent feed can
+	// be alerted on. It carries only the feed name, never an event payload.
+	FeedStates(ctx context.Context) ([]store.FeedState, error)
 }
 
 var stateOrder = []state.State{
@@ -64,6 +67,11 @@ func Handler(src Source, vantage string) http.Handler {
 			return
 		}
 		fleet, err := src.FleetStats(r.Context(), vantage)
+		if err != nil {
+			http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		feeds, err := src.FeedStates(r.Context())
 		if err != nil {
 			http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
 			return
@@ -159,6 +167,34 @@ func Handler(src Source, vantage string) http.Handler {
 			out = strconv.AppendQuote(out, fleet.TopASNName)
 			out = append(out, "} "...)
 			out = strconv.AppendFloat(out, fleet.TopASNShare, 'g', -1, 64)
+			out = append(out, '\n')
+		}
+
+		// Feed freshness comes from the same rows the /feeds page reads. A
+		// feed that has never succeeded reports 0, not a fabricated time;
+		// the failure counter says whether it is silent or erroring.
+		sort.Slice(feeds, func(i, j int) bool { return feeds[i].Feed < feeds[j].Feed })
+		out = append(out, "# HELP netweather_feed_last_success_timestamp_seconds Unix time of the feed's last successful poll, or 0 if it has never succeeded.\n"...)
+		out = append(out, "# TYPE netweather_feed_last_success_timestamp_seconds gauge\n"...)
+		for _, feed := range feeds {
+			out = append(out, `netweather_feed_last_success_timestamp_seconds{feed=`...)
+			out = strconv.AppendQuote(out, feed.Feed)
+			out = append(out, "} "...)
+			var lastOK int64
+			if !feed.LastOKAt.IsZero() {
+				lastOK = feed.LastOKAt.Unix()
+			}
+			out = strconv.AppendInt(out, lastOK, 10)
+			out = append(out, '\n')
+		}
+
+		out = append(out, "# HELP netweather_feed_consecutive_failures Consecutive failed polls for the feed.\n"...)
+		out = append(out, "# TYPE netweather_feed_consecutive_failures gauge\n"...)
+		for _, feed := range feeds {
+			out = append(out, `netweather_feed_consecutive_failures{feed=`...)
+			out = strconv.AppendQuote(out, feed.Feed)
+			out = append(out, "} "...)
+			out = strconv.AppendInt(out, int64(feed.ConsecutiveFailures), 10)
 			out = append(out, '\n')
 		}
 
