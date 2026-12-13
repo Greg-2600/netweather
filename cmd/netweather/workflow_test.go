@@ -311,7 +311,7 @@ func TestCIImagePublishRules(t *testing.T) {
 		t.Fatal("no docker/build-push-action step")
 		return step{}
 	}
-	gates := []string{"quality", "lint", "vuln", "secrets", "dockerfile", "build", "uitest", "container", "compose"}
+	gates := []string{"quality", "lint", "vuln", "secrets", "dockerfile", "build", "uitest", "container", "compose", "arm64-smoke", "arm-compose"}
 	needsGates := func(name string, needs []string) {
 		t.Helper()
 		for _, gate := range gates {
