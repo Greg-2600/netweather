@@ -256,8 +256,8 @@ Ingress to the private ARM address:
 
 ```caddyfile
 netweather.westcountytech.com {
-	encode gzip
-	reverse_proxy 10.240.1.5:2600
+    encode gzip
+    reverse_proxy 10.240.1.5:2600
 }
 ```
 
