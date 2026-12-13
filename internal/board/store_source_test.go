@@ -257,6 +257,32 @@ func TestStoreSourceWithoutBroadcastStillSubscribes(t *testing.T) {
 	}
 }
 
+func TestStoreSourceSubscribeDelegatesToBroadcast(t *testing.T) {
+	t.Parallel()
+
+	b := board.NewBroadcast()
+	src := &board.StoreSource{Changes: b}
+
+	ch, cancel := src.Subscribe()
+	if ch == nil {
+		t.Fatal("Subscribe returned a nil channel")
+	}
+
+	b.Notify()
+	select {
+	case <-ch:
+	case <-time.After(time.Second):
+		t.Fatal("StoreSource did not forward the broadcast notification")
+	}
+
+	cancel()
+	if _, ok := <-ch; ok {
+		t.Fatal("channel should be closed after cancel")
+	}
+	b.Notify() // must not panic on a closed subscriber
+	cancel()   // idempotent
+}
+
 func TestBroadcastCoalescesAndCancels(t *testing.T) {
 	t.Parallel()
 
