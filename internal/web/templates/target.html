@@ -25,6 +25,9 @@
         {{if .Tile.Since}}<span class="muted">since {{.Tile.Since}}</span>{{end}}
         {{template "last-up" .Tile.LastUp}}
       </p>
+      {{if .Tile.StateTitle}}
+      <p class="muted small" data-testid="target-challenge-note">{{.Tile.StateTitle}}</p>
+      {{end}}
 
       {{if .Maintenance}}
       <section data-testid="target-maintenance">
