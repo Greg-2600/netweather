@@ -112,6 +112,10 @@ func New(deps Deps) (http.Handler, error) {
 	// must still receive the document, and the session gate is the one the
 	// incidents list already uses.
 	mux.HandleFunc("/incidents.atom", s.requireSession(http.HandlerFunc(s.handleIncidentFeed)).ServeHTTP)
+	// The incident log CSV is the same bounded list the incidents page reads,
+	// not a legacy HTML page. It keeps that page's session gate and is not
+	// redirected by the browser Accept rule.
+	mux.HandleFunc("/incidents.csv", s.requireSession(http.HandlerFunc(s.handleIncidentsCSV)).ServeHTTP)
 	// The maintenance calendar is the same list of declared windows, not a
 	// legacy HTML page. A browser Accept still receives the document, and the
 	// session gate is the one the incidents list and the Atom feed already use.

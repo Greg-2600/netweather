@@ -726,6 +726,13 @@ operator annotation. It uses no separate status-page model or migration. The
 existing attribution, affected targets, feed corroboration, archived probes,
 and ground-truth annotation remain as supporting detail.
 
+**Implemented, incident log CSV:** `GET /incidents.csv` exports the same bounded
+newest-first list the incidents page reads, at most 100 rows, with id,
+opened/closed times, verdict, scope, headline, and the operator annotation as
+RFC 4180 CSV. It uses that page's session gate, writes the header alone for an
+empty log, and answers `503` when the reader is missing or fails. The annotation
+is in this export and remains absent from the Atom feed.
+
 ### 7.4 Confirmation rules
 
 | Class | → DOWN | → recover | Debounce |
