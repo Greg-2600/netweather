@@ -9,7 +9,7 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-13.** Every concrete item in sections 2-7 is shipped or
+> **Refreshed 2026-12-14.** Every concrete item in sections 2-7 is shipped or
 > explicitly deferred for a stated reason, and no status row is left marked in
 > flight. The ready queue below is the only unclaimed work. This list is a
 > snapshot: check `gh pr list --state open` before claiming a row, and remove a
@@ -17,11 +17,15 @@ queue above)
 
 ## Next (ready to pick)
 
-The remaining row is larger and starts with a short design note because it adds
-a migration. It needs no new dependency, cloud resource, or live paid API.
+The first three rows are offline-testable, need no new dependency, cloud
+resource, or live paid API, and add no schema change. The last row is larger
+and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
+| Board snapshot CSV | The board and Atlas render the current fleet, but the only machine-readable view is JSON, so an operator cannot diff two snapshots in a spreadsheet. | `GET /board.csv` writes the same source-ordered rows the board renders, honouring the same `focus`, `country`, and `region` filters (`group` and `density` are layout only), with id, name, host, class, country, sector, state, stage, error class, and the latest detail sentence; RFC 4180, the session gate of the board, a header alone when empty, `503` on a failed read, and offline tests for filters, quoting, empty, and failure. |
+| Maintenance window CSV | The calendar feed is for calendar clients and the API list is for automation, but an operator cannot open the declared windows as a plain table. | `GET /maintenance.csv` exports the same bounded selection as `GET /maintenance.ics` (upcoming, active, and completed in the last 30 days, at most 100) with id, components, reason, starts_at, ends_at, completed_at, and derived state; RFC 4180, the incidents-page session gate, a header alone when empty, `503` on a failed read, and offline tests for the selection, escaping, empty, and failure. |
+| Feed event log CSV | The feeds page and Atlas corroboration strip carry external evidence that cannot be exported without a client, even though the incident corpus now can. | `GET /feeds.csv` writes the same bounded newest-first events the feeds page reads, honouring the page's `limit` (default 50, cap 200), with feed, kind, severity, country, asn, external_id, started_at, observed_at, and ended_at; RFC 4180, the feeds-page session gate, a header alone when empty, `503` on a failed read, and offline tests for ordering, empty, quoting, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -32,15 +36,16 @@ a migration. It needs no new dependency, cloud resource, or live paid API.
 2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
 The only PR still open is #47 (incident subscriptions, section 4); it is not in
-the queue above, and a second implementation must not be started. PR #246
-(doctor `--json` error envelope, section 8 acceptance) merged on 2026-12-13, so
-that work is recorded as shipped rather than left in flight.
+the queue above, and a second implementation must not be started. The three
+export rows queued at the 2026-12-13 refresh — corridor 24-hour history CSV,
+coverage trend CSV, and incident log CSV — merged as #254, #255, and #256, so
+they are in the shipped record rather than the queue.
 
 Verified on the current project tree:
 
 | Gate | Command | Evidence |
 |---|---|---|
-| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.3% at the 2026-12-13 refresh) |
+| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.1% at the 2026-12-14 refresh) |
 | Real image + Docker network plane | `go run ./internal/devtool compose` | `ok … 110.7s` |
 | Browser UI | `go test -tags=uitest ./internal/web/uitest` | `ok 7.9s` |
 | Real internet, real instruments | `NETWEATHER_E2E=1 go test -tags=e2e ./internal/e2e -run TestRealEndpoints` | PASS 1.58s, 6/6 endpoints |
