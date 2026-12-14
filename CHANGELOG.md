@@ -16,6 +16,13 @@ changed between two images without it.
   optional feed event and bounded level fields, quoted as RFC 4180 CSV with CRLF
   records. The route uses the world page's session access; a fleet with no
   learned country is the header alone, and a failed snapshot is `503`.
+- The current coverage blind spots can be downloaded at
+  `GET /coverage/blind-spots.csv`. It reads the same blind-spot panel once and
+  writes the page's buckets in the page's order, with kind, value, total,
+  measurable, unmeasurable, and coverage, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the coverage page's session access; no blind spots is
+  the header alone, and a missing or failed reader is `503`. The coverage page
+  links the export beside its blind-spot table.
 - Feed events can be downloaded at `GET /feeds.csv`. It writes the same bounded
   newest-first external events the feeds page reads, honouring the page's
   `limit` (default 50, cap 200), with feed, kind, severity, country, ASN,

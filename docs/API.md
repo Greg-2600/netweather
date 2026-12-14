@@ -27,6 +27,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
 | `GET /board.csv` | **implemented** - CSV snapshot of the board's filtered fleet in source order; same session access as the board (§6.10.6) |
 | `GET /world.csv` | **implemented** - CSV summary of the world view's country rows in worst-first order, including per-state counts and optional feed and level evidence; same session access as the world page (§6.10.7) |
+| `GET /coverage/blind-spots.csv` | **implemented** - CSV of the current blind-spot buckets in the coverage page's order; same session access as the coverage page (§6.10.8) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -809,6 +810,27 @@ The body is one row per learned country in the same worst-first order as `/world
 
 Every country row carries the same per-state count columns, with `0` where no target has that state. A fleet with no learned country is the header alone, never an error. `503` when the world snapshot cannot be read, with the same plain failure as the world page and without leaking the internal error.
 
+### 6.10.8 `GET /coverage/blind-spots.csv` — stable
+
+Auth: the session cookie used by `GET /coverage`, not a bearer token. When the instance has no UI token, the coverage page is already open and this file is open with it. The coverage page links the export beside its blind-spot table.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same `blind_spots` list the coverage page renders, from one `Coverage` read for the configured vantage: one row per country or ASN with at least five targets and under 50% measurable, in the page's order. It does not sort again or read the trend. An empty blind-spot list is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="coverage-blind-spots.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `kind` | `country` or `asn` |
+| `value` | Country code or ASN |
+| `total` | Targets in the bucket |
+| `measurable` | Targets the monitor can measure |
+| `unmeasurable` | Targets marked unmeasurable |
+| `coverage` | `measurable / total`, as the shortest decimal form (`0.2`); `0` when the total is zero |
+
+`503` with `coverage is not configured` when no coverage reader is configured, or `coverage unavailable` when the read fails; the internal error stays in the log and a failed read never writes a CSV.
+
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
 Auth: bearer. `scope` is `global`, `sector`, `country`, or `asn`; `value` selects the member for the non-global scopes.
@@ -968,7 +990,7 @@ Auth: bearer. The blind-spot panel. It reports **measurement**, not health: a do
 ```
 
 - `measurable` counts states that carry a usable signal: `up`, `up_reachability`, `degraded`, `down`. Everything else is a blind spot.
-- `blind_spots` is every ASN or country with at least five targets and less than 50% measurable, biggest first. `kind` is `country` or `asn`, because both are in the same list and "NL" and "1103" would otherwise be indistinguishable.
+- `blind_spots` is every ASN or country with at least five targets and less than 50% measurable, biggest first. `kind` is `country` or `asn`, because both are in the same list and "NL" and "1103" would otherwise be indistinguishable. `GET /coverage/blind-spots.csv` writes the same list as RFC 4180 CSV with the coverage page's session (§6.10.8).
 - `stale` lists enabled targets the scheduler has not reached within three of their own intervals (minimum 15 minutes), including targets that have never been probed. A never-probed target has no `last_probe` and no `age_seconds`.
 - `concentration` is the network spread from `DESIGN.md` §10.6: distinct learned ASNs and countries, the largest ASN and its share of enabled targets, the share behind the ten largest ASNs, countries with exactly one country anchor (no redundancy), and sectors below 50% measurable. Shares are over enabled targets, the same denominator the overview line uses.
 - The panel is per-vantage: it says "this vantage cannot see these", not "these are broken".
