@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The declared maintenance windows can be downloaded at `GET /maintenance.csv`.
+  It is the same bounded selection as `GET /maintenance.ics` (upcoming and
+  active, plus those completed in the last 30 days, at most 100), with id,
+  components, reason, starts and ends times, completion time, and a derived
+  `planned`, `active`, or `completed` state, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the incidents page's session access; an empty
+  selection is the header alone, and a missing or failed reader is `503`.
 - The board snapshot can be downloaded at `GET /board.csv`. It writes the same
   targets the board renders, in source order, after the same `focus`, `country`,
   and `region` selection; `group` and `density` are layout only and do not
