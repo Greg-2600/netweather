@@ -17,11 +17,15 @@ queue above)
 
 ## Next (ready to pick)
 
-The remaining row is larger and starts with a short design note because it adds
-a migration. It needs no new dependency, cloud resource, or live paid API.
+The first three rows are offline-testable, need no new dependency, cloud
+resource, or live paid API, and add no schema change. The last row is larger
+and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
+| World country summary CSV | The world view has no plain-table download, so its per-country counts and feed evidence cannot be diffed or pulled into a spreadsheet even though the board, incident, and maintenance exports exist. | `GET /world.csv` writes the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields; RFC 4180, the world page's session gate, a header alone when no country has a target, `503` on a failed snapshot, and offline tests for ordering, quoting, feed/level evidence, empty, and failure. |
+| Coverage blind-spot CSV | The coverage page exports its daily trend, but the current blind spots that need triage still cannot be downloaded as a table. | `GET /coverage/blind-spots.csv` writes the same blind spots the coverage page renders from one `Coverage` read, in the page's order, with kind, value, total, measurable, unmeasurable, and coverage; RFC 4180, the coverage page's session gate, a header alone when none are present, `503` when coverage is not configured or the read fails, and offline tests for ordering, quoting, empty, and failure. |
+| Hub endpoint CSV | The US hub treemap is the only fleet surface whose city and endpoint tiles cannot be exported for review or diffing. | `GET /hubs.csv` writes one row per `us/hub` endpoint in the hub view's city-worst and endpoint-severity order, with city, state, site, id, host, state label, stage, and error class, while malformed hub names are omitted rather than guessed into a city/state; RFC 4180, the hubs page's session gate, a header alone when no hub endpoint exists, `503` on a failed snapshot, and offline tests for ordering, malformed names, quoting, empty, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -31,11 +35,14 @@ a migration. It needs no new dependency, cloud resource, or live paid API.
 **MVP is shipped.** Phases 0-3 are complete (OIDC deferred to Later). The
 2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
-The only PR still open is #47 (incident subscriptions, section 4); it is not in
-the queue above, and a second implementation must not be started. The three
-export rows queued at the 2026-12-13 refresh — corridor 24-hour history CSV,
-coverage trend CSV, and incident log CSV — merged as #254, #255, and #256, so
-they are in the shipped record rather than the queue.
+The only open feature PR is #47 (incident subscriptions, section 4); it is not
+in the queue above, and a second implementation must not be started. The other
+open PRs are routine dependency bumps. The three export rows queued at the
+2026-12-13 refresh — corridor 24-hour history CSV, coverage trend CSV, and
+incident log CSV — merged as #254, #255, and #256, and the three queued at the
+2026-12-14 refresh — board snapshot CSV, maintenance window CSV, and feed event
+log CSV — merged as #261, #262, and #263, so they are in the shipped record
+rather than the queue.
 
 Verified on the current project tree:
 
