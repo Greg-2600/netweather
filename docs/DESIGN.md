@@ -743,6 +743,16 @@ spreadsheet even when a state changes. It uses the board's session gate, writes
 the header alone for an empty filtered fleet, and answers `503` on a failed
 snapshot without leaking the internal error.
 
+**Implemented, maintenance window CSV:** `GET /maintenance.csv` exports the same
+bounded selection as the maintenance calendar: upcoming and active windows, plus
+those completed in the last 30 days, newest start first, at most 100. It shares
+the calendar's query and handler-side selection, so the table and the calendar
+cannot disagree about which windows are current. The columns are id, components,
+reason, starts_at, ends_at, completed_at, and the derived `planned`, `active`, or
+`completed` state. It uses the incidents page's session gate, writes the header
+alone for an empty selection, and answers `503` when the reader is missing or
+fails.
+
 ### 7.4 Confirmation rules
 
 | Class | → DOWN | → recover | Debounce |

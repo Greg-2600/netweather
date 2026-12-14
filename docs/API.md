@@ -38,6 +38,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
+| `GET /maintenance.csv` | **implemented** - RFC 4180 CSV of the same bounded maintenance selection as `GET /maintenance.ics`, with a derived planned/active/completed state (§6.8.4) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
@@ -544,6 +545,28 @@ Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `
 The incidents list document points here, next to the Atom link, with `<link rel="alternate" type="text/calendar" href="/maintenance.ics">`. The list shows a visible link, and the Atlas page adds both the alternate link and a visible link, when a maintenance reader is configured.
 
 This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
+
+### 6.8.4 `GET /maintenance.csv` — stable
+
+Auth: the same session cookie as `GET /incidents` and `GET /maintenance.ics`. When the instance has no UI token, the incidents pages are already open and this file is open with them.
+
+The body is the same bounded selection as the calendar feed (§6.8.3), as a plain table: upcoming and active windows, plus those completed in the last 30 days, newest start first, then the higher id, at most 100 rows. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="maintenance.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `id` | Maintenance window id |
+| `components` | The declared affected components, unchanged |
+| `reason` | The declared reason, unchanged |
+| `starts_at` | Planned start, RFC 3339 UTC |
+| `ends_at` | Planned end, RFC 3339 UTC. This is the non-inclusive end, matching the board and the calendar |
+| `completed_at` | Completion time, RFC 3339 UTC; empty while the window is not completed |
+| `state` | `completed` once the operator has marked it complete; otherwise `active` while the request time is in `[starts_at, ends_at)` and `planned` before it starts |
+
+Completion wins over the clock, because the operator's mark is the ground truth. An uncompleted window whose end has passed is not part of the selection and does not appear. An empty selection is the header alone. A missing maintenance reader is `503` with `maintenance windows are not configured`. A failed read is `503` with `maintenance windows unavailable`, and the error text stays in the log.
+
+This is an export of the declarations, not a second detector and not a subscription.
 
 ### 6.9 `GET /api/v1/targets` — stable
 

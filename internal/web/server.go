@@ -124,6 +124,10 @@ func New(deps Deps) (http.Handler, error) {
 	// legacy HTML page. A browser Accept still receives the document, and the
 	// session gate is the one the incidents list and the Atom feed already use.
 	mux.HandleFunc("/maintenance.ics", s.requireSession(http.HandlerFunc(s.handleMaintenanceFeed)).ServeHTTP)
+	// The maintenance CSV is the same bounded selection as the calendar, as a
+	// plain table. It is not a legacy HTML page, so a browser Accept downloads
+	// the file directly, and it keeps the incidents-page session gate.
+	mux.HandleFunc("/maintenance.csv", s.requireSession(http.HandlerFunc(s.handleMaintenanceCSV)).ServeHTTP)
 	// The coverage trend export lives under the coverage page's exact route,
 	// so a browser Accept for /coverage still redirects to the Atlas while the
 	// CSV inherits the same session gate as that page.
