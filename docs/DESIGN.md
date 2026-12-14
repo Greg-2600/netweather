@@ -733,6 +733,16 @@ RFC 4180 CSV. It uses that page's session gate, writes the header alone for an
 empty log, and answers `503` when the reader is missing or fails. The annotation
 is in this export and remains absent from the Atom feed.
 
+**Implemented, board snapshot CSV:** `GET /board.csv` exports the rows the board
+renders, in source order, after the same `focus`, `country`, and `region`
+selection. `group` and `density` are layout only and do not change the file: it
+is the whole filtered fleet, not one rendered page. The columns are id, name,
+host, class, country, sector, state label, stage, error class, and the newest
+detail sentence. Source order is deliberate so two snapshots diff cleanly in a
+spreadsheet even when a state changes. It uses the board's session gate, writes
+the header alone for an empty filtered fleet, and answers `503` on a failed
+snapshot without leaking the internal error.
+
 ### 7.4 Confirmation rules
 
 | Class | → DOWN | → recover | Debounce |

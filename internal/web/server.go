@@ -112,6 +112,10 @@ func New(deps Deps) (http.Handler, error) {
 	// must still receive the document, and the session gate is the one the
 	// incidents list already uses.
 	mux.HandleFunc("/incidents.atom", s.requireSession(http.HandlerFunc(s.handleIncidentFeed)).ServeHTTP)
+	// The board snapshot CSV is the same filtered fleet the board renders, in
+	// source order. It uses the board's session gate and is not redirected by
+	// the browser Accept rule, because a browser may download it directly.
+	mux.HandleFunc("/board.csv", s.requireSession(http.HandlerFunc(s.handleBoardCSV)).ServeHTTP)
 	// The incident log CSV is the same bounded list the incidents page reads,
 	// not a legacy HTML page. It keeps that page's session gate and is not
 	// redirected by the browser Accept rule.
@@ -749,6 +753,62 @@ func (p boardParams) href() string {
 	return href
 }
 
+// boardParamsFrom reads the board view controls shared by /, /board, and the
+// snapshot CSV. Keeping one parser means the export cannot honour a filter the
+// page ignores (or vice versa). group and density are layout only: the CSV uses
+// them for neither its row set nor its order.
+func boardParamsFrom(r *http.Request) boardParams {
+	q := r.URL.Query()
+	focus := false
+	switch q.Get("focus") {
+	case "problems", "problem":
+		focus = true
+	}
+	return boardParams{
+		Group:   normaliseGroupMode(q.Get("group")),
+		Focus:   focus,
+		Country: strings.ToUpper(strings.TrimSpace(q.Get("country"))),
+		Region:  region.Normalise(q.Get("region")),
+		Density: normaliseDensity(q.Get("density")),
+		Show:    parseShow(q.Get("show")),
+	}
+}
+
+// filterBoardTargets applies the board's focus, country, and region lenses in
+// the order the board applies them. Source order is preserved: ordering and
+// grouping happen after filtering because they are layout, not selection. The
+// input slice is never mutated; an unfiltered view returns it unchanged.
+func filterBoardTargets(targets []board.Target, params boardParams) []board.Target {
+	if params.Focus {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if t.State == board.StateDown || t.State == board.StateDegraded {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	if params.Country != "" {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if strings.EqualFold(t.Country, params.Country) {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	if params.Region != "" {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if region.ForCountry(t.Country) == params.Region {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	return targets
+}
+
 // parseShow reads the per-group page sizes. A malformed entry is ignored: the
 // board still renders its first page rather than returning an error for a URL
 // a human typed.
@@ -1241,43 +1301,13 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	unknownTargets := counts[board.StateUnknown]
 	coldStart := totalTargets > 0 && unknownTargets*2 >= totalTargets
 
+	// The focus, country, and region lenses are the same selection the CSV
+	// export uses. They are applied after the counts so the summary still
+	// describes the whole fleet.
 	focus := params.Focus
-	if focus {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if t.State == board.StateDown || t.State == board.StateDegraded {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
-
-	// A country filter is what a world-view tile links to. It is applied after
-	// the counts so the summary still describes the whole fleet.
 	country := params.Country
-	if country != "" {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if strings.EqualFold(t.Country, country) {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
-
-	// Region is a second, coarser lens. It is derived from the same country
-	// code, and an unknown code has its own filter value rather than being
-	// folded into a real continent. An invalid value is ignored, not guessed.
 	regionFilter := params.Region
-	if regionFilter != "" {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if region.ForCountry(t.Country) == regionFilter {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
+	targets = filterBoardTargets(targets, params)
 
 	// Unmeasurable targets are a visibility fact, not a failure: give them their
 	// own quiet section at the bottom instead of letting them sit among a
@@ -1645,20 +1675,7 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
-	focus := false
-	switch q.Get("focus") {
-	case "problems", "problem":
-		focus = true
-	}
-	params := boardParams{
-		Group:   normaliseGroupMode(q.Get("group")),
-		Focus:   focus,
-		Country: strings.ToUpper(strings.TrimSpace(q.Get("country"))),
-		Region:  region.Normalise(q.Get("region")),
-		Density: normaliseDensity(q.Get("density")),
-		Show:    parseShow(q.Get("show")),
-	}
+	params := boardParamsFrom(r)
 	view, err := s.buildBoardView(r.Context(), params)
 	if err != nil {
 		s.deps.Logger.Error("board snapshot failed",
