@@ -39,6 +39,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
 | `GET /maintenance.csv` | **implemented** - RFC 4180 CSV of the same bounded maintenance selection as `GET /maintenance.ics`, with a derived planned/active/completed state (§6.8.4) |
+| `GET /feeds.csv` | **implemented** - RFC 4180 CSV of the bounded newest-first feed events the feeds page shows, honouring the same `limit`; same session access as `GET /feeds` (§6.18.1) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
@@ -1051,6 +1052,30 @@ Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEAT
 - `asn` and `ended_at` are present only when the feed supplies them; `ended_at` is absent for an ongoing event, and an event with only a country match omits `asn`.
 - Statuspage event payloads carry `"evidence": "provider-reported"` and the page's own `provider` name. RIS event payloads carry `"evidence": "ip-routing-corroboration"`. The UI renders the same labels. Neither kind measures SMS or PSTN health.
 - An unknown feed name in `NETWEATHER_FEEDS` is ignored rather than fatal; the list is operator input, not a security boundary.
+
+### 6.18.1 `GET /feeds.csv` — stable
+
+Auth: the session cookie used by `GET /feeds`, not a bearer token. When the instance has no UI token, the feeds page is already open and this file is open with it.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same bounded newest-first external event list as `GET /feeds` (§6.18): `limit` defaults to 50 and is capped at 200; a non-numeric, zero, or negative value is `400`. The reader receives the same limit, and the rows are not re-sorted. The feed state read is the same one the page performs, so a missing feed reader yields the header alone (matching the page's empty state), while a failed state or event read is `503` with `feeds unavailable` and the internal error stays in the log.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="feeds.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `feed` | Feed name |
+| `kind` | Event kind, unchanged |
+| `severity` | The feed's own score, as its shortest decimal form (`0.87`, `1`) |
+| `country` | ISO country code; empty when the feed did not supply one |
+| `asn` | ASN; empty when the feed did not supply one |
+| `external_id` | The feed's own event id, unchanged |
+| `started_at` | Event start, RFC 3339 UTC |
+| `observed_at` | Time the feed observed the event, RFC 3339 UTC |
+| `ended_at` | Event end, RFC 3339 UTC; empty while the event is ongoing |
+
+An empty event list is the header alone, never an error.
 
 ### 6.19 `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` — experimental
 

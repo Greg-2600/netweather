@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- Feed events can be downloaded at `GET /feeds.csv`. It writes the same bounded
+  newest-first external events the feeds page reads, honouring the page's
+  `limit` (default 50, cap 200), with feed, kind, severity, country, ASN,
+  external id, started, observed, and ended times, quoted as RFC 4180 CSV with
+  CRLF records. The route uses the feeds page's session access; an empty event
+  list is the header alone, and a failed read is `503`.
 - The declared maintenance windows can be downloaded at `GET /maintenance.csv`.
   It is the same bounded selection as `GET /maintenance.ics` (upcoming and
   active, plus those completed in the last 30 days, at most 100), with id,

@@ -753,6 +753,14 @@ reason, starts_at, ends_at, completed_at, and the derived `planned`, `active`, o
 alone for an empty selection, and answers `503` when the reader is missing or
 fails.
 
+**Implemented, feed event log CSV:** `GET /feeds.csv` exports the same bounded
+newest-first external events the feeds page reads, honouring the page's `limit`
+(default 50, cap 200). It shares the feeds builder, query parser, and session
+gate with that page, so the page and the file cannot disagree about the event
+window. The columns are feed, kind, severity, country, asn, external_id,
+started_at, observed_at, and ended_at. An empty event list is the header alone,
+and a failed feed read answers `503` without leaking the internal error.
+
 ### 7.4 Confirmation rules
 
 | Class | → DOWN | → recover | Debounce |
