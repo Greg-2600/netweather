@@ -26,6 +26,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
 | `GET /board.csv` | **implemented** - CSV snapshot of the board's filtered fleet in source order; same session access as the board (§6.10.6) |
+| `GET /world.csv` | **implemented** - CSV summary of the world view's country rows in worst-first order, including per-state counts and optional feed and level evidence; same session access as the world page (§6.10.7) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -776,6 +777,37 @@ The body is one row per target in the board source's order, after the board's `f
 | `detail` | Newest probe sentence; empty when there is none |
 
 `country` stays the learned country code even for a US hub target, whose tile shows its state flag and state code as presentation. An empty filtered fleet is the header alone, never an error. `503` when the board snapshot cannot be read, with the same plain failure as the board page and without leaking the internal error.
+
+### 6.10.7 `GET /world.csv` — stable
+
+Auth: the session cookie used by the world view, not a bearer token. When the instance has no UI token, the world view is already open and this file is open with it.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is one row per learned country in the same worst-first order as `/world`: severity rank, then country code. A target with no learned country is counted separately on the page and has no row here. The feed and level fields come from the same per-country overlay and bounded level snapshot the page reads; they are empty when no evidence applies to that country.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="world.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `code` | Learned ISO country code, uppercased |
+| `targets` | Number of targets in this country |
+| `worst` | Worst state label in this country, matching the tile |
+| `down` | Targets in `down` |
+| `degraded` | Targets in `degraded` |
+| `blocked` | Targets in `blocked` |
+| `unknown` | Targets in `unknown` |
+| `config_error` | Targets in `config_error` |
+| `unmeasurable` | Targets in `unmeasurable` |
+| `up_reachability` | Targets in `up_reachability` |
+| `up` | Targets in `up` |
+| `feed` | Highest-severity feed event for the country in the last 24 hours, as the tile shows it; empty when none |
+| `feed_severity` | That event's severity; empty when none |
+| `level` | Relative bounded country level; empty when none |
+| `level_source` | Source of the bounded level; empty when none |
+| `level_raw` | Raw upstream score for the bounded level; empty when none |
+
+Every country row carries the same per-state count columns, with `0` where no target has that state. A fleet with no learned country is the header alone, never an error. `503` when the world snapshot cannot be read, with the same plain failure as the world page and without leaking the internal error.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

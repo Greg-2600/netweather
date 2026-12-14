@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- The world view's country summary can be downloaded at `GET /world.csv`. It
+  writes the same country rows the world view renders, in the same worst-first
+  order, with code, target count, worst state, the per-state counts, and the
+  optional feed event and bounded level fields, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the world page's session access; a fleet with no
+  learned country is the header alone, and a failed snapshot is `503`.
 - Feed events can be downloaded at `GET /feeds.csv`. It writes the same bounded
   newest-first external events the feeds page reads, honouring the page's
   `limit` (default 50, cap 200), with feed, kind, severity, country, ASN,
