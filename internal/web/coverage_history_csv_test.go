@@ -291,6 +291,69 @@ func TestCoverageHistoryCSVQuoting(t *testing.T) {
 	}
 }
 
+func TestCoverageHistoryCSVRejectsUnsafeValue(t *testing.T) {
+	t.Parallel()
+
+	hostile := `<script>alert("x")</script>`
+	reader := &coverageHistoryCSVReader{points: []store.CoveragePoint{
+		{
+			Bucket: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC), Scope: "sector",
+			ScopeValue: hostile, Total: 100, Measurable: 90,
+		},
+	}}
+	ts := coverageHistoryServer(t, reader, "")
+	client := historyClient(t, true)
+
+	resp, raw := historyGet(t, client, ts.URL+"/coverage/history.csv?scope=sector&value="+url.QueryEscape(hostile)) //nolint:bodyclose // historyGet closes it
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, body=%q, want 400", resp.StatusCode, raw)
+	}
+	if strings.Contains(raw, "<script>") || strings.Contains(raw, "alert(") {
+		t.Fatalf("response reflected the raw value:\n%s", raw)
+	}
+	if disposition := resp.Header.Get("Content-Disposition"); strings.Contains(disposition, "<") ||
+		strings.Contains(disposition, "alert") {
+		t.Errorf("Content-Disposition reflected the raw value: %q", disposition)
+	}
+	if calls := reader.snapshot(); len(calls) != 0 {
+		t.Errorf("reader called with %#v, want no read on an unsafe value", calls)
+	}
+}
+
+func TestCoverageHistoryCSVSanitisesReaderScope(t *testing.T) {
+	t.Parallel()
+
+	hostile := `<img src=x onerror=alert(1)>`
+	reader := &coverageHistoryCSVReader{points: []store.CoveragePoint{
+		{
+			Bucket: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC), Scope: hostile,
+			ScopeValue: hostile, Total: 100, Measurable: 90,
+		},
+	}}
+	ts := coverageHistoryServer(t, reader, "")
+	client := historyClient(t, true)
+
+	resp, raw := historyGet(t, client, ts.URL+"/coverage/history.csv?scope=sector&value=airline") //nolint:bodyclose // historyGet closes it
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body=%q", resp.StatusCode, raw)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if strings.Contains(raw, "<img") || strings.Contains(raw, "onerror=alert") {
+		t.Fatalf("response reflected the reader's raw scope value:\n%s", raw)
+	}
+
+	records := readCoverageHistoryCSV(t, raw)
+	if len(records) != 2 {
+		t.Fatalf("records = %d, want header + row", len(records))
+	}
+	if records[1][1] != "_img src_x onerror_alert(1)_" ||
+		records[1][2] != "_img src_x onerror_alert(1)_" {
+		t.Errorf("scope cells = %#v", records[1][1:3])
+	}
+}
+
 func TestCoverageHistoryCSVLinkOnCoveragePage(t *testing.T) {
 	t.Parallel()
 

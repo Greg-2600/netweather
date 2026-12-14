@@ -691,7 +691,7 @@ Auth: the session cookie used by `GET /coverage`, not a bearer token. The covera
 
 `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 
-The query and validation are the same as `GET /api/v1/coverage/history` (§6.20): `scope` defaults to `global`; `sector`, `country`, and `asn` require a non-empty `value`; `asn` must be a positive integer; `days` defaults to 30 and must be 1–365. The handler makes one bounded read over that scope and window, the same read the API and the panel use. A valid scope with no snapshots is the header alone, never an error.
+The query and validation are the same as `GET /api/v1/coverage/history` (§6.20): `scope` defaults to `global`; `sector`, `country`, and `asn` require a non-empty `value`; `asn` must be a positive integer; `days` defaults to 30 and must be 1–365. The handler makes one bounded read over that scope and window, the same read the API and the panel use. A valid scope with no snapshots is the header alone, never an error. The export also applies an allowlist to `value` (letters, digits, space, `. , _ / & ( ) + -`); anything else is `400` rather than being echoed into the file or its download name.
 
 `Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `coverage-{scope}[-{value}]-history.csv` under the same character replacement as §6.10.1. Records use CRLF. Quoting is RFC 4180.
 
@@ -706,7 +706,7 @@ The query and validation are the same as `GET /api/v1/coverage/history` (§6.20)
 | `unmeasurable` | Targets the calibration marked unmeasurable |
 | `coverage` | `measurable / total`, `0` when the total is zero |
 
-`400` for an unknown scope, a missing value, a non-positive or non-numeric ASN, or a day count outside 1–365. `503` when coverage history is not configured or the read fails. A failed read never writes a CSV of zeros.
+`400` for an unknown scope, a missing value, an unsafe value outside the export allowlist, a non-positive or non-numeric ASN, or a day count outside 1–365. `503` when coverage history is not configured or the read fails. A failed read never writes a CSV of zeros.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

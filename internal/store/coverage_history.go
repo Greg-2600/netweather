@@ -98,7 +98,9 @@ func (s *Store) scopeUnmeasurable(ctx context.Context, vantageID, scope, value s
 	return count, nil
 }
 
-// CoverageHistory reads daily snapshots for one scope, oldest first.
+// CoverageHistory reads daily snapshots for one scope, oldest first. The
+// scope and value come back from the stored row rather than from the caller:
+// an export must write what was recorded, never echo a request parameter.
 func (s *Store) CoverageHistory(ctx context.Context, scope, value string, days int) ([]CoveragePoint, error) {
 	if days <= 0 {
 		days = 30
@@ -108,7 +110,7 @@ func (s *Store) CoverageHistory(ctx context.Context, scope, value string, days i
 	}
 
 	rows, err := s.reader.QueryContext(ctx, `
-		SELECT bucket, total, measurable, blocked, unmeasurable
+		SELECT bucket, scope, scope_value, total, measurable, blocked, unmeasurable
 		FROM coverage_snapshot
 		WHERE scope = ? AND scope_value = ?
 		ORDER BY bucket DESC LIMIT ?`, scope, value, days)
@@ -123,12 +125,11 @@ func (s *Store) CoverageHistory(ctx context.Context, scope, value string, days i
 			p      CoveragePoint
 			bucket int64
 		)
-		if err := rows.Scan(&bucket, &p.Total, &p.Measurable, &p.Blocked, &p.Unmeasurable); err != nil {
+		if err := rows.Scan(&bucket, &p.Scope, &p.ScopeValue,
+			&p.Total, &p.Measurable, &p.Blocked, &p.Unmeasurable); err != nil {
 			return nil, fmt.Errorf("store: scan coverage history: %w", err)
 		}
 		p.Bucket = time.UnixMilli(bucket * 86400000).UTC()
-		p.Scope = scope
-		p.ScopeValue = value
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {

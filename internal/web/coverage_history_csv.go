@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -24,26 +25,49 @@ var coverageHistoryHeader = []string{
 	"date", "scope", "value", "total", "measurable", "blocked", "unmeasurable", "coverage",
 }
 
+// coverageHistoryFieldPattern is the allowlist for the scope and value
+// columns. A scope value is a configured slug, so only letters, digits, and
+// the punctuation those names use are kept; everything else becomes an
+// underscore. The query validation uses the same rule, so a request value
+// cannot contribute markup or a record separator even if a reader echoes it
+// back into the points.
+var coverageHistoryFieldPattern = regexp.MustCompile(`[^\p{L}\p{N} .,_/&()+-]`)
+
 var (
-	errCoverageHistoryScope = errors.New("scope must be global, sector, country, or asn")
-	errCoverageHistoryValue = errors.New("value is required for this scope")
-	errCoverageHistoryASN   = errors.New("value must be a positive ASN")
-	errCoverageHistoryDays  = errors.New("days must be 1-365")
+	errCoverageHistoryScope      = errors.New("scope must be global, sector, country, or asn")
+	errCoverageHistoryValue      = errors.New("value is required for this scope")
+	errCoverageHistoryValueChars = errors.New("value contains characters that cannot be exported")
+	errCoverageHistoryASN        = errors.New("value must be a positive ASN")
+	errCoverageHistoryDays       = errors.New("days must be 1-365")
 )
 
+// coverageHistoryField returns the value with anything outside the export
+// allowlist replaced. The handler runs every scope field through it before the
+// CSV encoder sees the point.
+func coverageHistoryField(value string) string {
+	return coverageHistoryFieldPattern.ReplaceAllString(value, "_")
+}
+
+func coverageHistoryFieldAllowed(value string) bool {
+	return !coverageHistoryFieldPattern.MatchString(value)
+}
+
 // parseCoverageHistoryQuery applies the same validation as the coverage
-// history API. The page's own trend is global, but an operator can download a
-// sector, country, or ASN so the panel and the file never disagree about what
-// a valid query is.
+// history API, plus the export allowlist: the file names its scope in the body
+// and in Content-Disposition, so a value that cannot be represented safely is
+// rejected rather than echoed.
 func parseCoverageHistoryQuery(r *http.Request) (scope, value string, days int, err error) {
 	q := r.URL.Query()
 
-	scope = strings.TrimSpace(q.Get("scope"))
-	if scope == "" {
+	switch strings.TrimSpace(q.Get("scope")) {
+	case "", "global":
 		scope = "global"
-	}
-	switch scope {
-	case "global", "sector", "country", "asn":
+	case "sector":
+		scope = "sector"
+	case "country":
+		scope = "country"
+	case "asn":
+		scope = "asn"
 	default:
 		return "", "", 0, errCoverageHistoryScope
 	}
@@ -51,6 +75,9 @@ func parseCoverageHistoryQuery(r *http.Request) (scope, value string, days int, 
 	value = strings.TrimSpace(q.Get("value"))
 	if scope != "global" && value == "" {
 		return "", "", 0, errCoverageHistoryValue
+	}
+	if !coverageHistoryFieldAllowed(value) {
+		return "", "", 0, errCoverageHistoryValueChars
 	}
 	if scope == "asn" {
 		n, convErr := strconv.Atoi(value)
@@ -100,6 +127,15 @@ func (s *server) handleCoverageHistoryCSV(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// The reader supplies stored points, but the handler still applies the
+	// export allowlist: a scope value that reached the store from an older
+	// write (or a reader that echoes its caller) must not put markup into the
+	// response body.
+	for i := range points {
+		points[i].Scope = coverageHistoryField(points[i].Scope)
+		points[i].ScopeValue = coverageHistoryField(points[i].ScopeValue)
+	}
+
 	var buf bytes.Buffer
 	if err := writeCoverageHistoryCSV(&buf, points); err != nil {
 		s.deps.Logger.Error("coverage history csv failed",
@@ -110,6 +146,7 @@ func (s *server) handleCoverageHistoryCSV(w http.ResponseWriter, r *http.Request
 	}
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+coverageHistoryFilename(scope, value)+`"`)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes())
