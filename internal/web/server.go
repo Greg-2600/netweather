@@ -120,6 +120,10 @@ func New(deps Deps) (http.Handler, error) {
 	// world view renders. It keeps the world page's session gate and is not a
 	// legacy HTML page, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/world.csv", s.requireSession(http.HandlerFunc(s.handleWorldCSV)).ServeHTTP)
+	// The hub endpoint CSV is the same city-worst, endpoint-severity order the
+	// hub view renders. It keeps the hubs page's session gate and is not a
+	// legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/hubs.csv", s.requireSession(http.HandlerFunc(s.handleHubsCSV)).ServeHTTP)
 	// The incident log CSV is the same bounded list the incidents page reads,
 	// not a legacy HTML page. It keeps that page's session gate and is not
 	// redirected by the browser Accept rule.
@@ -3948,6 +3952,10 @@ type hubsView struct {
 	MapUnmapped int
 	Other       int
 	Note        string
+	// endpoints is the flattened city-then-endpoint order the CSV export
+	// writes. It is filled from the same sorted blocks as the treemap so the
+	// page and the file cannot disagree.
+	endpoints []hubEndpointRow
 }
 
 // parseHubName reads the naming convention without a schema change. The state
@@ -4138,6 +4146,7 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 
 	now := time.Now()
 	view := hubsView{Version: s.deps.Version, Other: other}
+	rowsByCity := make(map[string][]hubEndpointRow, len(byHub))
 
 	for _, members := range byHub {
 		city, state, _, _ := parseHubName(targets[members[0]].Name)
@@ -4171,6 +4180,7 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			}
 			return ti.Name < tj.Name
 		})
+		rows := make([]hubEndpointRow, 0, len(sites))
 		for _, i := range sites {
 			t := targets[i]
 			_, _, site, ok := parseHubName(t.Name)
@@ -4190,7 +4200,12 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			sec.Tiles = append(sec.Tiles, tile)
 			sec.Up += tile.Up
 			sec.Down += tile.Down
+			rows = append(rows, hubEndpointRow{
+				City: city, State: state, Site: site, ID: t.ID, Host: t.Host,
+				StateLabel: tile.StateLabel, Stage: t.Stage, ErrorClass: t.ErrorClass,
+			})
 		}
+		rowsByCity[cityState] = rows
 		// The projection is the same city aggregate in a geographic frame.
 		// Only labels with a published approximate city-centre anchor are
 		// placed; the rest are counted and reported rather than guessed.
@@ -4239,6 +4254,7 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 	layoutMap(view.Sectors)
 	for _, sec := range view.Sectors {
 		view.Tiles = append(view.Tiles, sec.Tiles...)
+		view.endpoints = append(view.endpoints, rowsByCity[sec.Label]...)
 		// The phone atlas keeps problem cities expanded and folds the healthy
 		// tail behind one disclosure. /hubs keeps reading Sectors, so its
 		// approved layout and ordering do not change.
