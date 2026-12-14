@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The incident log can be downloaded at `GET /incidents.csv`. It is the same
+  bounded newest-first list the incidents page reads (at most 100), with id,
+  opened and closed times, verdict, scope, headline, and the operator
+  annotation, quoted as RFC 4180 CSV with CRLF records. The route uses the
+  incidents page's session access; an empty log is the header alone, and a
+  missing or failed reader is `503`. The annotation is in the export and still
+  stays out of the Atom feed.
 - The coverage page's daily trend can be downloaded at
   `GET /coverage/history.csv?scope=…&value=…&days=…`. It applies the same
   scope, value, and 1–365 day validation as `GET /api/v1/coverage/history` and

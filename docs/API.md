@@ -33,6 +33,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
+| `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
@@ -402,6 +403,24 @@ Response headers match the incidents pages: `X-Content-Type-Options: nosniff`, `
 The incidents list document points here with `<link rel="alternate" type="application/atom+xml" href="/incidents.atom">`, and the page shows the same URL as a visible link. The Atlas page, which a browser renders instead of that list, does both as well.
 
 This is not an email or webhook subscription. Those remain later (`ROADMAP.md` §4).
+
+### 6.7.2 `GET /incidents.csv` — stable
+
+Auth: the session cookie used by `GET /incidents`, not a bearer token. It uses the same read, newest-first order, and bound as that page: at most 100 incidents from one `Incidents` call, not a raw database dump.
+
+RFC 4180 CSV (`Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="incidents.csv"`, CRLF records). `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+| Column | Value |
+|---|---|
+| `id` | Incident id |
+| `opened_at` | Opened time, RFC 3339 UTC |
+| `closed_at` | Closed time, RFC 3339 UTC; empty while the incident is open |
+| `verdict` | Stored verdict |
+| `scope` | The page's scope text: `scope` or `scope=value` |
+| `headline` | Stored headline |
+| `annotation` | The operator's ground-truth note; empty when none is recorded |
+
+A field containing a comma, a quote, or a line break is quoted the RFC 4180 way. An empty log is the header alone. A missing reader or a failed read is `503`, with the same text as the incidents list. The annotation is part of the export and still stays out of `GET /incidents.atom` (§6.7.1).
 
 ### 6.8 `GET /api/v1/incidents/{id}` — stable
 
