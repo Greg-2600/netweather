@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- The board snapshot can be downloaded at `GET /board.csv`. It writes the same
+  targets the board renders, in source order, after the same `focus`, `country`,
+  and `region` selection; `group` and `density` are layout only and do not
+  change the rows or their order. The columns are id, name, host, class,
+  country, sector, state label, stage, error class, and the newest detail
+  sentence, quoted as RFC 4180 CSV with CRLF records. The route uses the board's
+  session access; an empty filtered fleet is the header alone, and a failed
+  snapshot is `503`.
 - The incident log can be downloaded at `GET /incidents.csv`. It is the same
   bounded newest-first list the incidents page reads (at most 100), with id,
   opened and closed times, verdict, scope, headline, and the operator

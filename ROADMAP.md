@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first three rows are offline-testable, need no new dependency, cloud
+The first two rows are offline-testable, need no new dependency, cloud
 resource, or live paid API, and add no schema change. The last row is larger
 and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Board snapshot CSV | The board and Atlas render the current fleet, but the only machine-readable view is JSON, so an operator cannot diff two snapshots in a spreadsheet. | `GET /board.csv` writes the same source-ordered rows the board renders, honouring the same `focus`, `country`, and `region` filters (`group` and `density` are layout only), with id, name, host, class, country, sector, state, stage, error class, and the latest detail sentence; RFC 4180, the session gate of the board, a header alone when empty, `503` on a failed read, and offline tests for filters, quoting, empty, and failure. |
 | Maintenance window CSV | The calendar feed is for calendar clients and the API list is for automation, but an operator cannot open the declared windows as a plain table. | `GET /maintenance.csv` exports the same bounded selection as `GET /maintenance.ics` (upcoming, active, and completed in the last 30 days, at most 100) with id, components, reason, starts_at, ends_at, completed_at, and derived state; RFC 4180, the incidents-page session gate, a header alone when empty, `503` on a failed read, and offline tests for the selection, escaping, empty, and failure. |
 | Feed event log CSV | The feeds page and Atlas corroboration strip carry external evidence that cannot be exported without a client, even though the incident corpus now can. | `GET /feeds.csv` writes the same bounded newest-first events the feeds page reads, honouring the page's `limit` (default 50, cap 200), with feed, kind, severity, country, asn, external_id, started_at, observed_at, and ended_at; RFC 4180, the feeds-page session gate, a header alone when empty, `503` on a failed read, and offline tests for ordering, empty, quoting, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
@@ -57,9 +56,9 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, DNS
-divergence, certificate pins,
-the target daily history API and CSV, sector and country group daily history,
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
+CSV, DNS divergence, certificate pins, the target daily history API and CSV,
+sector and country group daily history,
 corridor 24-hour history CSV, coverage trend CSV, feed freshness metrics, and
 the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
@@ -299,6 +298,7 @@ record without a separate status-page service or schema migration.
 | Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
 | Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Incident log CSV | **Implemented:** `GET /incidents.csv` downloads the same bounded newest-first list the incidents page reads, at most 100 incidents, as RFC 4180 CSV with `id`, `opened_at`, `closed_at`, `verdict`, `scope`, `headline`, and `annotation`. The annotation is in the export and stays out of the Atom feed. The route uses the same session access as the incidents page; an empty log is the header alone, and a missing or failed reader is `503` |
+| Board snapshot CSV | **Implemented:** `GET /board.csv` downloads the rows the board renders, in source order, after the same `focus`, `country`, and `region` selection. `group` and `density` are layout only, so they do not change the rows or their order. The columns are id, name, host, class, country, sector, state label, stage, error class, and the newest detail sentence; an empty filtered fleet is the header alone, and a failed snapshot is `503`. Source order keeps two snapshots diffable when only a state changes |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |

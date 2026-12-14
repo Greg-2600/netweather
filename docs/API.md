@@ -25,6 +25,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
+| `GET /board.csv` | **implemented** - CSV snapshot of the board's filtered fleet in source order; same session access as the board (§6.10.6) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -726,6 +727,31 @@ The query and validation are the same as `GET /api/v1/coverage/history` (§6.20)
 | `coverage` | `measurable / total`, `0` when the total is zero |
 
 `400` for an unknown scope, a missing value, an unsafe value outside the export allowlist, a non-positive or non-numeric ASN, or a day count outside 1–365. `503` when coverage history is not configured or the read fails. A failed read never writes a CSV of zeros.
+
+### 6.10.6 `GET /board.csv` — stable
+
+Auth: the session cookie used by the board, not a bearer token. When the instance has no UI token, the board is already open and this file is open with it.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+The body is one row per target in the board source's order, after the board's `focus`, `country`, and `region` filters. `focus=problems` (or `problem`) keeps only `down` and `degraded` targets. `country` is matched case-insensitively. `region` accepts a region name or its compact form (`north-america`); an unknown value is ignored, like it is on the board. `group`, `density`, and `show` are layout only: they do not change the file's rows or order, and the file is the whole filtered fleet rather than one rendered page. Source order, not severity order, is deliberate: two snapshots of an unchanged fleet diff cleanly even when a state changes.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="board.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `id` | Target id |
+| `name` | Display name |
+| `host` | Probe host |
+| `class` | Configured target class |
+| `country` | Learned ISO country code, uppercased; empty when not learned |
+| `sector` | Configured sector |
+| `state` | The tile's state label. A bot challenge reads `Bot challenge`; the stored state remains `blocked` |
+| `stage` | Stage of the newest observation |
+| `error_class` | Error class of the newest observation; empty on a clean result |
+| `detail` | Newest probe sentence; empty when there is none |
+
+`country` stays the learned country code even for a US hub target, whose tile shows its state flag and state code as presentation. An empty filtered fleet is the header alone, never an error. `503` when the board snapshot cannot be read, with the same plain failure as the board page and without leaking the internal error.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
