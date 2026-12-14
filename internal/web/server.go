@@ -128,6 +128,10 @@ func New(deps Deps) (http.Handler, error) {
 	// plain table. It is not a legacy HTML page, so a browser Accept downloads
 	// the file directly, and it keeps the incidents-page session gate.
 	mux.HandleFunc("/maintenance.csv", s.requireSession(http.HandlerFunc(s.handleMaintenanceCSV)).ServeHTTP)
+	// The feed event CSV is the same bounded newest-first event list the feeds
+	// page reads, with the same limit handling. It is not a legacy HTML page,
+	// so a browser Accept downloads the file directly, behind the feeds gate.
+	mux.HandleFunc("/feeds.csv", s.requireSession(http.HandlerFunc(s.handleFeedsCSV)).ServeHTTP)
 	// The coverage trend export lives under the coverage page's exact route,
 	// so a browser Accept for /coverage still redirects to the Atlas while the
 	// CSV inherits the same session gate as that page.
@@ -4876,17 +4880,10 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			http.Error(w, "invalid limit", http.StatusBadRequest)
-			return
-		}
-		if n > 200 {
-			n = 200
-		}
-		limit = n
+	limit, err := parseFeedsLimit(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	view, err := s.buildFeedsData(r.Context(), limit)
 	if err != nil {

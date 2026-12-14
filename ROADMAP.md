@@ -17,13 +17,11 @@ queue above)
 
 ## Next (ready to pick)
 
-The first row is offline-testable, needs no new dependency, cloud resource, or
-live paid API, and adds no schema change. The last row is larger and starts
-with a short design note because it adds a migration.
+The remaining row is larger and starts with a short design note because it adds
+a migration. It needs no new dependency, cloud resource, or live paid API.
 
 | Item | Why | Done when |
 |---|---|---|
-| Feed event log CSV | The feeds page and Atlas corroboration strip carry external evidence that cannot be exported without a client, even though the incident corpus now can. | `GET /feeds.csv` writes the same bounded newest-first events the feeds page reads, honouring the page's `limit` (default 50, cap 200), with feed, kind, severity, country, asn, external_id, started_at, observed_at, and ended_at; RFC 4180, the feeds-page session gate, a header alone when empty, `503` on a failed read, and offline tests for ordering, empty, quoting, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -56,8 +54,8 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
-CSV, maintenance window CSV, DNS divergence, certificate pins, the target daily
-history API and CSV, sector and country group daily history,
+CSV, maintenance window CSV, feed event log CSV, DNS divergence, certificate
+pins, the target daily history API and CSV, sector and country group daily history,
 corridor 24-hour history CSV, coverage trend CSV, feed freshness metrics, and
 the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
@@ -301,6 +299,7 @@ record without a separate status-page service or schema migration.
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Maintenance window CSV | **Implemented:** `GET /maintenance.csv` downloads the same bounded selection as the calendar, newest start first and at most 100 rows, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and a derived `planned`, `active`, or `completed` state. It uses the incidents page's session access; an empty selection is the header alone, and a missing or failed reader is `503` |
+| Feed event log CSV | **Implemented:** `GET /feeds.csv` downloads the same bounded newest-first external events the feeds page reads, honouring the page's `limit` (default 50, cap 200), as RFC 4180 CSV with `feed`, `kind`, `severity`, `country`, `asn`, `external_id`, `started_at`, `observed_at`, and `ended_at`. It uses the feeds page's session access; an empty event list is the header alone, and a failed read is `503` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |
 | Corridor 24-hour history | **Implemented:** `GET /corridors/{id}/history.csv` downloads the same bounded 24-hour samples and current-series filter behind the corridor sparkline as RFC 4180 CSV (timestamp, vantage, series, RTT, loss, ok), linked beside the shape. A known corridor with no samples is the header alone, an unknown corridor is `404`, and a missing or failed reader is `503` |
