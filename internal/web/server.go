@@ -136,6 +136,9 @@ func New(deps Deps) (http.Handler, error) {
 	// so a browser Accept for /coverage still redirects to the Atlas while the
 	// CSV inherits the same session gate as that page.
 	mux.HandleFunc("/coverage/history.csv", s.requireSession(http.HandlerFunc(s.handleCoverageHistoryCSV)).ServeHTTP)
+	// The blind-spot export shares the coverage page's session gate and is not
+	// a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/blind-spots.csv", s.requireSession(http.HandlerFunc(s.handleCoverageBlindSpotsCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,

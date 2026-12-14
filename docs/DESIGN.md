@@ -1246,6 +1246,8 @@ Measurable:    99.5% (995/1000)    ✓
 
 **Implemented, trend export:** the Trend table draws the newest 14 daily snapshots as block bars, and the page links its global 14-day file at `GET /coverage/history.csv?scope=global&days=14`. The export accepts the same scope, value, and 1–365 day validation as `GET /api/v1/coverage/history`, reads the same bounded daily snapshots, and writes date, scope, value, total, measurable, blocked, unmeasurable, and coverage as RFC 4180 CSV. A valid scope with no snapshots is the header alone, a failed read is `503`, and neither case draws a fabricated trend.
 
+**Implemented, blind-spot export:** `GET /coverage/blind-spots.csv` exports the current blind spots from one `Coverage` read, in the same order as the page and with the page's session gate. The columns are kind, value, total, measurable, unmeasurable, and coverage. The coverage page links the file beside its blind-spot table. No blind spots is the header alone; a missing reader or failed read answers `503` without leaking the internal error.
+
 ### 10.7 Accessibility
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.
