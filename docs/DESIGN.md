@@ -1209,6 +1209,8 @@ Measurable:    99.5% (995/1000)    ✓
 
 **Implemented:** `/coverage` carries the concentration block above the tables: distinct ASNs and countries, the top ASN with its share and the top-10 share, a count of countries with exactly one country anchor, a count of sectors below 50% measurable, and the unmeasurable total. `store.Coverage` computes it in the same read as the rest of the panel (one query for the distinct counts, one for the ten largest ASNs, one for single-anchor countries), so the page cannot show a total that disagrees with the concentration beside it. `GET /api/v1/coverage` exposes the same block as `concentration`.
 
+**Implemented, trend export:** the Trend table draws the newest 14 daily snapshots as block bars, and the page links its global 14-day file at `GET /coverage/history.csv?scope=global&days=14`. The export accepts the same scope, value, and 1–365 day validation as `GET /api/v1/coverage/history`, reads the same bounded daily snapshots, and writes date, scope, value, total, measurable, blocked, unmeasurable, and coverage as RFC 4180 CSV. A valid scope with no snapshots is the header alone, a failed read is `503`, and neither case draws a fabricated trend.
+
 ### 10.7 Accessibility
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.

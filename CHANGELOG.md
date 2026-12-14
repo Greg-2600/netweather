@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- The coverage page's daily trend can be downloaded at
+  `GET /coverage/history.csv?scope=…&value=…&days=…`. It applies the same
+  scope, value, and 1–365 day validation as `GET /api/v1/coverage/history` and
+  reads the same bounded daily snapshots, writing date, scope, value, total,
+  measurable, blocked, unmeasurable, and coverage as RFC 4180 CSV with CRLF
+  records. The coverage trend links the global 14-day file.
 - A corridor's 24-hour samples can be downloaded at
   `GET /corridors/{id}/history.csv`. The file is the same bounded read and the
   same current-series filter behind the corridor sparkline: timestamp, vantage,
