@@ -761,6 +761,14 @@ window. The columns are feed, kind, severity, country, asn, external_id,
 started_at, observed_at, and ended_at. An empty event list is the header alone,
 and a failed feed read answers `503` without leaking the internal error.
 
+**Implemented, world country summary CSV:** `GET /world.csv` exports the same
+country rows the world view renders, in the same worst-first order, from the
+same builder and session gate. The columns are code, targets, worst, the eight
+per-state counts, and the optional feed event and bounded level fields (feed,
+feed_severity, level, level_source, level_raw). A fleet with no learned country
+is the header alone, and a failed snapshot answers `503` without leaking the
+internal error.
+
 ### 7.4 Confirmation rules
 
 | Class | → DOWN | → recover | Debounce |

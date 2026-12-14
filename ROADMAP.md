@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The offline-testable rows need no new dependency, cloud resource, or live paid
-API, and add no schema change. The last row is larger and starts with a short
-design note because it adds a migration.
+The first row is offline-testable, needs no new dependency, cloud resource, or
+live paid API, and adds no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| World country summary CSV | The world view has no plain-table download, so its per-country counts and feed evidence cannot be diffed or pulled into a spreadsheet even though the board, incident, and maintenance exports exist. | `GET /world.csv` writes the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields; RFC 4180, the world page's session gate, a header alone when no country has a target, `503` on a failed snapshot, and offline tests for ordering, quoting, feed/level evidence, empty, and failure. |
 | Hub endpoint CSV | The US hub treemap is the only fleet surface whose city and endpoint tiles cannot be exported for review or diffing. | `GET /hubs.csv` writes one row per `us/hub` endpoint in the hub view's city-worst and endpoint-severity order, with city, state, site, id, host, state label, stage, and error class, while malformed hub names are omitted rather than guessed into a city/state; RFC 4180, the hubs page's session gate, a header alone when no hub endpoint exists, `503` on a failed snapshot, and offline tests for ordering, malformed names, quoting, empty, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -60,10 +59,10 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
-CSV, maintenance window CSV, feed event log CSV, coverage blind-spot CSV, DNS
-divergence, certificate pins, the target daily history API and CSV, sector and
-country group daily history, corridor 24-hour history CSV, coverage trend CSV,
-feed freshness metrics, and
+CSV, maintenance window CSV, feed event log CSV, world country summary CSV,
+coverage blind-spot CSV, DNS divergence, certificate pins, the target daily
+history API and CSV, sector and country group daily history, corridor 24-hour
+history CSV, coverage trend CSV, feed freshness metrics, and
 the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
@@ -303,6 +302,7 @@ record without a separate status-page service or schema migration.
 | Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Incident log CSV | **Implemented:** `GET /incidents.csv` downloads the same bounded newest-first list the incidents page reads, at most 100 incidents, as RFC 4180 CSV with `id`, `opened_at`, `closed_at`, `verdict`, `scope`, `headline`, and `annotation`. The annotation is in the export and stays out of the Atom feed. The route uses the same session access as the incidents page; an empty log is the header alone, and a missing or failed reader is `503` |
 | Board snapshot CSV | **Implemented:** `GET /board.csv` downloads the rows the board renders, in source order, after the same `focus`, `country`, and `region` selection. `group` and `density` are layout only, so they do not change the rows or their order. The columns are id, name, host, class, country, sector, state label, stage, error class, and the newest detail sentence; an empty filtered fleet is the header alone, and a failed snapshot is `503`. Source order keeps two snapshots diffable when only a state changes |
+| World country summary CSV | **Implemented:** `GET /world.csv` downloads the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields. It uses the world page's session access; a header alone when no country has a target, and `503` on a failed snapshot |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Maintenance window CSV | **Implemented:** `GET /maintenance.csv` downloads the same bounded selection as the calendar, newest start first and at most 100 rows, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and a derived `planned`, `active`, or `completed` state. It uses the incidents page's session access; an empty selection is the header alone, and a missing or failed reader is `503` |

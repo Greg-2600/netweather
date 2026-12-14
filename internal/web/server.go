@@ -116,6 +116,10 @@ func New(deps Deps) (http.Handler, error) {
 	// source order. It uses the board's session gate and is not redirected by
 	// the browser Accept rule, because a browser may download it directly.
 	mux.HandleFunc("/board.csv", s.requireSession(http.HandlerFunc(s.handleBoardCSV)).ServeHTTP)
+	// The world country summary CSV is the same worst-first country rows the
+	// world view renders. It keeps the world page's session gate and is not a
+	// legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/world.csv", s.requireSession(http.HandlerFunc(s.handleWorldCSV)).ServeHTTP)
 	// The incident log CSV is the same bounded list the incidents page reads,
 	// not a legacy HTML page. It keeps that page's session gate and is not
 	// redirected by the browser Accept rule.
