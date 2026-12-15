@@ -2372,9 +2372,10 @@ func toProbeView(row store.ProbeRow) probeView {
 
 func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// The trace and disable actions are POSTs under the same subtree. The
-	// daily history CSV is a GET on that same subtree. Each has its own method
-	// check, so they are dispatched before the page's GET guard. All of them
-	// are mounted on /targets/ and inherit that route's session gate.
+	// daily history CSV and the state-change CSV are GETs on that same
+	// subtree. Each has its own method check, so they are dispatched before
+	// the page's GET guard. All of them are mounted on /targets/ and inherit
+	// that route's session gate.
 	if strings.HasSuffix(r.URL.Path, "/trace") {
 		s.handleTraceAction(w, r)
 		return
@@ -2384,9 +2385,13 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
-	// Only /targets/{id}/history.csv is the export.
+	// Only /targets/{id}/history.csv and /targets/{id}/changes.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetStateChangesCSVSuffix); ok {
+		s.handleTargetStateChangesCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2639,14 +2644,14 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.deps.Changes == nil {
-		view.ChangeNote = "State history is not configured on this instance."
+		view.ChangeNote = stateChangesNotConfiguredNote
 	} else {
-		changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, 20)
+		changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, targetStateChangesLimit)
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("state changes failed",
 				"event", "state_changes_failed", "component", "http", "target", t.Host, "error", err)
-			view.ChangeNote = "State history is temporarily unavailable."
+			view.ChangeNote = stateChangesUnavailableNote
 		case len(changes) == 0:
 			view.ChangeNote = "No state changes recorded yet."
 		default:

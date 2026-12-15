@@ -127,6 +127,7 @@
       {{else}}
       <p class="muted" data-testid="no-changes">{{.ChangeNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/changes.csv" data-testid="state-changes-csv">Download state changes (CSV)</a></p>
 
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}

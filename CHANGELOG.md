@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A target's confirmed state changes can be downloaded at
+  `GET /targets/{id}/changes.csv`. It reads the same newest-first transitions
+  the target page shows for the configured vantage with the same 20-row cap,
+  with changed_at (RFC 3339 UTC), from, to, and reason, quoted as RFC 4180 CSV
+  with CRLF records. The route uses the target page's session access and is
+  linked beside the State changes table; no transitions is the header alone,
+  an unknown target is `404`, and a missing reader or failed read is `503`.
 - The Internet Health Index components can be downloaded at `GET /ihi.csv`.
   It writes the components from one index build, scored first in the page's
   order and then the dropped components in the page's order, with index_score,

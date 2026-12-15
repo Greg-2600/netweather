@@ -125,9 +125,16 @@ func uptimeHistoryState(state string) string {
 }
 
 // historyCSVFilename keeps the download name inside a quoted Content-Disposition
+// parameter. It uses the same conservative character set as the other target
+// exports, so the filename reflects the target's own id suffix.
+func historyCSVFilename(id string) string {
+	return targetCSVFilename(id, "history.csv")
+}
+
+// targetCSVFilename keeps one download name inside a quoted Content-Disposition
 // parameter. Anything outside a conservative set becomes an underscore, so a
 // target id cannot break the header with a quote or a newline.
-func historyCSVFilename(id string) string {
+func targetCSVFilename(id, suffix string) string {
 	var b strings.Builder
 	for _, r := range id {
 		if b.Len() >= 80 {
@@ -144,5 +151,5 @@ func historyCSVFilename(id string) string {
 	if name == "" {
 		name = "target"
 	}
-	return name + "-history.csv"
+	return name + "-" + suffix
 }
