@@ -19,14 +19,16 @@ import (
 )
 
 type feedsCSVReader struct {
-	states    []store.FeedState
-	events    []store.ExternalEvent
-	statesErr error
-	eventsErr error
-	limits    []int
+	states     []store.FeedState
+	events     []store.ExternalEvent
+	statesErr  error
+	eventsErr  error
+	stateCalls int
+	limits     []int
 }
 
 func (f *feedsCSVReader) FeedStates(context.Context) ([]store.FeedState, error) {
+	f.stateCalls++
 	return f.states, f.statesErr
 }
 

@@ -45,12 +45,13 @@
           <td class="mono">{{if .LastOKAt}}{{.LastOKAt}}{{else}}never{{end}}</td>
           <td class="mono">{{if .NextPollAt}}{{.NextPollAt}}{{else}}n/a{{end}}</td>
           <td>{{.ConsecutiveFailures}}</td>
-          <td>{{if .Stale}}stale{{else if .LastErr}}error{{else}}ok{{end}}
+          <td>{{.Status}}
             {{if .LastErr}}<span class="muted small" data-testid="feed-error">{{.LastErr}}</span>{{end}}</td>
         </tr>
         {{end}}
       </tbody>
     </table>
+    <p class="muted small"><a data-testid="feeds-status-csv" href="/feeds/status.csv">Download feed status (CSV)</a></p>
     {{else}}
     <p class="muted" data-testid="no-feeds">
       No feeds are configured. The core monitor works with zero feeds; enable

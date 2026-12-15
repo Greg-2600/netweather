@@ -44,6 +44,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
 | `GET /maintenance.csv` | **implemented** - RFC 4180 CSV of the same bounded maintenance selection as `GET /maintenance.ics`, with a derived planned/active/completed state (§6.8.4) |
 | `GET /feeds.csv` | **implemented** - RFC 4180 CSV of the bounded newest-first feed events the feeds page shows, honouring the same `limit`; same session access as `GET /feeds` (§6.18.1) |
+| `GET /feeds/status.csv` | **implemented** - RFC 4180 CSV of the feed-health rows the feeds page shows, in page order; same session access as `GET /feeds` (§6.18.2) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
@@ -1182,6 +1183,25 @@ The body is the same bounded newest-first external event list as `GET /feeds` (�
 | `ended_at` | Event end, RFC 3339 UTC; empty while the event is ongoing |
 
 An empty event list is the header alone, never an error.
+
+### 6.18.2 `GET /feeds/status.csv` — stable
+
+Auth: the session cookie used by `GET /feeds`, not a bearer token. When the instance has no UI token, the feeds page is already open and this file is open with it. The feeds page links the export.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same feed-health table the feeds page renders, from the same `FeedStates` read, in the same order. It does not read the event log. A missing feed reader or a feed with no state rows is the header alone, never an error. A failed state read is `503` with `feeds unavailable`; the internal error stays in the log and a failed read never writes a CSV.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="feeds-status.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `feed` | Feed name |
+| `last_ok_at` | Last success, RFC 3339 UTC; empty when the feed has never succeeded |
+| `next_poll_at` | Next scheduled poll, RFC 3339 UTC; empty when none is recorded |
+| `consecutive_failures` | Consecutive failure count |
+| `status` | `stale` when the last success is older than 30 minutes or missing, otherwise `error` when `last_error` is non-empty, otherwise `ok` |
+| `last_error` | Last recorded error; empty when none |
 
 ### 6.19 `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` — experimental
 
