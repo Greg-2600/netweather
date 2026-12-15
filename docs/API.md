@@ -28,6 +28,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /board.csv` | **implemented** - CSV snapshot of the board's filtered fleet in source order; same session access as the board (§6.10.6) |
 | `GET /world.csv` | **implemented** - CSV summary of the world view's country rows in worst-first order, including per-state counts and optional feed and level evidence; same session access as the world page (§6.10.7) |
 | `GET /coverage/blind-spots.csv` | **implemented** - CSV of the current blind-spot buckets in the coverage page's order; same session access as the coverage page (§6.10.8) |
+| `GET /hubs.csv` | **implemented** - CSV of the placed US hub endpoints in the hub view's city-worst and endpoint-severity order; same session access as the hubs page (§6.10.9) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -830,6 +831,29 @@ The body is the same `blind_spots` list the coverage page renders, from one `Cov
 | `coverage` | `measurable / total`, as the shortest decimal form (`0.2`); `0` when the total is zero |
 
 `503` with `coverage is not configured` when no coverage reader is configured, or `coverage unavailable` when the read fails; the internal error stays in the log and a failed read never writes a CSV.
+
+### 6.10.9 `GET /hubs.csv` — stable
+
+Auth: the session cookie used by `GET /hubs`, not a bearer token. When the instance has no UI token, the hubs page is already open and this file is open with it. The hubs page links the export.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is one row per placed `us/hub` endpoint in the same order as the hub view: city blocks worst-first (severity rank, then block area and city label), and endpoints within each city worst-first (severity rank, then name). Malformed names that do not follow the `City, ST hub — site` convention and targets outside the `us/hub` sector are omitted rather than guessed into a city/state; the page reports malformed hub names as unplaced. A fleet with no placed hub endpoint is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="hubs.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `city` | City parsed from the name convention |
+| `state` | Two-letter US state code parsed from the name convention |
+| `site` | Site identity inside the city |
+| `id` | Target id |
+| `host` | Probe host |
+| `state_label` | The hub tile's state label (`UP`, `DOWN`, `BOT CHALLENGE`, and so on) |
+| `stage` | Stage of the newest observation |
+| `error_class` | Error class of the newest observation; empty on a clean result |
+
+`503` with `hubs are not configured` when no board source is configured, or `hubs unavailable` when the snapshot cannot be read; the internal error stays in the log and a failed snapshot never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

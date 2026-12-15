@@ -1107,6 +1107,14 @@ clicking the city header opens the board's sector grouping. The view is a naming
 convention for large US hubs, not a claim of city-wide outage truth from one
 vantage.
 
+**Implemented, hub endpoint export:** `GET /hubs.csv` exports the placed
+endpoints from the same builder, in the same city-worst and endpoint-severity
+order as the hub view, and with the page's session gate. The columns are city,
+state, site, id, host, state_label, stage, and error_class. Malformed hub names
+and non-`us/hub` targets are omitted rather than guessed into a city/state. The
+hubs page links the file. No placed endpoint is the header alone; a missing
+source or failed snapshot answers `503` without leaking the internal error.
+
 **Geographic projection (presentation only).** Above the treemap, the same city
 aggregates are placed on a contiguous-US Albers equal-area conic projection
 served from `internal/web/static/us-projection.svg` (public-domain Natural Earth

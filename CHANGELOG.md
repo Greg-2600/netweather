@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- The placed US hub endpoints can be downloaded at `GET /hubs.csv`. It writes
+  one row per `us/hub` endpoint in the hub view's city-worst and
+  endpoint-severity order, with city, state, site, id, host, the tile's state
+  label, stage, and error class, quoted as RFC 4180 CSV with CRLF records.
+  Malformed hub names stay unplaced instead of being guessed into a city/state.
+  The route uses the hubs page's session access and is linked from that page; a
+  fleet with no placed hub endpoint is the header alone, and a failed snapshot
+  is `503`.
 - The world view's country summary can be downloaded at `GET /world.csv`. It
   writes the same country rows the world view renders, in the same worst-first
   order, with code, target count, worst state, the per-state counts, and the
