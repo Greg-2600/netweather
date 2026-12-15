@@ -36,6 +36,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /coverage/stale-targets.csv` | **implemented** - CSV of the coverage page's stale-target list in page order; same session access as the coverage page (§6.10.15) |
 | `GET /ihi.csv` | **implemented** - CSV of the Internet Health Index components, scored first then dropped, in the IHI page's order; same session access as `/ihi` (§6.10.12) |
 | `GET /diagnostics/logs.csv` | **implemented** - RFC 4180 CSV of the diagnostics page's newest-first log-ring records at debug or above, up to 100; same session access as `/diagnostics` (§6.10.14) |
+| `GET /diagnostics/scopes.csv` | **implemented** - RFC 4180 CSV of the diagnostics page's active debug scopes in page order, with selectors, level, and RFC 3339 UTC expiry; same session access as `/diagnostics` (§6.10.17) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -1012,6 +1013,25 @@ The body is the same newest-first recent probes the target page reads for the co
 | `detail` | One-line detail sentence; empty when the observation has none |
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, probe history is not configured, or the probes read fails; the unconfigured sentence matches the target page, and none of those failures writes a CSV.
+
+### 6.10.17 `GET /diagnostics/scopes.csv` — stable
+
+Auth: the session cookie used by `GET /diagnostics`, not a bearer token. When the instance has no UI token, the diagnostics page is already open and this file is open with it. The diagnostics page links the export from the Active debug scopes section.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same active debug scopes the diagnostics page reads from `ActiveScopes`, in the page's order, without re-sorting or pruning on its own. No active scopes is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="diagnostics-scopes.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `id` | Debug scope id |
+| `selectors` | The page's comma-joined `key=value` selector list (`target`, `vantage`, `component`, `error_class`) |
+| `level` | Scope level (`debug` or `trace`) |
+| `expires` | Expiry time as RFC 3339 UTC |
+
+`503` with `The log ring is not wired on this instance.` when no log ring is configured; a failed response never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

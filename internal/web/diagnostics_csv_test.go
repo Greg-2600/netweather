@@ -26,6 +26,7 @@ type recordedLogRecordsCall struct {
 type diagnosticsCSVLogs struct {
 	mu      sync.Mutex
 	records []logging.Record
+	scopes  []logging.Scope
 	calls   []recordedLogRecordsCall
 }
 
@@ -42,7 +43,7 @@ func (f *diagnosticsCSVLogs) LogRecords(minLevel slog.Level, contains string, li
 }
 
 func (f *diagnosticsCSVLogs) Diagnostics() logging.Diagnostics { return logging.Diagnostics{} }
-func (f *diagnosticsCSVLogs) ActiveScopes() []logging.Scope    { return nil }
+func (f *diagnosticsCSVLogs) ActiveScopes() []logging.Scope    { return f.scopes }
 
 func (f *diagnosticsCSVLogs) Subscribe() (<-chan logging.Record, func()) {
 	ch := make(chan logging.Record)
