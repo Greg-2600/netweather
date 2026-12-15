@@ -31,6 +31,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /hubs.csv` | **implemented** - CSV of the placed US hub endpoints in the hub view's city-worst and endpoint-severity order; same session access as the hubs page (§6.10.9) |
 | `GET /corridors.csv` | **implemented** - CSV of the corridor table in the corridor page's order; same session access as the corridors page (§6.10.10) |
 | `GET /coverage/sectors.csv` | **implemented** - CSV of the coverage page's sector table in page order; same session access as the coverage page (§6.10.11) |
+| `GET /ihi.csv` | **implemented** - CSV of the Internet Health Index components, scored first then dropped, in the IHI page's order; same session access as `/ihi` (§6.10.12) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -904,6 +905,28 @@ The body is the same `sectors` list the coverage page renders, from one `Coverag
 | `coverage` | `measurable / total`, as the shortest decimal form (`0.2`); `0` when the total is zero |
 
 `503` with `coverage is not configured` when no coverage reader is configured, or `coverage unavailable` when the read fails; the internal error stays in the log and a failed read never writes a CSV.
+
+### 6.10.12 `GET /ihi.csv` — stable
+
+Auth: the session cookie used by `GET /ihi`, not a bearer token. When the instance has no UI token, the IHI page is already open and this file is open with it. The IHI page links the export.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is one row per component from the same index `Build` the `/ihi` page renders: the scored components first in the page's order, then the dropped components in the page's order. It does not recompute the index or read it twice. An index with no scored or dropped components is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="ihi.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `index_score` | The overall index score, repeated on every row |
+| `component` | Component name |
+| `outcome` | `scored` for a part that contributed to the index, or `dropped` for one that was left out |
+| `score` | Component score for a scored row; empty for a dropped row |
+| `weight` | Effective weight after coverage weighting and renormalisation for a scored row; empty for a dropped row |
+| `evidence_at` | Evidence time in RFC 3339 UTC for a scored row; empty for a dropped row |
+| `reason` | Why a dropped row was left out; empty for a scored row |
+
+`503` with `the health index is not configured` when no health-index builder is configured; a failed response never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

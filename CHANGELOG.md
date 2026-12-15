@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The Internet Health Index components can be downloaded at `GET /ihi.csv`.
+  It writes the components from one index build, scored first in the page's
+  order and then the dropped components in the page's order, with index_score,
+  component, outcome, score, weight, evidence_at, and reason, quoted as RFC 4180
+  CSV with CRLF records. The route uses the IHI page's session access and is
+  linked from that page; an index with no components is the header alone, and
+  an unconfigured health index is `503`.
 - The coverage sector table can be downloaded at `GET /coverage/sectors.csv`.
   It reads the coverage panel once and writes the same sector rows the page
   renders in the page's order, with sector, total, measurable, unmeasurable,

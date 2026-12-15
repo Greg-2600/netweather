@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first three rows are offline-testable, need no new dependency, cloud
+The first two rows are offline-testable, need no new dependency, cloud
 resource, or live paid API, and add no schema change. The last row is larger
 and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| IHI component CSV | The IHI page and `GET /api/v1/ihi` show the weighted components and the components left out, but there is no plain-table download for comparing or tracking the breakdown in a spreadsheet. | `GET /ihi.csv` writes one row per component from the same index build the page renders, scored components first in the page's order and then the dropped components in the page's order, with `index_score`, `component`, `outcome` (`scored` or `dropped`), `score`, `weight`, `evidence_at`, and `reason`; RFC 4180 with CRLF, the IHI page's session gate, a header alone when the index has no components, `503` when the health index is not configured, linked from `/ihi`, and offline tests for scored and dropped rows, ordering, quoting, empty, unconfigured, session gate, method guard, HEAD, and page link. |
 | Target state-change CSV | The target page lists recent confirmed state changes and their reasons, but that transition history cannot be downloaded, so flapping and incident evidence cannot be diffed in a spreadsheet. | `GET /targets/{id}/changes.csv` writes the same newest-first state changes the target page reads for the configured vantage (same 20-row cap) as RFC 4180 CSV with `changed_at` (RFC 3339 UTC), `from`, `to`, and `reason`, linked beside the State changes table; unknown target `404`, missing changes reader or failed read `503`, no transitions the header alone, and offline tests for ordering, cap, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and page link. |
 | Diagnostics log-ring CSV | The diagnostics page renders the newest log-ring records with level, message, and attributes, but only the JSON API can export them; a session-authenticated CSV makes support evidence easy to attach and diff. | `GET /diagnostics/logs.csv` writes the same newest-first records the diagnostics page reads (up to 100 at debug or above), with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form; RFC 4180 with CRLF, the diagnostics page's session gate, a header alone when the ring has no records, `503` when the log ring is not configured, linked from `/diagnostics`, and offline tests for ordering, quoting, empty, unconfigured, session gate, method guard, HEAD, and page link. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
@@ -53,7 +52,7 @@ Verified on the current project tree:
 
 | Gate | Command | Evidence |
 |---|---|---|
-| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.0% at the 2026-12-15 refresh) |
+| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (94.9% at this export) |
 | Real image + Docker network plane | `go run ./internal/devtool compose` | `ok … 110.7s` |
 | Browser UI | `go test -tags=uitest ./internal/web/uitest` | `ok 7.9s` |
 | Real internet, real instruments | `NETWEATHER_E2E=1 go test -tags=e2e ./internal/e2e -run TestRealEndpoints` | PASS 1.58s, 6/6 endpoints |
@@ -67,8 +66,8 @@ views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
 CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
-coverage blind-spot CSV, coverage sector CSV, hub endpoint CSV, DNS divergence,
-certificate pins, the target daily
+coverage blind-spot CSV, coverage sector CSV, IHI component CSV, hub endpoint CSV,
+DNS divergence, certificate pins, the target daily
 history API and CSV, sector and country group daily history, corridor 24-hour
 history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 and the operational CLI (seed, export, doctor, backup,
@@ -318,6 +317,7 @@ record without a separate status-page service or schema migration.
 | Feed status CSV | **Implemented (PR #271):** `GET /feeds/status.csv` downloads the same feed-health rows the feeds page renders, in the same order and from the same state read, as RFC 4180 CSV with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and `last_error`. It uses the feeds page's session access and is linked from that page; no configured feed is the header alone, and a failed state read is `503` |
 | Coverage blind-spot CSV | **Implemented:** `GET /coverage/blind-spots.csv` downloads the blind spots the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `kind`, `value`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no blind spots is the header alone, and a missing or failed reader is `503` |
 | Coverage sector CSV | **Implemented (PR #272):** `GET /coverage/sectors.csv` downloads the sector table the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `sector`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no sector with a target is the header alone, and a missing or failed reader is `503` |
+| IHI component CSV | **Implemented:** `GET /ihi.csv` downloads the components behind the health index from one `Build` call, scored components first in the page's order and then the dropped components in the page's order, as RFC 4180 CSV with `index_score`, `component`, `outcome` (`scored` or `dropped`), `score`, `weight`, `evidence_at`, and `reason`, linked from `/ihi`. It uses the IHI page's session access; an index with no components is the header alone, and an unconfigured health index is `503` |
 | Hub endpoint CSV | **Implemented:** `GET /hubs.csv` downloads the placed `us/hub` endpoints in the hub view's city-worst and endpoint-severity order, as RFC 4180 CSV with `city`, `state`, `site`, `id`, `host`, `state_label`, `stage`, and `error_class`, linked from the hubs page. Malformed hub names stay unplaced instead of being guessed into a city/state. It uses the hubs page's session access; no placed endpoint is the header alone, and a missing source or failed snapshot is `503` |
 | Corridor summary CSV | **Implemented (PR #270):** `GET /corridors.csv` downloads the corridor table in the page's order, as RFC 4180 CSV with `id`, `name`, `vantage`, `path`, `rtt`, `baseline`, `loss`, `sampled_at`, `state`, `kind`, `since`, and `detail`, linked from the corridors page. It uses that page's session access; no configured corridor is the header alone, and a missing reader or failed corridor read is `503` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
