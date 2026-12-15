@@ -155,6 +155,9 @@ func New(deps Deps) (http.Handler, error) {
 	// The blind-spot export shares the coverage page's session gate and is not
 	// a legacy HTML page, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/coverage/blind-spots.csv", s.requireSession(http.HandlerFunc(s.handleCoverageBlindSpotsCSV)).ServeHTTP)
+	// The sector table export shares the same coverage gate and is not a legacy
+	// HTML page either, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/sectors.csv", s.requireSession(http.HandlerFunc(s.handleCoverageSectorsCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
