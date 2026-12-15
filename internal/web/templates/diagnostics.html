@@ -86,6 +86,8 @@
     {{else}}
     <p class="muted" data-testid="no-diagnostics-records">{{.RecordsNote}}</p>
     {{end}}
+
+    <p class="muted small"><a data-testid="diagnostics-logs-csv" href="/diagnostics/logs.csv">Download recent records (CSV)</a></p>
     {{end}}
 
     <p class="muted small">

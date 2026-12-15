@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The diagnostics log ring can be downloaded at `GET /diagnostics/logs.csv`.
+  It writes the same newest-first records the diagnostics page reads (debug or
+  above, up to 100), with time (RFC 3339 UTC), level, message, and attributes
+  in the page's sorted `key=value` form, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the diagnostics page's session access and is linked
+  from that page; an empty ring is the header alone, and an unconfigured ring
+  is `503`.
 - A target's confirmed state changes can be downloaded at
   `GET /targets/{id}/changes.csv`. It reads the same newest-first transitions
   the target page shows for the configured vantage with the same 20-row cap,
