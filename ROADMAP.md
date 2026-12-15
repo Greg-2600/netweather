@@ -17,11 +17,15 @@ queue above)
 
 ## Next (ready to pick)
 
-The remaining row is larger and starts with a short design note because it adds
-a migration.
+The first three rows are offline-testable, need no new dependency, cloud
+resource, or live paid API, and add no schema change. The last row is larger
+and starts with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
+| Corridor summary CSV | The corridor page renders every configured path and its current RTT, loss, and step-change state, but only the per-corridor 24-hour samples can be downloaded; an operator cannot diff the whole path table or pull it into a spreadsheet. | `GET /corridors.csv` writes one row per corridor in the page's order, with id, name, vantage, path, rtt, baseline, loss, sampled_at, state, kind, since, and detail; RFC 4180, the corridors page's session gate, a header alone when no corridor is configured, `503` when corridor data is not configured or the read fails, and offline tests for ordering, quoting, empty, and failure. |
+| Feed status CSV | The feeds page shows each feed's last success, next poll, consecutive failures, stale/error/ok status, and last error, while `GET /feeds.csv` exports only the event rows; an operator cannot pull the poll-health table into a spreadsheet or diff it across restarts. | `GET /feeds/status.csv` writes the same feed-health rows the feeds page renders, in the same order, with feed, last_ok_at, next_poll_at, consecutive_failures, status, and last_error; RFC 4180, the feeds page's session gate, a header alone when no feed is configured, `503` on a failed state read, and offline tests for stale/error/ok labels, ordering, quoting, empty, and failure. |
+| Coverage sector table CSV | The coverage page exports its trend and blind spots, but the per-sector measurable and total table used to spot thin sectors cannot be downloaded. | `GET /coverage/sectors.csv` writes the same sector rows the coverage page renders from one `Coverage` read, in the page's order, with sector, total, measurable, unmeasurable, and coverage; RFC 4180, the coverage page's session gate, a header alone when no sector has a target, `503` when coverage is not configured or the read fails, and offline tests for ordering, quoting, empty, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -35,17 +39,18 @@ The only open feature PR is #47 (incident subscriptions, section 4); it is not
 in the queue above, and a second implementation must not be started. The other
 open PRs are routine dependency bumps. The three export rows queued at the
 2026-12-13 refresh — corridor 24-hour history CSV, coverage trend CSV, and
-incident log CSV — merged as #254, #255, and #256, and the three queued at the
+incident log CSV — merged as #254, #255, and #256, the three queued at the
 2026-12-14 refresh — board snapshot CSV, maintenance window CSV, and feed event
-log CSV — merged as #261, #262, and #263. The world country summary CSV,
-coverage blind-spot CSV, and hub endpoint CSV have also shipped, so they are in
-the shipped record rather than the queue.
+log CSV — merged as #261, #262, and #263, and the next three queued that day —
+world country summary CSV, coverage blind-spot CSV, and hub endpoint CSV —
+merged as #265, #266, and #267. They are in the shipped record rather than the
+queue.
 
 Verified on the current project tree:
 
 | Gate | Command | Evidence |
 |---|---|---|
-| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.1% at the 2026-12-14 refresh) |
+| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (95.0% at the 2026-12-14 refresh) |
 | Real image + Docker network plane | `go run ./internal/devtool compose` | `ok … 110.7s` |
 | Browser UI | `go test -tags=uitest ./internal/web/uitest` | `ok 7.9s` |
 | Real internet, real instruments | `NETWEATHER_E2E=1 go test -tags=e2e ./internal/e2e -run TestRealEndpoints` | PASS 1.58s, 6/6 endpoints |
