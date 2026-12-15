@@ -1274,6 +1274,8 @@ Measurable:    99.5% (995/1000)    ✓
 
 **Implemented, sector export:** `GET /coverage/sectors.csv` exports the per-sector table from one `Coverage` read, in the same order as the page and with the page's session gate. The columns are sector, total, measurable, unmeasurable, and coverage. The coverage page links the file beside its sector table. No sector with a target is the header alone; a missing reader or failed read answers `503` without leaking the internal error.
 
+**Implemented, stale-target export:** `GET /coverage/stale-targets.csv` exports the stale-target list from one `Coverage` read, in the same order as the page and with the page's session gate. The columns are id, host, state, last_probe (RFC 3339 UTC), and age_seconds; a never-probed target leaves last_probe and age_seconds empty. The coverage page links the file from the Stale targets section. No stale targets is the header alone; a missing reader or failed read answers `503` without leaking the internal error.
+
 ### 10.7 Accessibility
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.

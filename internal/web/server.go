@@ -158,6 +158,9 @@ func New(deps Deps) (http.Handler, error) {
 	// The sector table export shares the same coverage gate and is not a legacy
 	// HTML page either, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/coverage/sectors.csv", s.requireSession(http.HandlerFunc(s.handleCoverageSectorsCSV)).ServeHTTP)
+	// The stale-target export shares the same coverage gate and is not a legacy
+	// HTML page either, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/stale-targets.csv", s.requireSession(http.HandlerFunc(s.handleCoverageStaleTargetsCSV)).ServeHTTP)
 	// The IHI component export shares the health-index page's session gate and
 	// is not a legacy HTML page, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/ihi.csv", s.requireSession(http.HandlerFunc(s.handleIHICSV)).ServeHTTP)

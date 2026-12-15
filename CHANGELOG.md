@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- The coverage page's stale-target list can be downloaded at
+  `GET /coverage/stale-targets.csv`. It reads the coverage panel once and
+  writes the same rows the page renders in the page's order, with id, host,
+  state, last_probe (RFC 3339 UTC), and age_seconds, quoted as RFC 4180 CSV
+  with CRLF records. A never-probed target leaves last_probe and age_seconds
+  empty. The route uses the coverage page's session access; no stale targets
+  is the header alone, and a missing or failed reader is `503`. The coverage
+  page links the export beside the Stale targets section.
 - The diagnostics log ring can be downloaded at `GET /diagnostics/logs.csv`.
   It writes the same newest-first records the diagnostics page reads (debug or
   above, up to 100), with time (RFC 3339 UTC), level, message, and attributes
