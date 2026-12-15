@@ -167,6 +167,9 @@ func New(deps Deps) (http.Handler, error) {
 	// The diagnostics log-ring export shares the diagnostics page's session gate
 	// and is not a legacy HTML page, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/diagnostics/logs.csv", s.requireSession(http.HandlerFunc(s.handleDiagnosticsLogsCSV)).ServeHTTP)
+	// The active debug-scopes export shares the diagnostics page's session gate
+	// and is not a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/diagnostics/scopes.csv", s.requireSession(http.HandlerFunc(s.handleDiagnosticsScopesCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,

@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The diagnostics page's active debug scopes can be downloaded at
+  `GET /diagnostics/scopes.csv`. It writes the same time-boxed scopes the page
+  reads from `ActiveScopes`, in the page's order, with id, selectors (the
+  page's comma-joined key=value list), level, and expires (RFC 3339 UTC),
+  quoted as RFC 4180 CSV with CRLF records. The route uses the diagnostics
+  page's session access and is linked from the Active debug scopes section; no
+  active scopes is the header alone, and an unconfigured log ring is `503`.
 - A target's recent probes can be downloaded at
   `GET /targets/{id}/probes.csv`. It reads the same newest-first observations
   the target page shows for the configured vantage with the same 20-row cap,
