@@ -22,6 +22,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
+| `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
@@ -927,6 +928,25 @@ The body is one row per component from the same index `Build` the `/ihi` page re
 | `reason` | Why a dropped row was left out; empty for a scored row |
 
 `503` with `the health index is not configured` when no health-index builder is configured; a failed response never writes a CSV.
+
+### 6.10.13 `GET /targets/{id}/changes.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. It is not a separate anonymous mode. The route is the target page's own subtree, so it does not have a second session check. The target page links the export beside its State changes table.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same newest-first transition list the target page reads for the configured vantage, through the same `StateChanges` call and the same 20-row cap. It does not re-sort, read another vantage, or scan the probe table. No transitions is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-changes.csv` under the same character replacement as §6.10.1. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `changed_at` | Transition time as RFC 3339 UTC |
+| `from` | Previous state label, the same text the target page's From cell shows |
+| `to` | New state label, the same text the target page's To cell shows |
+| `reason` | Stored transition reason |
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, state history is not configured, or the transitions read fails; those failures use the same sentences as the target page and never write a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
