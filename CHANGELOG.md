@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- The feed-health table can be downloaded at `GET /feeds/status.csv`. It writes
+  the same rows the feeds page renders, in the same order, with feed, last OK
+  time, next poll time, consecutive failures, the `stale`, `error`, or `ok`
+  status label, and the last error, quoted as RFC 4180 CSV with CRLF records.
+  The route uses the feeds page's session access and is linked from that page;
+  no configured feed is the header alone, and a failed state read is `503`.
 - The corridor table can be downloaded at `GET /corridors.csv`. It writes one
   row per configured corridor in the corridor page's order, with id, readable
   name, vantage, path, RTT, baseline, loss, sampled_at, state, event kind,

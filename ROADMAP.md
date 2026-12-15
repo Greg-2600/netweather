@@ -9,7 +9,7 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-14.** Every concrete item in sections 2-7 is shipped or
+> **Refreshed 2026-12-15.** Every concrete item in sections 2-7 is shipped or
 > explicitly deferred for a stated reason, and no status row is left marked in
 > flight. The ready queue below is the only unclaimed work. This list is a
 > snapshot: check `gh pr list --state open` before claiming a row, and remove a
@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first two rows are offline-testable, need no new dependency, cloud
-resource, or live paid API, and add no schema change. The last row is larger
-and starts with a short design note because it adds a migration.
+The first row is offline-testable, needs no new dependency, cloud resource, or
+live paid API, and adds no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Feed status CSV | The feeds page shows each feed's last success, next poll, consecutive failures, stale/error/ok status, and last error, while `GET /feeds.csv` exports only the event rows; an operator cannot pull the poll-health table into a spreadsheet or diff it across restarts. | `GET /feeds/status.csv` writes the same feed-health rows the feeds page renders, in the same order, with feed, last_ok_at, next_poll_at, consecutive_failures, status, and last_error; RFC 4180, the feeds page's session gate, a header alone when no feed is configured, `503` on a failed state read, and offline tests for stale/error/ok labels, ordering, quoting, empty, and failure. |
 | Coverage sector table CSV | The coverage page exports its trend and blind spots, but the per-sector measurable and total table used to spot thin sectors cannot be downloaded. | `GET /coverage/sectors.csv` writes the same sector rows the coverage page renders from one `Coverage` read, in the page's order, with sector, total, measurable, unmeasurable, and coverage; RFC 4180, the coverage page's session gate, a header alone when no sector has a target, `503` when coverage is not configured or the read fails, and offline tests for ordering, quoting, empty, and failure. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -42,8 +41,8 @@ incident log CSV — merged as #254, #255, and #256, the three queued at the
 2026-12-14 refresh — board snapshot CSV, maintenance window CSV, and feed event
 log CSV — merged as #261, #262, and #263, and the next three queued that day —
 world country summary CSV, coverage blind-spot CSV, and hub endpoint CSV —
-merged as #265, #266, and #267. They are in the shipped record rather than the
-queue.
+merged as #265, #266, and #267. The corridor summary CSV and the feed status CSV
+queued there also shipped and are in the shipped record rather than the queue.
 
 Verified on the current project tree:
 
@@ -62,7 +61,7 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
-CSV, maintenance window CSV, feed event log CSV, world country summary CSV,
+CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
 coverage blind-spot CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
 history API and CSV, sector and country group daily history, corridor 24-hour
 history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
@@ -310,6 +309,7 @@ record without a separate status-page service or schema migration.
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Maintenance window CSV | **Implemented:** `GET /maintenance.csv` downloads the same bounded selection as the calendar, newest start first and at most 100 rows, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and a derived `planned`, `active`, or `completed` state. It uses the incidents page's session access; an empty selection is the header alone, and a missing or failed reader is `503` |
 | Feed event log CSV | **Implemented:** `GET /feeds.csv` downloads the same bounded newest-first external events the feeds page reads, honouring the page's `limit` (default 50, cap 200), as RFC 4180 CSV with `feed`, `kind`, `severity`, `country`, `asn`, `external_id`, `started_at`, `observed_at`, and `ended_at`. It uses the feeds page's session access; an empty event list is the header alone, and a failed read is `503` |
+| Feed status CSV | **Implemented:** `GET /feeds/status.csv` downloads the same feed-health rows the feeds page renders, in the same order and from the same state read, as RFC 4180 CSV with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and `last_error`. It uses the feeds page's session access and is linked from that page; no configured feed is the header alone, and a failed state read is `503` |
 | Coverage blind-spot CSV | **Implemented:** `GET /coverage/blind-spots.csv` downloads the blind spots the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `kind`, `value`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no blind spots is the header alone, and a missing or failed reader is `503` |
 | Hub endpoint CSV | **Implemented:** `GET /hubs.csv` downloads the placed `us/hub` endpoints in the hub view's city-worst and endpoint-severity order, as RFC 4180 CSV with `city`, `state`, `site`, `id`, `host`, `state_label`, `stage`, and `error_class`, linked from the hubs page. Malformed hub names stay unplaced instead of being guessed into a city/state. It uses the hubs page's session access; no placed endpoint is the header alone, and a missing source or failed snapshot is `503` |
 | Corridor summary CSV | **Implemented:** `GET /corridors.csv` downloads the corridor table in the page's order, as RFC 4180 CSV with `id`, `name`, `vantage`, `path`, `rtt`, `baseline`, `loss`, `sampled_at`, `state`, `kind`, `since`, and `detail`, linked from the corridors page. It uses that page's session access; no configured corridor is the header alone, and a missing reader or failed corridor read is `503` |

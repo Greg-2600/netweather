@@ -144,6 +144,10 @@ func New(deps Deps) (http.Handler, error) {
 	// page reads, with the same limit handling. It is not a legacy HTML page,
 	// so a browser Accept downloads the file directly, behind the feeds gate.
 	mux.HandleFunc("/feeds.csv", s.requireSession(http.HandlerFunc(s.handleFeedsCSV)).ServeHTTP)
+	// The feed status CSV is the same feed-health table the feeds page renders,
+	// from the same state read. It is not a legacy HTML page, so a browser
+	// Accept downloads the file directly, behind the feeds gate.
+	mux.HandleFunc("/feeds/status.csv", s.requireSession(http.HandlerFunc(s.handleFeedsStatusCSV)).ServeHTTP)
 	// The coverage trend export lives under the coverage page's exact route,
 	// so a browser Accept for /coverage still redirects to the Atlas while the
 	// CSV inherits the same session gate as that page.
@@ -3201,6 +3205,7 @@ type feedStateView struct {
 	LastErr             string
 	ConsecutiveFailures int
 	Stale               bool
+	Status              string
 }
 
 type feedEventView struct {
@@ -4851,6 +4856,37 @@ func (s *server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	_ = s.tmpl.ExecuteTemplate(w, "diagnostics.html", view)
 }
 
+// buildFeedStateRows turns stored feed health into the rows the feeds page and
+// the status CSV both render. Staleness is computed on read; a feed that has
+// never succeeded is stale, a stale feed hides a later error label, and a fresh
+// last error is labelled error rather than ok.
+func buildFeedStateRows(states []store.FeedState, now time.Time) []feedStateView {
+	const staleAfter = 30 * time.Minute
+	rows := make([]feedStateView, 0, len(states))
+	for _, st := range states {
+		row := feedStateView{Feed: st.Feed, LastErr: st.LastErr, ConsecutiveFailures: st.ConsecutiveFailures}
+		if !st.LastOKAt.IsZero() {
+			row.LastOKAt = st.LastOKAt.UTC().Format(time.RFC3339)
+			row.Stale = now.Sub(st.LastOKAt) > staleAfter
+		} else {
+			row.Stale = true
+		}
+		if !st.NextPollAt.IsZero() {
+			row.NextPollAt = st.NextPollAt.UTC().Format(time.RFC3339)
+		}
+		switch {
+		case row.Stale:
+			row.Status = "stale"
+		case row.LastErr != "":
+			row.Status = "error"
+		default:
+			row.Status = "ok"
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 // buildFeedsData assembles feed state and bounded recent events. The atlas
 // asks for a shorter event list than /feeds but reads the same provider.
 func (s *server) buildFeedsData(ctx context.Context, limit int) (feedsView, error) {
@@ -4870,22 +4906,7 @@ func (s *server) buildFeedsData(ctx context.Context, limit int) (feedsView, erro
 		events = ev
 	}
 
-	now := time.Now().UTC()
-	staleAfter := 30 * time.Minute
-	rows := make([]feedStateView, 0, len(states))
-	for _, st := range states {
-		row := feedStateView{Feed: st.Feed, LastErr: st.LastErr, ConsecutiveFailures: st.ConsecutiveFailures}
-		if !st.LastOKAt.IsZero() {
-			row.LastOKAt = st.LastOKAt.UTC().Format(time.RFC3339)
-			row.Stale = now.Sub(st.LastOKAt) > staleAfter
-		} else {
-			row.Stale = true
-		}
-		if !st.NextPollAt.IsZero() {
-			row.NextPollAt = st.NextPollAt.UTC().Format(time.RFC3339)
-		}
-		rows = append(rows, row)
-	}
+	rows := buildFeedStateRows(states, time.Now().UTC())
 
 	eventRows := make([]feedEventView, 0, len(events))
 	for _, e := range events {

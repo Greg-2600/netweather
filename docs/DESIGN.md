@@ -761,6 +761,14 @@ window. The columns are feed, kind, severity, country, asn, external_id,
 started_at, observed_at, and ended_at. An empty event list is the header alone,
 and a failed feed read answers `503` without leaking the internal error.
 
+**Implemented, feed status CSV:** `GET /feeds/status.csv` exports the same
+feed-health rows the feeds page renders, in the same order, from the same state
+read. The columns are feed, last_ok_at, next_poll_at, consecutive_failures,
+status (`stale`, `error`, or `ok`), and last_error. It uses the feeds page's
+session gate and is linked from that page. No configured feed is the header
+alone, and a failed state read answers `503` without leaking the internal
+error.
+
 **Implemented, world country summary CSV:** `GET /world.csv` exports the same
 country rows the world view renders, in the same worst-first order, from the
 same builder and session gate. The columns are code, targets, worst, the eight
