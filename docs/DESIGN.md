@@ -1272,6 +1272,8 @@ Measurable:    99.5% (995/1000)    ✓
 
 **Implemented, blind-spot export:** `GET /coverage/blind-spots.csv` exports the current blind spots from one `Coverage` read, in the same order as the page and with the page's session gate. The columns are kind, value, total, measurable, unmeasurable, and coverage. The coverage page links the file beside its blind-spot table. No blind spots is the header alone; a missing reader or failed read answers `503` without leaking the internal error.
 
+**Implemented, sector export:** `GET /coverage/sectors.csv` exports the per-sector table from one `Coverage` read, in the same order as the page and with the page's session gate. The columns are sector, total, measurable, unmeasurable, and coverage. The coverage page links the file beside its sector table. No sector with a target is the header alone; a missing reader or failed read answers `503` without leaking the internal error.
+
 ### 10.7 Accessibility
 
 Every state carries a **shape or glyph** as well as colour: ring style (solid/dashed/hollow), corner badge, and a pattern in compact mode. Colour alone is not sufficient.

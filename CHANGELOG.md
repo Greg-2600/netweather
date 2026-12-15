@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The coverage sector table can be downloaded at `GET /coverage/sectors.csv`.
+  It reads the coverage panel once and writes the same sector rows the page
+  renders in the page's order, with sector, total, measurable, unmeasurable,
+  and coverage, quoted as RFC 4180 CSV with CRLF records. The route uses the
+  coverage page's session access; no sector with a target is the header alone,
+  and a missing or failed reader is `503`. The coverage page links the export
+  beside its sector table.
 - The feed-health table can be downloaded at `GET /feeds/status.csv`. It writes
   the same rows the feeds page renders, in the same order, with feed, last OK
   time, next poll time, consecutive failures, the `stale`, `error`, or `ok`
