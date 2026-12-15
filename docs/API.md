@@ -29,6 +29,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /world.csv` | **implemented** - CSV summary of the world view's country rows in worst-first order, including per-state counts and optional feed and level evidence; same session access as the world page (§6.10.7) |
 | `GET /coverage/blind-spots.csv` | **implemented** - CSV of the current blind-spot buckets in the coverage page's order; same session access as the coverage page (§6.10.8) |
 | `GET /hubs.csv` | **implemented** - CSV of the placed US hub endpoints in the hub view's city-worst and endpoint-severity order; same session access as the hubs page (§6.10.9) |
+| `GET /corridors.csv` | **implemented** - CSV of the corridor table in the corridor page's order; same session access as the corridors page (§6.10.10) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -854,6 +855,33 @@ The body is one row per placed `us/hub` endpoint in the same order as the hub vi
 | `error_class` | Error class of the newest observation; empty on a clean result |
 
 `503` with `hubs are not configured` when no board source is configured, or `hubs unavailable` when the snapshot cannot be read; the internal error stays in the log and a failed snapshot never writes a CSV.
+
+### 6.10.10 `GET /corridors.csv` — stable
+
+Auth: the session cookie used by `GET /corridors`, not a bearer token. When the instance has no UI token, the corridors page is already open and this file is open with it. The corridors page links the export.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is one row per configured corridor in the same order and with the same displayed values as the corridor table: the readable name, effective vantage, configured path, newest sample's RTT, loss and sample time, the 24-hour baseline, the current state, and the open step change's kind, start time, and detail. The corridor history read is still filtered to each corridor's current series key. A configured instance with no corridor is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="corridors.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Meaning |
+|---|---|
+| `id` | Configured corridor id |
+| `name` | Readable `from → to` label pair |
+| `vantage` | Effective sampler (`Direct from monitor` or `Tor exit CC`) |
+| `path` | Endpoint host pair, or the label pair when endpoints are unavailable |
+| `rtt` | Current path estimate as shown on the page (`120 ms`), or `-` |
+| `baseline` | Median successful RTT over the 24-hour window as shown (`120 ms`), or `-` |
+| `loss` | Current loss percentage as shown (`0%`), or `-` |
+| `sampled_at` | Newest sample time in UTC as shown, empty when waiting for a sample |
+| `state` | Page state: `normal`, `collecting baseline`, `no reply`, `step change`, or `waiting for a sample` |
+| `kind` | Open step-change kind, empty when none is open |
+| `since` | Open step-change start time in UTC as shown, empty when none is open |
+| `detail` | Open step-change detail, empty when none is open |
+
+`503` with `corridors are not configured` when no corridor reader is configured, or `corridors unavailable` when the corridor status or history read fails; the internal error stays in the log and a failed read never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

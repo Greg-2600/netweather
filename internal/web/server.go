@@ -102,6 +102,10 @@ func New(deps Deps) (http.Handler, error) {
 	// the board and Atlas group headers; only the CSV is a route of its own.
 	mux.HandleFunc("/sectors/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
 	mux.HandleFunc("/countries/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
+	// The corridor summary CSV is the same table the corridor page renders, in
+	// the page's order. It keeps that page's session gate and is not a legacy
+	// HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/corridors.csv", s.requireSession(http.HandlerFunc(s.handleCorridorsCSV)).ServeHTTP)
 	// The corridor history export is a CSV under the corridor page's own
 	// subtree. The HTML page stays at exactly /corridors, so a browser Accept
 	// still redirects to the Atlas rather than reaching this handler.
@@ -4333,6 +4337,9 @@ type corridorsView struct {
 	MapPoints   []corridorMapPoint
 	MapLines    []corridorMapLine
 	MapUnmapped int
+	// readErr records the first corridor read failure so the CSV export can
+	// answer 503 while the page keeps its stated note and any current sample.
+	readErr error
 }
 
 // corridorMapPoint is one label anchor shared by one or more corridors.
@@ -4582,6 +4589,7 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 			s.deps.Logger.Warn("corridor page failed",
 				"event", "corridor_page_failed", "component", "http", "error", err)
 			view.Note = "Corridors are temporarily unavailable."
+			view.readErr = err
 		case len(statuses) == 0:
 			view.Note = "No corridors are configured. Add a `corridors:` section to the target file."
 		default:
@@ -4599,6 +4607,7 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 				s.deps.Logger.Warn("corridor series failed",
 					"event", "corridor_series_failed", "component", "http", "error", seriesErr)
 				view.SeriesNote = "24-hour shapes are temporarily unavailable."
+				view.readErr = seriesErr
 				series = nil
 				seriesAvailable = false
 			}
