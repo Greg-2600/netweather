@@ -32,6 +32,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /hubs.csv` | **implemented** - CSV of the placed US hub endpoints in the hub view's city-worst and endpoint-severity order; same session access as the hubs page (§6.10.9) |
 | `GET /corridors.csv` | **implemented** - CSV of the corridor table in the corridor page's order; same session access as the corridors page (§6.10.10) |
 | `GET /coverage/sectors.csv` | **implemented** - CSV of the coverage page's sector table in page order; same session access as the coverage page (§6.10.11) |
+| `GET /coverage/stale-targets.csv` | **implemented** - CSV of the coverage page's stale-target list in page order; same session access as the coverage page (§6.10.15) |
 | `GET /ihi.csv` | **implemented** - CSV of the Internet Health Index components, scored first then dropped, in the IHI page's order; same session access as `/ihi` (§6.10.12) |
 | `GET /diagnostics/logs.csv` | **implemented** - RFC 4180 CSV of the diagnostics page's newest-first log-ring records at debug or above, up to 100; same session access as `/diagnostics` (§6.10.14) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
@@ -968,6 +969,26 @@ The body is the same newest-first log-ring slice the diagnostics page renders: r
 
 `503` with `The log ring is not wired on this instance.` when no log ring is configured; a failed response never writes a CSV.
 
+### 6.10.15 `GET /coverage/stale-targets.csv` — stable
+
+Auth: the session cookie used by `GET /coverage`, not a bearer token. When the instance has no UI token, the coverage page is already open and this file is open with it. The coverage page links the export from the Stale targets section.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same `stale` list the coverage page renders, from one `Coverage` read for the configured vantage: one row per enabled target the scheduler has not reached within three of its own intervals (minimum 15 minutes), in the page's order. It does not sort again or read the trend. A fleet with no stale targets is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="coverage-stale-targets.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `id` | Target id |
+| `host` | Probe host |
+| `state` | Target state at this vantage |
+| `last_probe` | Newest probe time as RFC 3339 UTC; empty when never probed |
+| `age_seconds` | Whole seconds between `last_probe` and the export read; empty when never probed |
+
+`503` with `coverage is not configured` when no coverage reader is configured, or `coverage unavailable` when the read fails; the internal error stays in the log and a failed read never writes a CSV.
+
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
 Auth: bearer. `scope` is `global`, `sector`, `country`, or `asn`; `value` selects the member for the non-global scopes.
@@ -1128,7 +1149,7 @@ Auth: bearer. The blind-spot panel. It reports **measurement**, not health: a do
 
 - `measurable` counts states that carry a usable signal: `up`, `up_reachability`, `degraded`, `down`. Everything else is a blind spot.
 - `blind_spots` is every ASN or country with at least five targets and less than 50% measurable, biggest first. `kind` is `country` or `asn`, because both are in the same list and "NL" and "1103" would otherwise be indistinguishable. `GET /coverage/blind-spots.csv` writes the same list as RFC 4180 CSV with the coverage page's session (§6.10.8). `sectors` is the per-sector table the page renders, and `GET /coverage/sectors.csv` writes that list as RFC 4180 CSV with the same session (§6.10.11).
-- `stale` lists enabled targets the scheduler has not reached within three of their own intervals (minimum 15 minutes), including targets that have never been probed. A never-probed target has no `last_probe` and no `age_seconds`.
+- `stale` lists enabled targets the scheduler has not reached within three of their own intervals (minimum 15 minutes), including targets that have never been probed. A never-probed target has no `last_probe` and no `age_seconds`. `GET /coverage/stale-targets.csv` writes that same list as RFC 4180 CSV with the coverage page's session (§6.10.15).
 - `concentration` is the network spread from `DESIGN.md` §10.6: distinct learned ASNs and countries, the largest ASN and its share of enabled targets, the share behind the ten largest ASNs, countries with exactly one country anchor (no redundancy), and sectors below 50% measurable. Shares are over enabled targets, the same denominator the overview line uses.
 - The panel is per-vantage: it says "this vantage cannot see these", not "these are broken".
 
