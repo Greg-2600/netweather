@@ -2378,10 +2378,10 @@ func toProbeView(row store.ProbeRow) probeView {
 
 func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// The trace and disable actions are POSTs under the same subtree. The
-	// daily history CSV and the state-change CSV are GETs on that same
-	// subtree. Each has its own method check, so they are dispatched before
-	// the page's GET guard. All of them are mounted on /targets/ and inherit
-	// that route's session gate.
+	// daily history CSV, state-change CSV, and recent-probes CSV are GETs on
+	// that same subtree. Each has its own method check, so they are dispatched
+	// before the page's GET guard. All of them are mounted on /targets/ and
+	// inherit that route's session gate.
 	if strings.HasSuffix(r.URL.Path, "/trace") {
 		s.handleTraceAction(w, r)
 		return
@@ -2391,13 +2391,18 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
-	// Only /targets/{id}/history.csv and /targets/{id}/changes.csv are exports.
+	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv, and
+	// /targets/{id}/probes.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetStateChangesCSVSuffix); ok {
 		s.handleTargetStateChangesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetRecentProbesCSVSuffix); ok {
+		s.handleTargetRecentProbesCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2675,7 +2680,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	if s.deps.History != nil {
 		view.History = true
 
-		rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, 20)
+		rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, targetRecentProbesLimit)
 		if err != nil {
 			s.deps.Logger.Warn("probe history failed",
 				"event", "history_failed", "component", "http", "target", t.Host, "error", err)

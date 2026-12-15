@@ -241,6 +241,7 @@
       {{else}}
       <p class="muted" data-testid="no-history">Probe history is not configured on this instance.</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/probes.csv" data-testid="recent-probes-csv">Download recent probes (CSV)</a></p>
 
       <h2 class="section-title">Vantages</h2>
       {{if .Vantages}}
