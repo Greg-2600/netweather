@@ -118,6 +118,7 @@
       {{else}}
       <p class="muted" data-testid="no-incident-probes">{{.ArchiveNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/probes.csv" data-testid="incident-probes-csv">Download archived probes (CSV)</a></p>
 
       <h2 class="section-title">Ground truth</h2>
       {{if .Annotation}}

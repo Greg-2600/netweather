@@ -46,6 +46,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
+| `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
@@ -1032,6 +1033,29 @@ The body is the same active debug scopes the diagnostics page reads from `Active
 | `expires` | Expiry time as RFC 3339 UTC |
 
 `503` with `The log ring is not wired on this instance.` when no log ring is configured; a failed response never writes a CSV.
+
+### 6.10.18 `GET /incidents/{id}/probes.csv` — stable
+
+Auth: the session cookie used by `GET /incidents/{id}`, not a bearer token. When the instance has no UI token, the incident page is already open and this file is open with it. The route is the incident page's own subtree, so it does not have a second session check. The incident page links the export beside its Probes around the event table.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same oldest-first archived probes the incident page reads through the same `IncidentProbes` call with the same 40-row cap. It does not re-sort, read another incident, or scan past the cap. An incident with no archived probes is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-probes.csv` under the same character replacement as §6.10.1, falling back to `incident-probes.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `time` | Probe time as RFC 3339 UTC |
+| `state` | Stored state token, the same list as §6.10.16 |
+| `stage` | Probe stage that produced the observation |
+| `error_class` | Failure class; empty when the observation has none |
+| `http_status` | Stored HTTP status; `0` when none was recorded |
+| `latency_ms` | Stored latency in milliseconds; `0` when none was recorded |
+| `confidence` | Classifier confidence label |
+| `detail` | One-line detail sentence; empty when the observation has none |
+
+`404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, the incident page's unconfigured archive sentence when the archive reader is missing, or `Archived probes are temporarily unavailable.` when the archive read fails; the internal error stays in the log and none of those failures writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

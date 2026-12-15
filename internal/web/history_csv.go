@@ -135,6 +135,17 @@ func historyCSVFilename(id string) string {
 // parameter. Anything outside a conservative set becomes an underscore, so a
 // target id cannot break the header with a quote or a newline.
 func targetCSVFilename(id, suffix string) string {
+	return safeCSVFilename(id, "target", suffix)
+}
+
+// incidentCSVFilename keeps an incident download name inside a quoted
+// Content-Disposition parameter with the same character replacement used by
+// the target exports.
+func incidentCSVFilename(id, suffix string) string {
+	return safeCSVFilename(id, "incident", suffix)
+}
+
+func safeCSVFilename(id, fallback, suffix string) string {
 	var b strings.Builder
 	for _, r := range id {
 		if b.Len() >= 80 {
@@ -149,7 +160,7 @@ func targetCSVFilename(id, suffix string) string {
 	}
 	name := strings.Trim(b.String(), ".")
 	if name == "" {
-		name = "target"
+		name = fallback
 	}
 	return name + "-" + suffix
 }

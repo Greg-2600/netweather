@@ -3012,6 +3012,10 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentAnnotate(w, r)
 		return
 	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentProbesCSVSuffix); ok {
+		s.handleIncidentProbesCSV(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3109,15 +3113,15 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	// this panel still answers "what did it look like" after the raw 72-hour
 	// window is gone (SCHEMA.md §5).
 	if s.deps.IncidentProbes == nil {
-		view.ArchiveNote = "The probe archive is not configured on this instance."
+		view.ArchiveNote = incidentProbesNotConfiguredNote
 	} else {
-		rows, err := s.deps.IncidentProbes.IncidentProbes(r.Context(), inc.ID, 40)
+		rows, err := s.deps.IncidentProbes.IncidentProbes(r.Context(), inc.ID, incidentArchiveProbeLimit)
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("incident probes failed",
 				"event", "incident_probes_failed", "component", "http",
 				"incident_id", inc.ID, "error", err)
-			view.ArchiveNote = "Archived probes are temporarily unavailable."
+			view.ArchiveNote = incidentProbesUnavailableNote
 		case len(rows) == 0:
 			view.ArchiveNote = "No probes were pinned around this incident. The archive starts with the next one; the raw probes are pruned after 72 hours."
 		default:

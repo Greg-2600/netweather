@@ -236,7 +236,7 @@ func TestTargetRecentProbesCSVEmpty(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("rows = %d, want the header alone for no probes", len(rows))
 	}
-	want := strings.Join(recentProbesCSVHeader, ",") + "\r\n"
+	want := strings.Join(probeRowsCSVHeader, ",") + "\r\n"
 	if body != want {
 		t.Fatalf("empty export = %q, want %q", body, want)
 	}
