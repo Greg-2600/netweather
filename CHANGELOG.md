@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- The corridor table can be downloaded at `GET /corridors.csv`. It writes one
+  row per configured corridor in the corridor page's order, with id, readable
+  name, vantage, path, RTT, baseline, loss, sampled_at, state, event kind,
+  since, and detail, quoted as RFC 4180 CSV with CRLF records. The route uses
+  the corridors page's session access and is linked from that page; no
+  configured corridor is the header alone, and a missing reader or failed
+  corridor read is `503`.
 - The placed US hub endpoints can be downloaded at `GET /hubs.csv`. It writes
   one row per `us/hub` endpoint in the hub view's city-worst and
   endpoint-severity order, with city, state, site, id, host, the tile's state
