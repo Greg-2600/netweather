@@ -33,6 +33,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /corridors.csv` | **implemented** - CSV of the corridor table in the corridor page's order; same session access as the corridors page (§6.10.10) |
 | `GET /coverage/sectors.csv` | **implemented** - CSV of the coverage page's sector table in page order; same session access as the coverage page (§6.10.11) |
 | `GET /ihi.csv` | **implemented** - CSV of the Internet Health Index components, scored first then dropped, in the IHI page's order; same session access as `/ihi` (§6.10.12) |
+| `GET /diagnostics/logs.csv` | **implemented** - RFC 4180 CSV of the diagnostics page's newest-first log-ring records at debug or above, up to 100; same session access as `/diagnostics` (§6.10.14) |
 | `GET /api/v1/scopes/{scope}` | **implemented** - health, coverage, and the UNKNOWN floors |
 | `GET /api/v1/coverage` | **implemented** - the blind-spot panel |
 | `GET /api/v1/anomalies` | **implemented** - baseline-relative detector output |
@@ -947,6 +948,25 @@ The body is the same newest-first transition list the target page reads for the 
 | `reason` | Stored transition reason |
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, state history is not configured, or the transitions read fails; those failures use the same sentences as the target page and never write a CSV.
+
+### 6.10.14 `GET /diagnostics/logs.csv` — stable
+
+Auth: the session cookie used by `GET /diagnostics`, not a bearer token. When the instance has no UI token, the diagnostics page is already open and this file is open with it. The diagnostics page links the export.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same newest-first log-ring slice the diagnostics page renders: records at debug or above, capped at 100, read through the same `LogRecords` call with no substring filter. The ring query is oldest-first and the export reverses it, without re-reading the ring. A ring with no records is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment; filename="diagnostics-logs.csv"`. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `time` | Record time as RFC 3339 UTC |
+| `level` | Level label (`DEBUG`, `INFO`, `WARN`, `ERROR`) |
+| `message` | Log message, redacted by construction like the ring |
+| `attributes` | Sorted `key=value` pairs joined by one space, the same text the diagnostics page's Attributes cell shows; empty when the record has no attributes |
+
+`503` with `The log ring is not wired on this instance.` when no log ring is configured; a failed response never writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

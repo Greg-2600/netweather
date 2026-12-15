@@ -17,13 +17,11 @@ queue above)
 
 ## Next (ready to pick)
 
-The first row is offline-testable, needs no new dependency, cloud resource, or
-live paid API, and adds no schema change. The last row is larger and starts
-with a short design note because it adds a migration.
+The remaining row is larger and starts with a short design note because it adds
+a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Diagnostics log-ring CSV | The diagnostics page renders the newest log-ring records with level, message, and attributes, but only the JSON API can export them; a session-authenticated CSV makes support evidence easy to attach and diff. | `GET /diagnostics/logs.csv` writes the same newest-first records the diagnostics page reads (up to 100 at debug or above), with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form; RFC 4180 with CRLF, the diagnostics page's session gate, a header alone when the ring has no records, `503` when the log ring is not configured, linked from `/diagnostics`, and offline tests for ordering, quoting, empty, unconfigured, session gate, method guard, HEAD, and page link. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -67,7 +65,7 @@ Azure, Atlas, RIS Live), incident timelines and incident log CSV, board snapshot
 CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
 coverage blind-spot CSV, coverage sector CSV, IHI component CSV, hub endpoint CSV,
 DNS divergence, certificate pins, the target daily
-history API and CSV, target state-change CSV, sector and country group daily history, corridor 24-hour
+history API and CSV, target state-change CSV, diagnostics log-ring CSV, sector and country group daily history, corridor 24-hour
 history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
@@ -321,6 +319,7 @@ record without a separate status-page service or schema migration.
 | Corridor summary CSV | **Implemented (PR #270):** `GET /corridors.csv` downloads the corridor table in the page's order, as RFC 4180 CSV with `id`, `name`, `vantage`, `path`, `rtt`, `baseline`, `loss`, `sampled_at`, `state`, `kind`, `since`, and `detail`, linked from the corridors page. It uses that page's session access; no configured corridor is the header alone, and a missing reader or failed corridor read is `503` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
 | Target state-change CSV | **Implemented:** `GET /targets/{id}/changes.csv` downloads the same newest-first confirmed state changes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `changed_at` (RFC 3339 UTC), `from`, `to`, and `reason`, linked beside the State changes table. It uses the target page's session access; no transitions is the header alone, an unknown target is `404`, and a missing changes reader or failed read is `503` |
+| Diagnostics log-ring CSV | **Implemented:** `GET /diagnostics/logs.csv` downloads the same newest-first log-ring records the diagnostics page reads (debug or above, up to 100), as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked from `/diagnostics`. It uses the diagnostics page's session access; an empty ring is the header alone, and an unconfigured ring is `503` |
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |
 | Corridor 24-hour history | **Implemented:** `GET /corridors/{id}/history.csv` downloads the same bounded 24-hour samples and current-series filter behind the corridor sparkline as RFC 4180 CSV (timestamp, vantage, series, RTT, loss, ok), linked beside the shape. A known corridor with no samples is the header alone, an unknown corridor is `404`, and a missing or failed reader is `503` |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |

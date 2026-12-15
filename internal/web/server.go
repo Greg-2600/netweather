@@ -161,6 +161,9 @@ func New(deps Deps) (http.Handler, error) {
 	// The IHI component export shares the health-index page's session gate and
 	// is not a legacy HTML page, so a browser Accept downloads the file directly.
 	mux.HandleFunc("/ihi.csv", s.requireSession(http.HandlerFunc(s.handleIHICSV)).ServeHTTP)
+	// The diagnostics log-ring export shares the diagnostics page's session gate
+	// and is not a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/diagnostics/logs.csv", s.requireSession(http.HandlerFunc(s.handleDiagnosticsLogsCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
@@ -4814,7 +4817,7 @@ func (s *server) buildDiagnosticsView() diagnosticsView {
 	view := diagnosticsView{Version: s.deps.Version}
 
 	if s.deps.Logs == nil {
-		view.Note = "The log ring is not wired on this instance."
+		view.Note = diagnosticsRingNotConfiguredNote
 	} else {
 		d := s.deps.Logs.Diagnostics()
 		view.Stats = []metaRow{
@@ -4837,14 +4840,14 @@ func (s *server) buildDiagnosticsView() diagnosticsView {
 			})
 		}
 
-		records := s.deps.Logs.LogRecords(slog.LevelDebug, "", 100)
+		records := diagnosticsRingRecords(s.deps.Logs)
 		if len(records) == 0 {
 			view.RecordsNote = "The ring holds no records at debug or above."
 		}
 		// Newest first: the line that explains the failure is almost always the
 		// last one written.
-		for i := len(records) - 1; i >= 0; i-- {
-			view.Records = append(view.Records, toDiagnosticsRecord(records[i]))
+		for _, rec := range records {
+			view.Records = append(view.Records, toDiagnosticsRecord(rec))
 		}
 	}
 
@@ -5499,20 +5502,11 @@ func scopeSelector(scope logging.Scope) string {
 // toDiagnosticsRecord flattens one ring record for display. Attributes are
 // sorted so the same line always renders the same way.
 func toDiagnosticsRecord(rec logging.Record) diagnosticsRecord {
-	keys := make([]string, 0, len(rec.Attrs))
-	for key := range rec.Attrs {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, key := range keys {
-		parts = append(parts, key+"="+rec.Attrs[key])
-	}
 	return diagnosticsRecord{
 		Time:    rec.Time.UTC().Format("15:04:05.000"),
 		Level:   rec.LevelName,
 		Message: rec.Message,
-		Attrs:   strings.Join(parts, " "),
+		Attrs:   formatDiagnosticsAttrs(rec.Attrs),
 	}
 }
 
