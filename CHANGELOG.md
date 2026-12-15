@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- A target's recent probes can be downloaded at
+  `GET /targets/{id}/probes.csv`. It reads the same newest-first observations
+  the target page shows for the configured vantage with the same 20-row cap,
+  with time (RFC 3339 UTC), state, stage, error_class, http_status, latency_ms,
+  confidence, and detail, quoted as RFC 4180 CSV with CRLF records. The route
+  uses the target page's session access and is linked beside the Recent probes
+  table; no probes is the header alone, an unknown target is `404`, and a
+  missing reader or failed read is `503`.
 - The coverage page's stale-target list can be downloaded at
   `GET /coverage/stale-targets.csv`. It reads the coverage panel once and
   writes the same rows the page renders in the page's order, with id, host,

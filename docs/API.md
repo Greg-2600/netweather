@@ -23,6 +23,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
+| `GET /targets/{id}/probes.csv` | **implemented** - CSV of the target page's newest-first recent probes for the configured vantage, capped at 20; same session access as that page (§6.10.16) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
@@ -988,6 +989,29 @@ The body is the same `stale` list the coverage page renders, from one `Coverage`
 | `age_seconds` | Whole seconds between `last_probe` and the export read; empty when never probed |
 
 `503` with `coverage is not configured` when no coverage reader is configured, or `coverage unavailable` when the read fails; the internal error stays in the log and a failed read never writes a CSV.
+
+### 6.10.16 `GET /targets/{id}/probes.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. It is not a separate anonymous mode. The route is the target page's own subtree, so it does not have a second session check. The target page links the export beside its Recent probes table.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same newest-first recent probes the target page reads for the configured vantage, through the same `RecentProbes` call and the same 20-row cap. It does not re-sort, read another vantage, or scan past the cap. No probes is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-probes.csv` under the same character replacement as §6.10.1. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `time` | Probe time as RFC 3339 UTC |
+| `state` | Stored state token (`up`, `up_reachability`, `degraded`, `down`, `blocked`, `unknown`, `config_error`, or `unmeasurable`), the same token `/api/v1/targets/{id}/probes` uses |
+| `stage` | Probe stage that produced the observation |
+| `error_class` | Failure class; empty when the observation has none |
+| `http_status` | Stored HTTP status; `0` when none was recorded |
+| `latency_ms` | Stored latency in milliseconds; `0` when none was recorded |
+| `confidence` | Classifier confidence label |
+| `detail` | One-line detail sentence; empty when the observation has none |
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, probe history is not configured, or the probes read fails; the unconfigured sentence matches the target page, and none of those failures writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
