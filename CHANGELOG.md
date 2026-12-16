@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- The board, world, incidents, and feeds pages now link their existing CSV
+  exports beside the relevant tables: `/board.csv`, `/world.csv`,
+  `/incidents.csv`, and `/feeds.csv`, each with a stable `data-testid`. The
+  feeds page keeps its existing feed-status link and adds the event-log link.
+  No route or schema change; offline page tests pin each href and label.
 - A target's 24-hour hourly history can be downloaded at
   `GET /targets/{id}/hourly.csv`. It reads the same oldest-first `1h` rollup
   buckets behind the target page's Last 24 hours strip from one bounded

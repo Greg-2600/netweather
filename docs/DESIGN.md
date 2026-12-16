@@ -730,8 +730,9 @@ and ground-truth annotation remain as supporting detail.
 newest-first list the incidents page reads, at most 100 rows, with id,
 opened/closed times, verdict, scope, headline, and the operator annotation as
 RFC 4180 CSV. It uses that page's session gate, writes the header alone for an
-empty log, and answers `503` when the reader is missing or fails. The annotation
-is in this export and remains absent from the Atom feed.
+empty log, and answers `503` when the reader is missing or fails. The incidents
+page links the export beside its list. The annotation is in this export and
+remains absent from the Atom feed.
 
 **Implemented, board snapshot CSV:** `GET /board.csv` exports the rows the board
 renders, in source order, after the same `focus`, `country`, and `region`
@@ -739,9 +740,9 @@ selection. `group` and `density` are layout only and do not change the file: it
 is the whole filtered fleet, not one rendered page. The columns are id, name,
 host, class, country, sector, state label, stage, error class, and the newest
 detail sentence. Source order is deliberate so two snapshots diff cleanly in a
-spreadsheet even when a state changes. It uses the board's session gate, writes
-the header alone for an empty filtered fleet, and answers `503` on a failed
-snapshot without leaking the internal error.
+spreadsheet even when a state changes. It uses the board's session gate and is
+linked from the board page, writes the header alone for an empty filtered fleet,
+and answers `503` on a failed snapshot without leaking the internal error.
 
 **Implemented, maintenance window CSV:** `GET /maintenance.csv` exports the same
 bounded selection as the maintenance calendar: upcoming and active windows, plus
@@ -758,8 +759,9 @@ newest-first external events the feeds page reads, honouring the page's `limit`
 (default 50, cap 200). It shares the feeds builder, query parser, and session
 gate with that page, so the page and the file cannot disagree about the event
 window. The columns are feed, kind, severity, country, asn, external_id,
-started_at, observed_at, and ended_at. An empty event list is the header alone,
-and a failed feed read answers `503` without leaking the internal error.
+started_at, observed_at, and ended_at, and the feeds page links the export
+beside its recent events table. An empty event list is the header alone, and a
+failed feed read answers `503` without leaking the internal error.
 
 **Implemented, feed status CSV:** `GET /feeds/status.csv` exports the same
 feed-health rows the feeds page renders, in the same order, from the same state
@@ -773,9 +775,9 @@ error.
 country rows the world view renders, in the same worst-first order, from the
 same builder and session gate. The columns are code, targets, worst, the eight
 per-state counts, and the optional feed event and bounded level fields (feed,
-feed_severity, level, level_source, level_raw). A fleet with no learned country
-is the header alone, and a failed snapshot answers `503` without leaking the
-internal error.
+feed_severity, level, level_source, level_raw). The world view links the export
+beside its country grid. A fleet with no learned country is the header alone,
+and a failed snapshot answers `503` without leaking the internal error.
 
 ### 7.4 Confirmation rules
 

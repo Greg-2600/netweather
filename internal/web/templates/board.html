@@ -217,6 +217,8 @@
     <p class="muted small" data-testid="board-maintenance-note">{{.MaintenanceNote}}</p>
     {{end}}
 
+    <p class="muted small"><a data-testid="board-csv" href="/board.csv">Download the board snapshot (CSV)</a></p>
+
     <section class="board density-{{.Density}}" aria-label="Target status"
              data-testid="board" data-density="{{.Density}}">
       {{if not .Groups}}
