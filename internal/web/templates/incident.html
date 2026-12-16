@@ -94,6 +94,7 @@
       {{else}}
       <p class="muted" data-testid="no-corroboration">{{.CorroborationNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/corroboration.csv" data-testid="incident-corroboration-csv">Download feed corroboration (CSV)</a></p>
 
       <h2 class="section-title">Probes around the event</h2>
       {{if .Archive}}
