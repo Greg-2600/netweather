@@ -1386,6 +1386,10 @@ func (s *server) handleIncidentSubtree(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentAnnotation(w, r)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/timeline") {
+		onlyGET(s.handleIncidentTimeline)(w, r)
+		return
+	}
 	onlyGET(s.handleIncidentByID)(w, r)
 }
 

@@ -50,6 +50,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/probes` | **implemented** - recent raw observations for one target |
 | `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
+| `GET /api/v1/incidents/{id}/timeline` | **implemented** - opened, closed, and annotation milestones in page order; same milestones as the incident page and timeline CSV (§6.8.5) |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
@@ -592,6 +593,25 @@ The body is the same bounded selection as the calendar feed (§6.8.3), as a plai
 Completion wins over the clock, because the operator's mark is the ground truth. An uncompleted window whose end has passed is not part of the selection and does not appear. An empty selection is the header alone. A missing maintenance reader is `503` with `maintenance windows are not configured`. A failed read is `503` with `maintenance windows unavailable`, and the error text stays in the log.
 
 This is an export of the declarations, not a second detector and not a subscription.
+
+### 6.8.5 `GET /api/v1/incidents/{id}/timeline` — stable
+
+Auth: bearer. The ordered milestones the incident page renders and the timeline CSV exports (§6.10.27), from the same stored incident row and shared builder, so the page, export, and API cannot disagree on order or wording. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {"time": "2026-11-17T12:00:00Z", "state": "open", "text": "Incident opened"},
+    {"time": "2026-11-17T12:30:00Z", "state": "closed", "text": "Incident closed"},
+    {"time": "2026-11-17T13:00:00Z", "state": "annotation", "text": "Operator annotation recorded"}
+  ],
+  "meta": {"request_id": "…", "count": 3}
+}
+```
+
+Milestones are in page order: opening first, closing when present, then the annotation milestone when an annotation time is recorded. `state` is `open`, `closed`, or `annotation`; `time` is RFC 3339 UTC. The annotation's text stays on the incident object (`annotation`, §6.8), not in the timeline, and no milestone is invented for an unset field.
+
+`404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log.
 
 ### 6.9 `GET /api/v1/targets` — stable
 

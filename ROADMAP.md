@@ -9,20 +9,23 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-16.** Every concrete item in sections 2-7 is shipped or
-> explicitly deferred for a stated reason, and no status row is left marked in
-> flight. The ready queue below is the only unclaimed work. This list is a
-> snapshot: check `gh pr list --state open` before claiming a row, and remove a
-> row from the queue when its PR merges.
+> **Refreshed 2026-12-16.** The incident annotation-history item needs an
+> owner-approved additive migration, so it is deferred to section 4 and the
+> queue is refilled with no-schema JSON parity endpoints for data the pages and
+> CSV exports already show. No status row is left marked in flight. This list
+> is a snapshot: check `gh pr list --state open` before claiming a row, and
+> remove a row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
-The remaining row is larger and starts with a short design note because it adds
-a migration.
+These are additive API reads over existing readers, with no schema or probe
+behaviour change.
 
 | Item | Why | Done when |
 |---|---|---|
-| Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
+| Target 24-hour hourly history JSON | The page and `hourly.csv` expose hourly rollups, but scripts only have the raw `/series` buckets. | `GET /api/v1/targets/{id}/hourly` returns the same oldest-first bounded 24-hour buckets as JSON with the CSV's columns, unknown target `404`, unconfigured or failed reader `503`, and offline API tests cover order, empty data, and errors. |
+| Target state-change JSON | The target page and `changes.csv` show confirmed transitions, but scripts have no JSON read for them. | `GET /api/v1/targets/{id}/changes` returns the same newest-first confirmed transitions with the same 20-row cap, unknown target `404`, missing or failed reader `503`, and offline API tests cover order, empty data, and errors. |
+| Target planned-maintenance JSON | The target page and `maintenance.csv` list matching active windows, but scripts have no JSON read for them. | `GET /api/v1/targets/{id}/maintenance` returns the same matching active windows in reader order, unknown target `404`, missing or failed reader `503`, and offline API tests cover matching, empty data, and errors. |
 
 ---
 
@@ -52,8 +55,10 @@ feed-corroboration CSV, incident affected-targets CSV, target
 feed-corroboration CSV, target provenance CSV, target vantages CSV, target
 provider-status CSV, target Why CSV, incident timeline CSV, the target
 24-hour hourly history CSV, the target planned-maintenance CSV, and the missing
-CSV export links on the board, world, incidents, and feeds pages; the queue
-keeps the incident annotation history migration item.
+CSV export links on the board, world, incidents, and feeds pages, and ships
+the incident timeline JSON API endpoint; the queue is refilled with no-schema
+JSON parity reads, and the incident annotation history migration item is
+deferred to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -71,7 +76,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, target feed-corroboration CSV, target provenance CSV, target vantages CSV, target provider-status CSV, target Why CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration CSV, target provenance CSV, target vantages CSV, target provider-status CSV, target Why CSV, board snapshot
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
@@ -321,6 +326,8 @@ record without a separate status-page service or schema migration.
 | Incident feed-corroboration CSV | **Implemented:** `GET /incidents/{id}/corroboration.csv` downloads the same up-to-20 overlapping feed events the incident page reads from `Corroboration`, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the incident page's session access; no overlapping event is the header alone, an unknown incident is `404`, and a missing or failed incident or corroboration reader is `503` |
 | Incident affected-targets CSV | **Implemented:** `GET /incidents/{id}/targets.csv` downloads the same affected targets the incident page lists from `IncidentByID`, in the reader's order, with `id`, `label` (the page's `Name (host)` point-lookup label, or the raw id when the target cannot be read), and `last_up` (RFC 3339 UTC against the page's last-seen-up timer, empty when no timer is shown), as RFC 4180 CSV linked beside the Affected targets list. It uses the incident page's session access; no targets is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
 | Incident timeline CSV | **Implemented:** `GET /incidents/{id}/timeline.csv` downloads the same opened, closed, and operator-annotation milestones the incident page renders, in page order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, and `text`, linked beside the Timeline. It uses the incident page's session access; an empty timeline is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
+| Incident timeline JSON API | **Implemented:** `GET /api/v1/incidents/{id}/timeline` returns the same opened, closed, and operator-annotation milestones in page order as a bearer-authenticated JSON list with `time` (RFC 3339 UTC), `state`, and `text`, from one shared builder with the page and CSV. The annotation text stays on the incident object; an unknown incident is `404`, and an unconfigured or failed reader is `503` |
+| Incident annotation history | **Later:** a second annotation currently replaces the first, so the earlier ground truth is lost. An append-only history needs an owner-approved additive migration before it can be queued |
 | Board snapshot CSV | **Implemented:** `GET /board.csv` downloads the rows the board renders, in source order, after the same `focus`, `country`, and `region` selection. `group` and `density` are layout only, so they do not change the rows or their order. The columns are id, name, host, class, country, sector, state label, stage, error class, and the newest detail sentence; an empty filtered fleet is the header alone, and a failed snapshot is `503`. Source order keeps two snapshots diffable when only a state changes. The board page links the export |
 | World country summary CSV | **Implemented:** `GET /world.csv` downloads the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields. It uses the world page's session access and is linked from the world page; a header alone when no country has a target, and `503` on a failed snapshot |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |

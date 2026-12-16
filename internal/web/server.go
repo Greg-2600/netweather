@@ -24,6 +24,7 @@ import (
 	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
+	"github.com/Greg-2600/netweather/internal/incidents"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/netx"
 	"github.com/Greg-2600/netweather/internal/region"
@@ -2909,28 +2910,16 @@ type incidentTimelineView struct {
 
 // incidentTimeline builds the exact milestones the incident page renders, in
 // page order: opened, closed, and the operator annotation when recorded. The
-// CSV export shares this helper so the page and the download cannot drift.
+// shared incidents builder keeps the page, CSV export, and API in step.
 func incidentTimeline(inc store.Incident) []incidentTimelineView {
-	out := []incidentTimelineView{{
-		Time:     inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
-		DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
-		State:    "open",
-		Text:     "Incident opened",
-	}}
-	if !inc.ClosedAt.IsZero() {
+	milestones := incidents.Timeline(inc)
+	out := make([]incidentTimelineView, 0, len(milestones))
+	for _, m := range milestones {
 		out = append(out, incidentTimelineView{
-			Time:     inc.ClosedAt.UTC().Format("2006-01-02 15:04"),
-			DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
-			State:    "closed",
-			Text:     "Incident closed",
-		})
-	}
-	if !inc.AnnotatedAt.IsZero() {
-		out = append(out, incidentTimelineView{
-			Time:     inc.AnnotatedAt.UTC().Format("2006-01-02 15:04"),
-			DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
-			State:    "annotation",
-			Text:     "Operator annotation recorded",
+			Time:     m.At.UTC().Format("2006-01-02 15:04"),
+			DateTime: m.At.UTC().Format(time.RFC3339),
+			State:    m.State,
+			Text:     m.Text,
 		})
 	}
 	return out

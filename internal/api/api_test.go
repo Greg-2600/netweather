@@ -1239,6 +1239,107 @@ func TestIncidentByIDMissing(t *testing.T) {
 	}
 }
 
+func TestIncidentTimelineAPI(t *testing.T) {
+	t.Parallel()
+
+	opened := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	closed := time.Date(2026, 11, 17, 14, 30, 0, 0, time.FixedZone("CET", 2*60*60))
+	annotated := time.Date(2026, 11, 17, 13, 0, 0, 0, time.UTC)
+	reader := &fakeIncidents{items: []store.Incident{{
+		ID: "inc-1", OpenedAt: opened, ClosedAt: closed, ClosedReason: "cluster cleared",
+		AnnotatedAt: annotated, Annotation: "AWS us-east-1, confirmed",
+	}}}
+	rec := do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+
+	var env dataEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	var items []struct {
+		Time  string `json:"time"`
+		State string `json:"state"`
+		Text  string `json:"text"`
+	}
+	if err := json.Unmarshal(env.Data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || env.Meta.Count != 3 {
+		t.Fatalf("timeline = %+v, meta.count = %d", items, env.Meta.Count)
+	}
+	want := []struct{ time, state, text string }{
+		{"2026-11-17T12:00:00Z", "open", "Incident opened"},
+		{"2026-11-17T12:30:00Z", "closed", "Incident closed"},
+		{"2026-11-17T13:00:00Z", "annotation", "Operator annotation recorded"},
+	}
+	for i, w := range want {
+		if items[i].Time != w.time || items[i].State != w.state || items[i].Text != w.text {
+			t.Errorf("milestone %d = %+v, want %+v", i, items[i], w)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "AWS us-east-1") {
+		t.Fatal("timeline leaked annotation text; it belongs on the incident object")
+	}
+
+	openReader := &fakeIncidents{items: []store.Incident{{ID: "inc-open", OpenedAt: opened}}}
+	rec = do(newIncidentsHandler(t, openReader), http.MethodGet, "/api/v1/incidents/inc-open/timeline", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open-only status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(env.Data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].State != "open" || env.Meta.Count != 1 {
+		t.Fatalf("open-only timeline = %+v, meta.count = %d", items, env.Meta.Count)
+	}
+}
+
+func TestIncidentTimelineErrorsAndMethod(t *testing.T) {
+	t.Parallel()
+
+	rec := do(newIncidentsHandler(t, nil), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured status = %d, want 503", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, "/api/v1/incidents/nope/timeline", testToken)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown id status = %d, want 404", rec.Code)
+	}
+
+	for _, path := range []string{"/api/v1/incidents/a/b/timeline", "/api/v1/incidents/timeline"} {
+		rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, path, testToken)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+	}
+
+	reader := incidentFixture()
+	reader.err = errors.New("db down")
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("reader failure status = %d, want 503", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, "/api/v1/incidents/inc-1/timeline", "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodPost, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", rec.Code)
+	}
+	if got := rec.Header().Get("Allow"); got != "GET, HEAD" {
+		t.Fatalf("Allow = %q, want GET, HEAD", got)
+	}
+}
+
 func TestIncidentsRejectBadLimit(t *testing.T) {
 	t.Parallel()
 
