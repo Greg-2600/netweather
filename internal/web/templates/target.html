@@ -38,6 +38,7 @@
           <li data-testid="target-maintenance-row"><span class="mono">{{.Components}}</span> — {{.Reason}} <span class="muted">{{.Window}} UTC</span></li>
           {{end}}
         </ul>
+        <p class="muted small"><a href="/targets/{{.Tile.ID}}/maintenance.csv" data-testid="target-maintenance-csv">Download planned maintenance (CSV)</a></p>
       </section>
       {{else if .MaintenanceNote}}
       <p class="muted" data-testid="target-maintenance-note">{{.MaintenanceNote}}</p>
