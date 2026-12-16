@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- An incident's archived probes can be downloaded at
+  `GET /incidents/{id}/probes.csv`. It reads the same oldest-first probes the
+  incident page's "Probes around the event" table shows, with the same 40-row
+  cap, as RFC 4180 CSV with CRLF records and the columns time (RFC 3339 UTC),
+  state, stage, error_class, http_status, latency_ms, confidence, and detail.
+  The route uses the incident page's session access and is linked beside the
+  table; no archived probes is the header alone, an unknown incident is `404`,
+  and a missing or failed incident or archive reader is `503`.
 - The diagnostics page's active debug scopes can be downloaded at
   `GET /diagnostics/scopes.csv`. It writes the same time-boxed scopes the page
   reads from `ActiveScopes`, in the page's order, with id, selectors (the

@@ -30,10 +30,11 @@ const (
 	probeHistoryUnavailableNote   = "Probe history is temporarily unavailable."
 )
 
-// recentProbesCSVHeader is the CSV column contract for one target's newest
-// observations. time is RFC 3339 UTC; state is the stored state token the
-// probes API uses, and the remaining fields mirror store.ProbeRow.
-var recentProbesCSVHeader = []string{
+// probeRowsCSVHeader is the CSV column contract shared by exports of stored
+// observations (target recent probes and incident archived probes). time is
+// RFC 3339 UTC; state is the stored state token the probes API uses, and the
+// remaining fields mirror store.ProbeRow.
+var probeRowsCSVHeader = []string{
 	"time", "state", "stage", "error_class", "http_status", "latency_ms", "confidence", "detail",
 }
 
@@ -87,7 +88,7 @@ func (s *server) handleTargetRecentProbesCSV(w http.ResponseWriter, r *http.Requ
 	}
 
 	var buf bytes.Buffer
-	if err := writeRecentProbesCSV(&buf, probes); err != nil {
+	if err := writeProbeRowsCSV(&buf, probes); err != nil {
 		s.deps.Logger.Error("recent probes csv failed",
 			"event", "recent_probes_csv_failed", "component", "http",
 			"target_id", t.ID, "request_id", requestIDFrom(r), "error", err)
@@ -101,18 +102,18 @@ func (s *server) handleTargetRecentProbesCSV(w http.ResponseWriter, r *http.Requ
 	_, _ = w.Write(buf.Bytes())
 }
 
-// writeRecentProbesCSV encodes the probes with encoding/csv. UseCRLF and the
+// writeProbeRowsCSV encodes stored observations with encoding/csv. UseCRLF and the
 // writer's quote rules are RFC 4180: a field that contains a comma, a quote, or
 // a line break is enclosed in double quotes, and an embedded quote is doubled.
 // Records are separated by CRLF. No probes is the header alone.
-func writeRecentProbesCSV(w io.Writer, probes []store.ProbeRow) error {
+func writeProbeRowsCSV(w io.Writer, probes []store.ProbeRow) error {
 	cw := csv.NewWriter(w)
 	cw.UseCRLF = true
-	if err := cw.Write(append([]string(nil), recentProbesCSVHeader...)); err != nil {
+	if err := cw.Write(append([]string(nil), probeRowsCSVHeader...)); err != nil {
 		return err
 	}
 	for _, probe := range probes {
-		if err := cw.Write(recentProbesCSVRecord(probe)); err != nil {
+		if err := cw.Write(probeRowsCSVRecord(probe)); err != nil {
 			return err
 		}
 	}
@@ -120,7 +121,7 @@ func writeRecentProbesCSV(w io.Writer, probes []store.ProbeRow) error {
 	return cw.Error()
 }
 
-func recentProbesCSVRecord(probe store.ProbeRow) []string {
+func probeRowsCSVRecord(probe store.ProbeRow) []string {
 	return []string{
 		probe.TS.UTC().Format(time.RFC3339),
 		string(probe.State),
