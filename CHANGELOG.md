@@ -10,6 +10,11 @@ changed between two images without it.
 
 ### Added
 
+- The board, world, incidents, and feeds pages now link their existing CSV
+  exports beside the relevant tables: `/board.csv`, `/world.csv`,
+  `/incidents.csv`, and `/feeds.csv`, each with a stable `data-testid`. The
+  feeds page keeps its existing feed-status link and adds the event-log link.
+  No route or schema change; offline page tests pin each href and label.
 - A target's matching active maintenance windows can be downloaded at
   `GET /targets/{id}/maintenance.csv`. It reads the same bounded 50-row window
   list as the target page and selects the same active, uncompleted windows that

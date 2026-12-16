@@ -433,7 +433,7 @@ This is not an email or webhook subscription. Those remain later (`ROADMAP.md` �
 
 ### 6.7.2 `GET /incidents.csv` — stable
 
-Auth: the session cookie used by `GET /incidents`, not a bearer token. It uses the same read, newest-first order, and bound as that page: at most 100 incidents from one `Incidents` call, not a raw database dump.
+Auth: the session cookie used by `GET /incidents`, not a bearer token. It uses the same read, newest-first order, and bound as that page: at most 100 incidents from one `Incidents` call, not a raw database dump. The incidents page links the export beside its list.
 
 RFC 4180 CSV (`Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="incidents.csv"`, CRLF records). `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
 
@@ -778,7 +778,7 @@ The query and validation are the same as `GET /api/v1/coverage/history` (§6.20)
 
 ### 6.10.6 `GET /board.csv` — stable
 
-Auth: the session cookie used by the board, not a bearer token. When the instance has no UI token, the board is already open and this file is open with it.
+Auth: the session cookie used by the board, not a bearer token. When the instance has no UI token, the board is already open and this file is open with it. The board page links the export.
 
 `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 
@@ -803,7 +803,7 @@ The body is one row per target in the board source's order, after the board's `f
 
 ### 6.10.7 `GET /world.csv` — stable
 
-Auth: the session cookie used by the world view, not a bearer token. When the instance has no UI token, the world view is already open and this file is open with it.
+Auth: the session cookie used by the world view, not a bearer token. When the instance has no UI token, the world view is already open and this file is open with it. The world page links the export.
 
 `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 
@@ -1575,7 +1575,7 @@ Auth: bearer. Feed health and recent external events. Feeds are opt-in (`NETWEAT
 
 ### 6.18.1 `GET /feeds.csv` — stable
 
-Auth: the session cookie used by `GET /feeds`, not a bearer token. When the instance has no UI token, the feeds page is already open and this file is open with it.
+Auth: the session cookie used by `GET /feeds`, not a bearer token. When the instance has no UI token, the feeds page is already open and this file is open with it. The feeds page links the export.
 
 `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
 
