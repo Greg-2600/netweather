@@ -2400,8 +2400,9 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
-	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv, and
-	// /targets/{id}/probes.csv are exports.
+	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
+	// /targets/{id}/probes.csv, and /targets/{id}/corroboration.csv are
+	// exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
@@ -2412,6 +2413,10 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetRecentProbesCSVSuffix); ok {
 		s.handleTargetRecentProbesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetCorroborationCSVSuffix); ok {
+		s.handleTargetCorroborationCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2606,20 +2611,20 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.deps.TargetCorroboration == nil {
-		view.CorroborationNote = "Feed corroboration is not configured on this instance."
+		view.CorroborationNote = targetCorroborationNotConfiguredNote
 	} else if t.Country == "" && t.ASN == 0 {
-		view.CorroborationNote = "No country or ASN is learned yet, so there is no scope to match."
+		view.CorroborationNote = targetCorroborationNoScopeNote
 	} else {
 		events, err := s.deps.TargetCorroboration.ScopeCorroboration(
-			r.Context(), t.Country, t.ASN, time.Now().UTC().Add(-24*time.Hour), 10)
+			r.Context(), t.Country, t.ASN, targetPageNow().Add(-targetCorroborationWindow), targetCorroborationLimit)
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("target corroboration failed",
 				"event", "target_corroboration_failed", "component", "http",
 				"target", t.Host, "error", err)
-			view.CorroborationNote = "Feed corroboration is temporarily unavailable."
+			view.CorroborationNote = targetCorroborationUnavailableNote
 		case len(events) == 0:
-			view.CorroborationNote = "No feed event in this target's country or ASN in the last 24 hours."
+			view.CorroborationNote = targetCorroborationEmptyNote
 		default:
 			view.Corroboration = toCorroborationRows(events)
 		}

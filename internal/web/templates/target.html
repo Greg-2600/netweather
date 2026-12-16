@@ -154,6 +154,7 @@
       {{else}}
       <p class="muted" data-testid="no-target-corroboration">{{.CorroborationNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/corroboration.csv" data-testid="target-corroboration-csv">Download feed corroboration (CSV)</a></p>
 
       {{if .StatusURL}}
       <h2 class="section-title">Provider status</h2>
