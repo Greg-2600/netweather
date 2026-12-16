@@ -27,6 +27,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /targets/{id}/corroboration.csv` | **implemented** - RFC 4180 CSV of the target page's country- or ASN-matched feed events from the last 24 hours, in page order, capped at 10; same session access as that page (§6.10.22) |
 | `GET /targets/{id}/sources.csv` | **implemented** - RFC 4180 CSV of the target page's provenance rows in reader order, with source, fetched_at (RFC 3339 UTC, empty when unknown), and the full stored sha256; same session access as that page (§6.10.23) |
 | `GET /targets/{id}/vantages.csv` | **implemented** - RFC 4180 CSV of the target page's vantage comparison rows in reader order, with vantage, kind, role, country, state, measurability, measurability_reason, and since (RFC 3339 UTC); same session access as that page (§6.10.24) |
+| `GET /targets/{id}/provider.csv` | **implemented** - RFC 4180 CSV of the target page's declared provider-status events from the last 24 hours, in page order, capped at 10; same session access as that page (§6.10.25) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
@@ -1187,6 +1188,28 @@ The body is the same vantage rows the target page reads through `TargetVantages`
 | `since` | When the stored state began, as RFC 3339 UTC; empty when unknown |
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, `Vantage comparison is not configured on this instance.` when the vantage reader is missing, or `Vantage comparison is temporarily unavailable.` when the vantage read fails; the internal error stays in the log and none of those failures writes a CSV.
+
+### 6.10.25 `GET /targets/{id}/provider.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. The route is the target page's own subtree, so it does not have a second session check. The target page links the export beside its Provider status table, only for a target that declares a status page.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same up-to-10 events the target page reads through `ProviderCorroboration` for the target's declared `status_url` with the same 24-hour lookback and same 10-event cap, in the reader's order. It does not sort the events or widen the window. A target with no declared status page, or one with no matching event, is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-provider.csv` under the same character replacement as §6.10.1, falling back to `target-provider.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `feed` | Event feed name, normally `statuspage` |
+| `evidence` | The page's evidence label: `provider-reported` for `statuspage`, `IP-routing corroboration` for `ris`, `ris-live`, and `ris-live-ws`, and `external corroboration` otherwise |
+| `kind` | Event kind, for example `outage` |
+| `place` | Country code or `AS{asn}` the event names, or `-` when it names neither |
+| `severity` | Stored numeric severity, not the page's two-decimal label |
+| `started_at` | Event start as RFC 3339 UTC |
+| `ended_at` | Event end as RFC 3339 UTC; empty while the event is ongoing, never the page's `ongoing` word |
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, `Provider status is not configured on this instance.` when the provider reader is missing, or `Provider status is temporarily unavailable.` when the provider read fails; the internal error stays in the log and none of those failures writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

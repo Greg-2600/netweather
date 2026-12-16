@@ -9,7 +9,7 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-15.** Every concrete item in sections 2-7 is shipped or
+> **Refreshed 2026-12-16.** Every concrete item in sections 2-7 is shipped or
 > explicitly deferred for a stated reason, and no status row is left marked in
 > flight. The ready queue below is the only unclaimed work. This list is a
 > snapshot: check `gh pr list --state open` before claiming a row, and remove a
@@ -17,11 +17,14 @@ queue above)
 
 ## Next (ready to pick)
 
-The row below is larger and starts with a short design note because it adds a
-migration.
+The first two rows are offline-testable, need no new dependency, cloud resource,
+or live paid API, and add no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
+| Target Why CSV | The target page's Why? table shows the newest log-ring lines that name the target, but that debugging trail has no download. | `GET /targets/{id}/logs.csv` writes the same newest-first log-ring lines the target page reads for the target host, with the same 50-line cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked beside the Why? table; no line is the header alone, an unknown target is `404`, an unconfigured log ring or failed read is `503`, and offline tests cover order, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
+| Incident timeline CSV | The incident page's Timeline carries the open, closed, and annotation milestones, but there is no structured download of that history. | `GET /incidents/{id}/timeline.csv` writes the same timeline entries the incident page renders, in page order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, and `text`, linked beside the Timeline; no milestone is the header alone, an unknown incident is `404`, an unconfigured or failed incident reader is `503`, and offline tests cover order, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
 ---
@@ -49,9 +52,9 @@ CSV — merged as #278, #279, and #280, so all of them are in the shipped record
 rather than the queue. This refresh clears that exhausted queue, ships the
 incident archived-probes CSV, incident attribution CSV, incident
 feed-corroboration CSV, incident affected-targets CSV, target
-feed-corroboration CSV, and target provenance CSV, and target vantages CSV, leaves only incident
-annotation history in the queue, and keeps it there as the larger migration
-item.
+feed-corroboration CSV, target provenance CSV, target vantages CSV, and target
+provider-status CSV; the 2026-12-16 refresh adds the target Why CSV and
+incident timeline CSV to the queue ahead of the migration item.
 
 Verified on the current project tree:
 
@@ -69,7 +72,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, target feed-corroboration CSV, target provenance CSV, target vantages CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, target feed-corroboration CSV, target provenance CSV, target vantages CSV, target provider-status CSV, board snapshot
 CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
@@ -336,6 +339,7 @@ record without a separate status-page service or schema migration.
 | Target feed-corroboration CSV | **Implemented:** `GET /targets/{id}/corroboration.csv` downloads the same up-to-10 feed events the target page reads from `ScopeCorroboration` over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the target page's session access; no event (or no learned country or ASN) is the header alone, an unknown target is `404`, and a missing or failed corroboration reader is `503` |
 | Target provenance CSV | **Implemented:** `GET /targets/{id}/sources.csv` downloads the same provenance rows the target page reads from `TargetSources`, in reader order, as RFC 4180 CSV with `source`, `fetched_at` (RFC 3339 UTC, empty when unknown), and `sha256` (the full stored hash), linked beside the Source table. It uses the target page's session access; no source is the header alone, an unknown target is `404`, and a missing or failed provenance reader is `503` |
 | Target vantages CSV | **Implemented:** `GET /targets/{id}/vantages.csv` downloads the same vantage rows the target page reads from `TargetVantages`, in reader order, as RFC 4180 CSV with `vantage`, `kind`, `role`, `country`, `state`, `measurability`, `measurability_reason`, and `since` (RFC 3339 UTC), linked beside the Vantages table. It uses the target page's session access; no vantage is the header alone, an unknown target is `404`, and a missing or failed vantage reader is `503` |
+| Target provider-status CSV | **Implemented:** `GET /targets/{id}/provider.csv` downloads the same up-to-10 events the target page reads from `ProviderCorroboration` for the target's declared status page over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Provider status table. It uses the target page's session access; no declared page or no event is the header alone, an unknown target is `404`, and a missing or failed provider reader is `503` |
 | Diagnostics log-ring CSV | **Implemented (PR #276):** `GET /diagnostics/logs.csv` downloads the same newest-first log-ring records the diagnostics page reads (debug or above, up to 100), as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked from `/diagnostics`. It uses the diagnostics page's session access; an empty ring is the header alone, and an unconfigured ring is `503` |
 | Diagnostics active debug scopes CSV | **Implemented:** `GET /diagnostics/scopes.csv` downloads the same active debug scopes the diagnostics page reads from `ActiveScopes`, in the page's order, as RFC 4180 CSV with `id`, `selectors` (the page's comma-joined `key=value` list), `level`, and `expires` (RFC 3339 UTC), linked from the Active debug scopes section. It uses the diagnostics page's session access; no active scopes is the header alone, and an unconfigured log ring is `503` |
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |

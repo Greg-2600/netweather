@@ -2402,7 +2402,8 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// CutSuffix keeps a target whose id is the bare filename on the page.
 	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
 	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv,
-	// /targets/{id}/sources.csv, and /targets/{id}/vantages.csv are exports.
+	// /targets/{id}/provider.csv, /targets/{id}/sources.csv, and
+	// /targets/{id}/vantages.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
@@ -2417,6 +2418,10 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetCorroborationCSVSuffix); ok {
 		s.handleTargetCorroborationCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetProviderCSVSuffix); ok {
+		s.handleTargetProviderCSV(w, r, id)
 		return
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetSourcesCSVSuffix); ok {
@@ -2645,16 +2650,16 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	providerOperational := false
 	if t.StatusURL != "" {
 		if s.deps.Provider == nil {
-			view.ProviderNote = "Provider status is not configured on this instance."
+			view.ProviderNote = targetProviderNotConfiguredNote
 		} else {
 			events, err := s.deps.Provider.ProviderCorroboration(
-				r.Context(), t.StatusURL, time.Now().UTC().Add(-24*time.Hour), 10)
+				r.Context(), t.StatusURL, targetPageNow().Add(-targetProviderWindow), targetProviderLimit)
 			switch {
 			case err != nil:
 				s.deps.Logger.Warn("provider corroboration failed",
 					"event", "provider_corroboration_failed", "component", "http",
 					"target", t.Host, "error", err)
-				view.ProviderNote = "Provider status is temporarily unavailable."
+				view.ProviderNote = targetProviderUnavailableNote
 			case len(events) == 0:
 				view.ProviderNote = "The provider's status page reports no incident in the last 24 hours."
 				providerOperational = true

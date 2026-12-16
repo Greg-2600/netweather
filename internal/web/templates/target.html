@@ -182,6 +182,7 @@
       {{else}}
       <p class="muted" data-testid="no-provider-corroboration">{{.ProviderNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/provider.csv" data-testid="target-provider-csv">Download provider status (CSV)</a></p>
       {{end}}
 
       {{if or .Sources .SourcesNote}}
