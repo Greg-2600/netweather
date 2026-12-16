@@ -55,6 +55,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /incidents/{id}/attribution.csv` | **implemented** - RFC 4180 CSV of the incident page's stored ranked attribution rows, in rank order; same session access as `GET /incidents/{id}` (§6.10.19) |
 | `GET /incidents/{id}/corroboration.csv` | **implemented** - RFC 4180 CSV of the incident page's overlapping feed events, in page order, capped at 20; same session access as `GET /incidents/{id}` (§6.10.20) |
 | `GET /incidents/{id}/targets.csv` | **implemented** - RFC 4180 CSV of the incident page's affected targets, in reader order, with the page's labels and last-up timer instant; same session access as `GET /incidents/{id}` (§6.10.21) |
+| `GET /incidents/{id}/timeline.csv` | **implemented** - RFC 4180 CSV of the incident page's opened, closed, and annotation timeline milestones, in page order; same session access as `GET /incidents/{id}` (§6.10.27) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
@@ -1230,6 +1231,24 @@ The body is the same newest-first log-ring slice the target page's Why? panel re
 | `attributes` | Sorted `key=value` pairs joined by one space, the same text the target page's Attributes cell shows; empty when the record has no attributes |
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, `The log ring is not wired on this instance.` when no log ring is configured, or `The log ring is temporarily unavailable.` when the read fails; the internal error stays in the log and none of those failures writes a CSV.
+
+### 6.10.27 `GET /incidents/{id}/timeline.csv` — stable
+
+Auth: the session cookie used by `GET /incidents/{id}`, not a bearer token. When the instance has no UI token, the incident page is already open and this file is open with it. The route is the incident page's own subtree, so it does not have a second session check. The incident page links the export beside its Timeline.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same opened, closed, and operator-annotation milestones the incident page renders from the incident row, in page order: opening first, then closing when present, then the annotation milestone when an annotation time is recorded. It does not include the annotation's text or invent milestones. An incident with no milestone is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-timeline.csv` under the same character replacement as §6.10.1, falling back to `incident-timeline.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `time` | Milestone time as RFC 3339 UTC, the same instant the page puts in the `<time datetime>` attribute |
+| `state` | Milestone token: `open`, `closed`, or `annotation` |
+| `text` | The same sentence the page shows for the milestone |
+
+`404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log and neither failure writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

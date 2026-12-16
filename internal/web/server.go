@@ -2896,6 +2896,35 @@ type incidentTimelineView struct {
 	Text     string
 }
 
+// incidentTimeline builds the exact milestones the incident page renders, in
+// page order: opened, closed, and the operator annotation when recorded. The
+// CSV export shares this helper so the page and the download cannot drift.
+func incidentTimeline(inc store.Incident) []incidentTimelineView {
+	out := []incidentTimelineView{{
+		Time:     inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
+		DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
+		State:    "open",
+		Text:     "Incident opened",
+	}}
+	if !inc.ClosedAt.IsZero() {
+		out = append(out, incidentTimelineView{
+			Time:     inc.ClosedAt.UTC().Format("2006-01-02 15:04"),
+			DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
+			State:    "closed",
+			Text:     "Incident closed",
+		})
+	}
+	if !inc.AnnotatedAt.IsZero() {
+		out = append(out, incidentTimelineView{
+			Time:     inc.AnnotatedAt.UTC().Format("2006-01-02 15:04"),
+			DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
+			State:    "annotation",
+			Text:     "Operator annotation recorded",
+		})
+	}
+	return out
+}
+
 // corroborationView is one external event that overlapped the incident.
 type corroborationView struct {
 	Feed      string
@@ -3058,6 +3087,10 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentTargetsCSV(w, r, id)
 		return
 	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentTimelineCSVSuffix); ok {
+		s.handleIncidentTimelineCSV(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3091,19 +3124,12 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		ID:       inc.ID, Headline: inc.Headline, Scope: inc.Scope, ScopeValue: inc.ScopeValue,
 		OpenedAt:   inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
 		Confidence: inc.Confidence, Closed: !inc.ClosedAt.IsZero(),
-		Targets: s.incidentTargets(r.Context(), targets),
+		Targets:  s.incidentTargets(r.Context(), targets),
+		Timeline: incidentTimeline(inc),
 	}
-	view.Timeline = append(view.Timeline, incidentTimelineView{
-		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
-		State: "open", Text: "Incident opened",
-	})
 	if !inc.ClosedAt.IsZero() {
 		view.ClosedAt = inc.ClosedAt.UTC().Format("2006-01-02 15:04")
 		view.ClosedReason = inc.ClosedReason
-		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.ClosedAt, DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
-			State: "closed", Text: "Incident closed",
-		})
 	}
 	for _, a := range attrs {
 		view.Attribution = append(view.Attribution, attributionView{
@@ -3169,10 +3195,6 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	view.Annotation = inc.Annotation
 	if !inc.AnnotatedAt.IsZero() {
 		view.AnnotatedAt = inc.AnnotatedAt.UTC().Format("2006-01-02 15:04")
-		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.AnnotatedAt, DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
-			State: "annotation", Text: "Operator annotation recorded",
-		})
 	}
 	csrf, _ := s.auth.csrfFrom(r)
 	view.CSRF = csrf
