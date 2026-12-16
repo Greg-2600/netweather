@@ -199,6 +199,7 @@ Because the release image has no shell, the ring is the only practical way to se
 | `/diagnostics/logs.csv` | **implemented** | Session-authenticated RFC 4180 CSV of the newest-first ring records the page shows (debug or above, up to 100) for attaching support evidence. Contract in `API.md` §6.10.14 |
 | `/diagnostics/scopes.csv` | **implemented** | Session-authenticated RFC 4180 CSV of the active debug scopes the page shows, in page order, with id, selectors, level, and RFC 3339 UTC expiry. Contract in `API.md` §6.10.17 |
 | Drawer → "Why?" tab | **implemented** | Last 50 ring lines that name the target, beside the stored `state_change.reason` rows |
+| `/targets/{id}/logs.csv` | **implemented** | Session-authenticated RFC 4180 CSV of the same newest-first Why? lines for one target host, up to 50, with time (RFC 3339 UTC), level, message, and sorted attributes. Contract in `API.md` §6.10.26 |
 | Footer → "diagnostics" | **implemented** | The board footer links to `/diagnostics`, which shows ring size, drops, write errors, sink path, level, format, and the scopes still in force |
 | SSE `log` events | **implemented** | Only for records at `WARN`+ by default; best-effort, so a slow reader drops lines before state. The board shows the newest three as a quiet `role="status"` notice and lets each expire; the full ring is on `/diagnostics` |
 

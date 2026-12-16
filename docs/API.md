@@ -28,6 +28,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /targets/{id}/sources.csv` | **implemented** - RFC 4180 CSV of the target page's provenance rows in reader order, with source, fetched_at (RFC 3339 UTC, empty when unknown), and the full stored sha256; same session access as that page (§6.10.23) |
 | `GET /targets/{id}/vantages.csv` | **implemented** - RFC 4180 CSV of the target page's vantage comparison rows in reader order, with vantage, kind, role, country, state, measurability, measurability_reason, and since (RFC 3339 UTC); same session access as that page (§6.10.24) |
 | `GET /targets/{id}/provider.csv` | **implemented** - RFC 4180 CSV of the target page's declared provider-status events from the last 24 hours, in page order, capped at 10; same session access as that page (§6.10.25) |
+| `GET /targets/{id}/logs.csv` | **implemented** - RFC 4180 CSV of the target page's newest-first Why? log-ring lines for the target host, capped at 50; same session access as that page (§6.10.26) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
@@ -1210,6 +1211,25 @@ The body is the same up-to-10 events the target page reads through `ProviderCorr
 | `ended_at` | Event end as RFC 3339 UTC; empty while the event is ongoing, never the page's `ongoing` word |
 
 `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, `Provider status is not configured on this instance.` when the provider reader is missing, or `Provider status is temporarily unavailable.` when the provider read fails; the internal error stays in the log and none of those failures writes a CSV.
+
+### 6.10.26 `GET /targets/{id}/logs.csv` — stable
+
+Auth: the session cookie used by `GET /targets/{id}`, not a bearer token. When the instance has no UI token, the target page is already open and this file is open with it. The route is the target page's own subtree, so it does not have a second session check. The target page links the export beside its Why? table when the log ring is configured.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same newest-first log-ring slice the target page's Why? panel renders: records at debug or above that name the target host, capped at 50, read through the same `LogRecords` call. The ring query is oldest-first and the export reverses it, without re-reading the ring. A target with no matching line is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-logs.csv` under the same character replacement as §6.10.1, falling back to `target-logs.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, double quote, or line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `time` | Record time as RFC 3339 UTC |
+| `level` | Level label (`DEBUG`, `INFO`, `WARN`, `ERROR`) |
+| `message` | Log message, redacted by construction like the ring |
+| `attributes` | Sorted `key=value` pairs joined by one space, the same text the target page's Attributes cell shows; empty when the record has no attributes |
+
+`404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the target cannot be read, `The log ring is not wired on this instance.` when no log ring is configured, or `The log ring is temporarily unavailable.` when the read fails; the internal error stays in the log and none of those failures writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

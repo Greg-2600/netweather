@@ -2222,8 +2222,9 @@ type targetView struct {
 	// Why is the drawer's "Why?" panel: the newest log lines that name this
 	// target (LOGGING.md §9). The state-change reasons above are the other half
 	// of that answer.
-	Why     []diagnosticsRecord
-	WhyNote string
+	Why           []diagnosticsRecord
+	WhyNote       string
+	WhyConfigured bool
 	// Vantages is every vantage's confirmed state for this target. A
 	// disagreement is what makes REGIONAL distinct from a service outage
 	// (DESIGN.md §7.1); RegionalNote names it in words.
@@ -2402,8 +2403,12 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// CutSuffix keeps a target whose id is the bare filename on the page.
 	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
 	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv,
-	// /targets/{id}/provider.csv, /targets/{id}/sources.csv, and
-	// /targets/{id}/vantages.csv are exports.
+	// /targets/{id}/provider.csv, /targets/{id}/sources.csv,
+	// /targets/{id}/vantages.csv, and /targets/{id}/logs.csv are exports.
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetLogsCSVSuffix); ok {
+		s.handleTargetLogsCSV(w, r, id)
+		return
+	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
@@ -2611,15 +2616,16 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// Why: the newest log lines that name this target. The state-change
 	// reasons below are the other half of the answer, and a report without
 	// both usually starts with "it went down and I do not know why".
+	view.WhyConfigured = s.deps.Logs != nil
 	if s.deps.Logs == nil {
-		view.WhyNote = "The log ring is not wired on this instance."
+		view.WhyNote = diagnosticsRingNotConfiguredNote
 	} else {
-		records := s.deps.Logs.LogRecords(slog.LevelDebug, t.Host, 50)
+		records := targetWhyRecords(s.deps.Logs, t.Host)
 		if len(records) == 0 {
 			view.WhyNote = "No recent log line names this target."
 		}
-		for i := len(records) - 1; i >= 0; i-- {
-			view.Why = append(view.Why, toDiagnosticsRecord(records[i]))
+		for _, rec := range records {
+			view.Why = append(view.Why, toDiagnosticsRecord(rec))
 		}
 	}
 

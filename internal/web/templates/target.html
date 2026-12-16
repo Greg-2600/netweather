@@ -299,6 +299,9 @@
       {{else}}
       <p class="muted" data-testid="no-target-why">{{.WhyNote}}</p>
       {{end}}
+      {{if .WhyConfigured}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/logs.csv" data-testid="target-why-csv">Download target log lines (CSV)</a></p>
+      {{end}}
 
       <p><a href="/">← Back to the board</a></p>
     </article>

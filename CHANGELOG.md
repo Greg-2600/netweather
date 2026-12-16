@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A target's Why? log lines can be downloaded at `GET /targets/{id}/logs.csv`.
+  It reads the same newest-first log-ring lines the target page reads for the
+  target host (debug or above, up to 50), with time (RFC 3339 UTC), level,
+  message, and attributes in the page's sorted `key=value` form, quoted as RFC
+  4180 CSV with CRLF records. The route uses the target page's session access
+  and is linked beside the Why? table; no line is the header alone, an unknown
+  target is `404`, and an unconfigured log ring or failed read is `503`.
 - A target's declared provider-status events can be downloaded at
   `GET /targets/{id}/provider.csv`. It reads the same up-to-10 events the
   target page reads from `ProviderCorroboration` for the target's declared
