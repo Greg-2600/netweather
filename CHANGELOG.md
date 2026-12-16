@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- A target's 24-hour hourly history can be downloaded at
+  `GET /targets/{id}/hourly.csv`. It reads the same oldest-first `1h` rollup
+  buckets behind the target page's Last 24 hours strip from one bounded
+  trailing-24h series call, as RFC 4180 CSV with CRLF records and the columns
+  time (RFC 3339 UTC bucket start), observations, up, degraded, down, blocked,
+  unknown, healthy (up + degraded), ewma_50_ms, and ewma_95_ms. The route uses
+  the target page's session access and is linked beside the strip; no rollup is
+  the header alone, an unknown target is `404`, and an unconfigured or failed
+  series reader is `503`.
 - An incident's timeline can be downloaded at `GET /incidents/{id}/timeline.csv`.
   It reads the incident row through the same `IncidentByID` lookup and renders
   the same opened, closed, and operator-annotation milestones the incident page

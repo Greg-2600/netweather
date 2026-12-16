@@ -2010,16 +2010,21 @@ func badgeFor(t board.Target) (string, string) {
 	return "", ""
 }
 
+// stripHealthy is the healthy observation count behind the 24-hour strip's
+// bar and its CSV export. The rollup's "up" column already folds in
+// up_reachability (store.counters), so only DEGRADED needs adding: it is not
+// healthy, but it is not an outage either.
+func stripHealthy(p store.Rollup) int {
+	return p.Up + p.Degraded
+}
+
 // toStrip turns hourly buckets into a 24-hour strip. The bar conveys the share
 // of healthy observations; the title carries the exact numbers and the EWMA
 // latency, because an EWMA is not a percentile and the UI must not imply it is.
 func toStrip(points []store.Rollup) []stripCell {
 	out := make([]stripCell, 0, len(points))
 	for _, p := range points {
-		// The rollup's "up" column already folds in up_reachability
-		// (store.counters), so only DEGRADED needs adding: it is not healthy,
-		// but it is not an outage either.
-		healthy := p.Up + p.Degraded
+		healthy := stripHealthy(p)
 
 		share := 0.0
 		if p.N > 0 {
@@ -2401,12 +2406,17 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
-	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
-	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv,
-	// /targets/{id}/provider.csv, /targets/{id}/sources.csv,
-	// /targets/{id}/vantages.csv, and /targets/{id}/logs.csv are exports.
+	// Only /targets/{id}/history.csv, /targets/{id}/hourly.csv,
+	// /targets/{id}/changes.csv, /targets/{id}/probes.csv,
+	// /targets/{id}/corroboration.csv, /targets/{id}/provider.csv,
+	// /targets/{id}/sources.csv, /targets/{id}/vantages.csv, and
+	// /targets/{id}/logs.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetLogsCSVSuffix); ok {
 		s.handleTargetLogsCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHourlyCSVSuffix); ok {
+		s.handleTargetHourlyCSV(w, r, id)
 		return
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
@@ -2548,17 +2558,17 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 
 	now := targetPageNow()
 	if s.deps.Series == nil {
-		view.StripNote = "24-hour history is not configured on this instance."
+		view.StripNote = targetStripNotConfiguredNote
 	} else {
-		points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, "1h",
-			now.Add(-24*time.Hour), now)
+		points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, targetStripResolution,
+			now.Add(-targetStripWindow), now)
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("series failed",
 				"event", "series_failed", "component", "http", "target", t.Host, "error", err)
-			view.StripNote = "24-hour history is temporarily unavailable."
+			view.StripNote = targetStripUnavailableNote
 		case len(points) == 0:
-			view.StripNote = "No hourly rollups yet; the fold runs every ten minutes."
+			view.StripNote = targetStripEmptyNote
 		default:
 			view.Strip = toStrip(points)
 		}
