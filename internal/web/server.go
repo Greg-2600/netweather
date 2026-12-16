@@ -2409,10 +2409,14 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// Only /targets/{id}/history.csv, /targets/{id}/hourly.csv,
 	// /targets/{id}/changes.csv, /targets/{id}/probes.csv,
 	// /targets/{id}/corroboration.csv, /targets/{id}/provider.csv,
-	// /targets/{id}/sources.csv, /targets/{id}/vantages.csv, and
-	// /targets/{id}/logs.csv are exports.
+	// /targets/{id}/sources.csv, /targets/{id}/vantages.csv,
+	// /targets/{id}/maintenance.csv, and /targets/{id}/logs.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetLogsCSVSuffix); ok {
 		s.handleTargetLogsCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetMaintenanceCSVSuffix); ok {
+		s.handleTargetMaintenanceCSV(w, r, id)
 		return
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHourlyCSVSuffix); ok {
@@ -2579,17 +2583,14 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// target. A failed read is stated; a window that does not match is
 	// omitted rather than printed on every target.
 	if s.deps.Maintenance != nil {
-		windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), 50)
+		windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), targetMaintenanceLimit)
 		if err != nil {
 			s.deps.Logger.Warn("target maintenance failed",
 				"event", "target_maintenance_failed", "component", "http",
 				"target", t.Host, "error", err)
-			view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
+			view.MaintenanceNote = targetMaintenanceUnavailableNote
 		} else {
-			for _, w := range windows {
-				if !maintenanceActive(w, s.now()) || !maintenanceMatchesTarget(w.Components, t) {
-					continue
-				}
+			for _, w := range targetMaintenanceWindows(windows, t, s.now()) {
 				view.Maintenance = append(view.Maintenance, maintenanceRow{
 					Window:     maintenanceWindowText(w),
 					Components: w.Components,
