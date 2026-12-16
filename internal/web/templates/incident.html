@@ -70,6 +70,7 @@
       {{else}}
       <p class="muted">No targets recorded.</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/targets.csv" data-testid="incident-targets-csv">Download affected targets (CSV)</a></p>
 
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}

@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- An incident's affected targets can be downloaded at
+  `GET /incidents/{id}/targets.csv`. It reads the same target list the incident
+  page gets from `IncidentByID`, in the reader's order, and labels each target
+  through the same point lookup (falling back to the raw id when the board row
+  cannot be read). The RFC 4180 CSV has CRLF records and the columns id, label,
+  and last_up (RFC 3339 UTC, empty when the page shows no last-seen-up timer).
+  The route uses the incident page's session access and is linked beside the
+  Affected targets list; no targets is the header alone, an unknown incident is
+  `404`, and an unconfigured or failed incident reader is `503`.
 - An incident's overlapping feed corroboration can be downloaded at
   `GET /incidents/{id}/corroboration.csv`. It reads the same up-to-20 feed
   events the incident page reads from `Corroboration`, in the page's order, as
