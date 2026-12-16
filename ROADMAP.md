@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first row is larger and starts with a short design note because it adds a
-migration; the other row is a no-schema export that reuses an existing read.
+The remaining row is larger and starts with a short design note because it adds
+a migration.
 
 | Item | Why | Done when |
 |---|---|---|
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
-| Target planned-maintenance CSV | The target page lists the active declared windows that match it, but there is no structured download of that per-target subset. | `GET /targets/{id}/maintenance.csv` downloads the same matching active windows in page order as RFC 4180 CSV with id, components, reason, starts_at, ends_at, completed_at, and state, linked beside the section; no match is the header alone, an unknown target is 404, and a missing or failed reader is 503. |
 
 ---
 
@@ -52,9 +51,9 @@ incident archived-probes CSV, incident attribution CSV, incident
 feed-corroboration CSV, incident affected-targets CSV, target
 feed-corroboration CSV, target provenance CSV, target vantages CSV, target
 provider-status CSV, target Why CSV, incident timeline CSV, the target
-24-hour hourly history CSV, and the missing CSV export links on the board,
-world, incidents, and feeds pages; the queue keeps the incident annotation
-history migration item and the per-target maintenance CSV.
+24-hour hourly history CSV, the target planned-maintenance CSV, and the missing
+CSV export links on the board, world, incidents, and feeds pages; the queue
+keeps the incident annotation history migration item.
 
 Verified on the current project tree:
 
@@ -73,7 +72,7 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, target feed-corroboration CSV, target provenance CSV, target vantages CSV, target provider-status CSV, target Why CSV, board snapshot
-CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
+CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
@@ -327,6 +326,7 @@ record without a separate status-page service or schema migration.
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Maintenance window CSV | **Implemented:** `GET /maintenance.csv` downloads the same bounded selection as the calendar, newest start first and at most 100 rows, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and a derived `planned`, `active`, or `completed` state. It uses the incidents page's session access; an empty selection is the header alone, and a missing or failed reader is `503` |
+| Target planned-maintenance CSV | **Implemented:** `GET /targets/{id}/maintenance.csv` downloads the same matching active windows the target page lists from the same bounded 50-row read, in reader order, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and the derived `state`, linked beside the Planned maintenance section. It uses the target page's session access; no match is the header alone, an unknown target is `404`, and a missing or failed reader is `503` |
 | Feed event log CSV | **Implemented:** `GET /feeds.csv` downloads the same bounded newest-first external events the feeds page reads, honouring the page's `limit` (default 50, cap 200), as RFC 4180 CSV with `feed`, `kind`, `severity`, `country`, `asn`, `external_id`, `started_at`, `observed_at`, and `ended_at`. It uses the feeds page's session access and is linked from the feeds page; an empty event list is the header alone, and a failed read is `503` |
 | Feed status CSV | **Implemented (PR #271):** `GET /feeds/status.csv` downloads the same feed-health rows the feeds page renders, in the same order and from the same state read, as RFC 4180 CSV with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and `last_error`. It uses the feeds page's session access and is linked from that page; no configured feed is the header alone, and a failed state read is `503` |
 | Coverage blind-spot CSV | **Implemented:** `GET /coverage/blind-spots.csv` downloads the blind spots the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `kind`, `value`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no blind spots is the header alone, and a missing or failed reader is `503` |

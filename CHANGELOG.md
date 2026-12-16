@@ -15,6 +15,15 @@ changed between two images without it.
   `/incidents.csv`, and `/feeds.csv`, each with a stable `data-testid`. The
   feeds page keeps its existing feed-status link and adds the event-log link.
   No route or schema change; offline page tests pin each href and label.
+- A target's matching active maintenance windows can be downloaded at
+  `GET /targets/{id}/maintenance.csv`. It reads the same bounded 50-row window
+  list as the target page and selects the same active, uncompleted windows that
+  name the target in reader order, as RFC 4180 CSV with CRLF records and the
+  columns id, components, reason, starts_at, ends_at, completed_at, and the
+  derived state. The route uses the target page's session access and is linked
+  beside the Planned maintenance section; no match is the header alone, an
+  unknown target is `404`, and an unconfigured or failed maintenance reader is
+  `503`.
 - A target's 24-hour hourly history can be downloaded at
   `GET /targets/{id}/hourly.csv`. It reads the same oldest-first `1h` rollup
   buckets behind the target page's Last 24 hours strip from one bounded
