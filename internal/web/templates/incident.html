@@ -60,6 +60,7 @@
       {{else}}
       <p class="muted">No attribution stored for this incident.</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/attribution.csv" data-testid="incident-attribution-csv">Download attribution (CSV)</a></p>
 
       <h2 class="section-title">Affected targets</h2>
       {{if .Targets}}

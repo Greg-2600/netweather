@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- An incident's ranked attribution candidates can be downloaded at
+  `GET /incidents/{id}/attribution.csv`. It reads the same stored attribution
+  rows the incident page's Attribution table shows, in rank order, as RFC 4180
+  CSV with CRLF records and the columns rank, kind, value, failing, total,
+  share (the stored ratio), and score. The route uses the incident page's
+  session access and is linked beside the table; no attribution is the header
+  alone, an unknown incident is `404`, and a missing or failed incident reader
+  is `503`.
 - An incident's archived probes can be downloaded at
   `GET /incidents/{id}/probes.csv`. It reads the same oldest-first probes the
   incident page's "Probes around the event" table shows, with the same 40-row
