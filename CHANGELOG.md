@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A target's vantage comparison can be downloaded at `GET /targets/{id}/vantages.csv`.
+  It reads the same rows the target page reads from `TargetVantages`, in reader
+  order, as RFC 4180 CSV with CRLF records and the columns vantage, kind, role,
+  country, state, measurability, measurability_reason, and since (RFC 3339
+  UTC). The route uses the target page's session access and is linked beside
+  the Vantages table; no vantage is the header alone, an unknown target is
+  `404`, and an unconfigured or failed vantage reader is `503`.
 - A target's provenance can be downloaded at `GET /targets/{id}/sources.csv`.
   It reads the same rows the target page reads from `TargetSources`, in reader
   order, as RFC 4180 CSV with CRLF records and the columns source, fetched_at
