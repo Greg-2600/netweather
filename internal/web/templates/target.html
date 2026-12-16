@@ -204,6 +204,7 @@
       {{else}}
       <p class="muted" data-testid="target-sources-note">{{.SourcesNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/sources.csv" data-testid="target-sources-csv">Download provenance (CSV)</a></p>
       {{end}}
 
       {{if .DisableEnabled}}
