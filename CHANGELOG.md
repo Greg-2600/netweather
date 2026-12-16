@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- An incident's timeline can be downloaded at `GET /incidents/{id}/timeline.csv`.
+  It reads the incident row through the same `IncidentByID` lookup and renders
+  the same opened, closed, and operator-annotation milestones the incident page
+  shows, in page order. The RFC 4180 CSV has CRLF records and the columns time
+  (RFC 3339 UTC), state, and text. The route uses the incident page's session
+  access and is linked beside the Timeline; an empty timeline is the header
+  alone, an unknown incident is `404`, and an unconfigured or failed incident
+  reader is `503`.
 - A target's Why? log lines can be downloaded at `GET /targets/{id}/logs.csv`.
   It reads the same newest-first log-ring lines the target page reads for the
   target host (debug or above, up to 50), with time (RFC 3339 UTC), level,
