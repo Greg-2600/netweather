@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- A target's country- or ASN-matched feed corroboration can be downloaded at
+  `GET /targets/{id}/corroboration.csv`. It reads the same up-to-10 feed events
+  the target page reads from `ScopeCorroboration` over the same 24-hour window,
+  in the page's order, as RFC 4180 CSV with CRLF records and the columns feed,
+  evidence, kind, place, severity, started_at (RFC 3339 UTC), and ended_at
+  (RFC 3339 UTC, empty while ongoing). The route uses the target page's session
+  access and is linked beside the Feed corroboration table; no event is the
+  header alone, an unknown target is `404`, and an unconfigured or failed
+  corroboration reader is `503`.
 - An incident's affected targets can be downloaded at
   `GET /incidents/{id}/targets.csv`. It reads the same target list the incident
   page gets from `IncidentByID`, in the reader's order, and labels each target
