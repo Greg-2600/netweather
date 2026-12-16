@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- A target's declared provider-status events can be downloaded at
+  `GET /targets/{id}/provider.csv`. It reads the same up-to-10 events the
+  target page reads from `ProviderCorroboration` for the target's declared
+  status page over the same 24-hour window, in the page's order, as RFC 4180
+  CSV with CRLF records and the columns feed, evidence, kind, place, severity,
+  started_at (RFC 3339 UTC), and ended_at (RFC 3339 UTC, empty while ongoing).
+  The route uses the target page's session access and is linked beside the
+  Provider status table; a target with no declared page or no event is the
+  header alone, an unknown target is `404`, and an unconfigured or failed
+  provider reader is `503`.
 - A target's vantage comparison can be downloaded at `GET /targets/{id}/vantages.csv`.
   It reads the same rows the target page reads from `TargetVantages`, in reader
   order, as RFC 4180 CSV with CRLF records and the columns vantage, kind, role,
