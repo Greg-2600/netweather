@@ -2309,14 +2309,7 @@ func toCorroborationRows(events []store.ExternalEvent) []targetCorroborationView
 			Feed: e.Feed, Evidence: feedEvidenceLabel(e.Feed), Kind: e.Kind,
 			Severity:  fmt.Sprintf("%.2f", e.Severity),
 			StartedAt: e.StartedAt.UTC().Format("2006-01-02 15:04"),
-		}
-		switch {
-		case e.Country != "":
-			row.Place = e.Country
-		case e.ASN > 0:
-			row.Place = fmt.Sprintf("AS%d", e.ASN)
-		default:
-			row.Place = "-"
+			Place:     corroborationPlace(e.Country, e.ASN),
 		}
 		if !e.EndedAt.IsZero() {
 			row.EndedAt = e.EndedAt.UTC().Format("2006-01-02 15:04")
@@ -2324,6 +2317,19 @@ func toCorroborationRows(events []store.ExternalEvent) []targetCorroborationView
 		out = append(out, row)
 	}
 	return out
+}
+
+// corroborationPlace is the country or ASN an external event names, or a dash
+// when it names neither. It never guesses a place from another field.
+func corroborationPlace(country string, asn int) string {
+	switch {
+	case country != "":
+		return country
+	case asn > 0:
+		return fmt.Sprintf("AS%d", asn)
+	default:
+		return "-"
+	}
 }
 
 // stripCell is one hour of the 24-hour strip. The bar is characters because the
@@ -3020,6 +3026,10 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentAttributionCSV(w, r, id)
 		return
 	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentCorroborationCSVSuffix); ok {
+		s.handleIncidentCorroborationCSV(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3077,9 +3087,9 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.deps.Corroboration == nil {
-		view.CorroborationNote = "Feed corroboration is not configured on this instance."
+		view.CorroborationNote = incidentCorroborationNotConfiguredNote
 	} else {
-		events, err := s.deps.Corroboration.Corroboration(r.Context(), inc, time.Now().UTC(), 20)
+		events, err := s.deps.Corroboration.Corroboration(r.Context(), inc, time.Now().UTC(), incidentCorroborationLimit)
 		switch {
 		case err != nil:
 			// The incident is the page; a failed corroboration query is a
@@ -3087,7 +3097,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 			s.deps.Logger.Warn("corroboration failed",
 				"event", "corroboration_failed", "component", "http",
 				"incident_id", inc.ID, "error", err)
-			view.CorroborationNote = "Feed corroboration is temporarily unavailable."
+			view.CorroborationNote = incidentCorroborationUnavailableNote
 		case len(events) == 0:
 			view.CorroborationNote = "No feed event overlapped this incident."
 		default:
@@ -3096,14 +3106,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 					Feed: e.Feed, Evidence: feedEvidenceLabel(e.Feed), Kind: e.Kind,
 					Severity:  fmt.Sprintf("%.2f", e.Severity),
 					StartedAt: e.StartedAt.UTC().Format("2006-01-02 15:04"),
-				}
-				switch {
-				case e.Country != "":
-					row.Place = e.Country
-				case e.ASN > 0:
-					row.Place = fmt.Sprintf("AS%d", e.ASN)
-				default:
-					row.Place = "-"
+					Place:     corroborationPlace(e.Country, e.ASN),
 				}
 				if !e.EndedAt.IsZero() {
 					row.EndedAt = e.EndedAt.UTC().Format("2006-01-02 15:04")

@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- An incident's overlapping feed corroboration can be downloaded at
+  `GET /incidents/{id}/corroboration.csv`. It reads the same up-to-20 feed
+  events the incident page reads from `Corroboration`, in the page's order, as
+  RFC 4180 CSV with CRLF records and the columns feed, evidence, kind, place,
+  severity, started_at (RFC 3339 UTC), and ended_at (RFC 3339 UTC, empty while
+  ongoing). The route uses the incident page's session access and is linked
+  beside the Feed corroboration table; no overlapping event is the header
+  alone, an unknown incident is `404`, and an unconfigured or failed incident
+  or corroboration reader is `503`.
 - An incident's ranked attribution candidates can be downloaded at
   `GET /incidents/{id}/attribution.csv`. It reads the same stored attribution
   rows the incident page's Attribution table shows, in rank order, as RFC 4180
