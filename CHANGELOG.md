@@ -10,6 +10,13 @@ changed between two images without it.
 
 ### Added
 
+- A target's provenance can be downloaded at `GET /targets/{id}/sources.csv`.
+  It reads the same rows the target page reads from `TargetSources`, in reader
+  order, as RFC 4180 CSV with CRLF records and the columns source, fetched_at
+  (RFC 3339 UTC, empty when unknown), and sha256 (the full stored payload
+  hash). The route uses the target page's session access and is linked beside
+  the Source table; no source is the header alone, an unknown target is `404`,
+  and an unconfigured or failed provenance reader is `503`.
 - A target's country- or ASN-matched feed corroboration can be downloaded at
   `GET /targets/{id}/corroboration.csv`. It reads the same up-to-10 feed events
   the target page reads from `ScopeCorroboration` over the same 24-hour window,

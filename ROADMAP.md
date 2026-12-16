@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first two rows are offline-testable, need no new dependency, cloud
-resource, or live paid API, and add no schema change. The last row is larger
-and starts with a short design note because it adds a migration.
+The first row is offline-testable, needs no new dependency, cloud resource, or
+live paid API, and adds no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Target provenance CSV | The target page's Source table lists where the target came from and the payload hash, but it has no download for tracing a poisoned list. | `GET /targets/{id}/sources.csv` writes the same provenance rows the target page reads from `TargetSources`, in reader order, as RFC 4180 CSV with `source`, `fetched_at` (RFC 3339 UTC, empty when unknown), and `sha256` (the full stored hash), linked beside the Source table; no source is the header alone, an unknown target is `404`, an unconfigured or failed provenance reader is `503`, and offline tests cover order, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
 | Target vantages CSV | The target page's Vantages table compares every vantage's state, measurability, and change time, but that calibration audit has no download. | `GET /targets/{id}/vantages.csv` writes the same vantage rows the target page reads from `TargetVantages`, in reader order, as RFC 4180 CSV with `vantage`, `kind`, `role`, `country`, `state`, `measurability`, `measurability_reason`, and `since` (RFC 3339 UTC), linked beside the Vantages table; no vantage is the header alone, an unknown target is `404`, an unconfigured or failed vantage reader is `503`, and offline tests cover order, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -51,10 +50,10 @@ CSV — merged as #274, #275, and #276, and the three queued at the next refresh
 CSV — merged as #278, #279, and #280, so all of them are in the shipped record
 rather than the queue. This refresh clears that exhausted queue, ships the
 incident archived-probes CSV, incident attribution CSV, incident
-feed-corroboration CSV, incident affected-targets CSV, and target
-feed-corroboration CSV, leaves two no-schema target-page exports in the queue,
-and keeps incident annotation history in the queue as the larger migration
-item.
+feed-corroboration CSV, incident affected-targets CSV, target
+feed-corroboration CSV, and target provenance CSV, leaves one no-schema
+target-page export in the queue, and keeps incident annotation history in the
+queue as the larger migration item.
 
 Verified on the current project tree:
 
@@ -72,7 +71,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, target feed-corroboration CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, target feed-corroboration CSV, target provenance CSV, board snapshot
 CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
@@ -337,6 +336,7 @@ record without a separate status-page service or schema migration.
 | Target state-change CSV | **Implemented (PR #275):** `GET /targets/{id}/changes.csv` downloads the same newest-first confirmed state changes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `changed_at` (RFC 3339 UTC), `from`, `to`, and `reason`, linked beside the State changes table. It uses the target page's session access; no transitions is the header alone, an unknown target is `404`, and a missing changes reader or failed read is `503` |
 | Target recent-probes CSV | **Implemented:** `GET /targets/{id}/probes.csv` downloads the same newest-first recent probes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside the Recent probes table. It uses the target page's session access; no probes is the header alone, an unknown target is `404`, and a missing history reader or failed read is `503` |
 | Target feed-corroboration CSV | **Implemented:** `GET /targets/{id}/corroboration.csv` downloads the same up-to-10 feed events the target page reads from `ScopeCorroboration` over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the target page's session access; no event (or no learned country or ASN) is the header alone, an unknown target is `404`, and a missing or failed corroboration reader is `503` |
+| Target provenance CSV | **Implemented:** `GET /targets/{id}/sources.csv` downloads the same provenance rows the target page reads from `TargetSources`, in reader order, as RFC 4180 CSV with `source`, `fetched_at` (RFC 3339 UTC, empty when unknown), and `sha256` (the full stored hash), linked beside the Source table. It uses the target page's session access; no source is the header alone, an unknown target is `404`, and a missing or failed provenance reader is `503` |
 | Diagnostics log-ring CSV | **Implemented (PR #276):** `GET /diagnostics/logs.csv` downloads the same newest-first log-ring records the diagnostics page reads (debug or above, up to 100), as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked from `/diagnostics`. It uses the diagnostics page's session access; an empty ring is the header alone, and an unconfigured ring is `503` |
 | Diagnostics active debug scopes CSV | **Implemented:** `GET /diagnostics/scopes.csv` downloads the same active debug scopes the diagnostics page reads from `ActiveScopes`, in the page's order, as RFC 4180 CSV with `id`, `selectors` (the page's comma-joined `key=value` list), `level`, and `expires` (RFC 3339 UTC), linked from the Active debug scopes section. It uses the diagnostics page's session access; no active scopes is the header alone, and an unconfigured log ring is `503` |
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |

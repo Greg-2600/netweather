@@ -2401,8 +2401,8 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
 	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
-	// /targets/{id}/probes.csv, and /targets/{id}/corroboration.csv are
-	// exports.
+	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv, and
+	// /targets/{id}/sources.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
@@ -2417,6 +2417,10 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetCorroborationCSVSuffix); ok {
 		s.handleTargetCorroborationCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetSourcesCSVSuffix); ok {
+		s.handleTargetSourcesCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2509,7 +2513,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 			s.deps.Logger.Warn("target provenance failed",
 				"event", "target_provenance_failed", "component", "http",
 				"target", t.Host, "error", err)
-			view.SourcesNote = "Provenance is temporarily unavailable."
+			view.SourcesNote = targetSourcesUnavailableNote
 		case len(sources) == 0:
 			view.SourcesNote = "No provenance recorded for this target; it may predate the provenance table."
 		default:
