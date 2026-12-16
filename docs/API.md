@@ -49,6 +49,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
 | `GET /incidents/{id}/attribution.csv` | **implemented** - RFC 4180 CSV of the incident page's stored ranked attribution rows, in rank order; same session access as `GET /incidents/{id}` (§6.10.19) |
 | `GET /incidents/{id}/corroboration.csv` | **implemented** - RFC 4180 CSV of the incident page's overlapping feed events, in page order, capped at 20; same session access as `GET /incidents/{id}` (§6.10.20) |
+| `GET /incidents/{id}/targets.csv` | **implemented** - RFC 4180 CSV of the incident page's affected targets, in reader order, with the page's labels and last-up timer instant; same session access as `GET /incidents/{id}` (§6.10.21) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
@@ -1102,6 +1103,24 @@ The body is the same up-to-20 external feed events the incident page reads throu
 | `ended_at` | Event end as RFC 3339 UTC; empty while the event is ongoing, never the page's `ongoing` word |
 
 `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, `Feed corroboration is not configured on this instance.` when the corroboration reader is missing, or `Feed corroboration is temporarily unavailable.` when the corroboration read fails; the internal error stays in the log and none of those failures writes a CSV.
+
+### 6.10.21 `GET /incidents/{id}/targets.csv` — stable
+
+Auth: the session cookie used by `GET /incidents/{id}`, not a bearer token. When the instance has no UI token, the incident page is already open and this file is open with it. The route is the incident page's own subtree, so it does not have a second session check. The incident page links the export beside its Affected targets list.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same affected-target list the incident page reads through `IncidentByID`, in the reader's order. It labels each target through the same point lookup as the page, so a target whose board row cannot be read keeps its raw id. An incident with no recorded target is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-targets.csv` under the same character replacement as §6.10.1, falling back to `incident-targets.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `id` | Target id |
+| `label` | The page's label: `Name (host)` when the target is readable, otherwise the raw id |
+| `last_up` | RFC 3339 UTC instant behind the page's last-seen-up timer; empty when the page shows no timer |
+
+`404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log and neither failure writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
