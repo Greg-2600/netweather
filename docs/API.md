@@ -47,6 +47,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
+| `GET /incidents/{id}/attribution.csv` | **implemented** - RFC 4180 CSV of the incident page's stored ranked attribution rows, in rank order; same session access as `GET /incidents/{id}` (§6.10.19) |
 | `GET /api/v1/maintenance`, `POST /api/v1/maintenance` | **implemented** - operator-declared maintenance windows (§6.8.2) |
 | `POST /api/v1/maintenance/{id}/complete` | **implemented** - mark a declared window complete (§6.8.2) |
 | `GET /maintenance.ics` | **implemented** - RFC 5545 calendar of operator-declared maintenance windows; same session access as `GET /incidents`; upcoming, active, and completed in the last 30 days, at most 100 (§6.8.3) |
@@ -1056,6 +1057,28 @@ The body is the same oldest-first archived probes the incident page reads throug
 | `detail` | One-line detail sentence; empty when the observation has none |
 
 `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, the incident page's unconfigured archive sentence when the archive reader is missing, or `Archived probes are temporarily unavailable.` when the archive read fails; the internal error stays in the log and none of those failures writes a CSV.
+
+### 6.10.19 `GET /incidents/{id}/attribution.csv` — stable
+
+Auth: the session cookie used by `GET /incidents/{id}`, not a bearer token. When the instance has no UI token, the incident page is already open and this file is open with it. The route is the incident page's own subtree, so it does not have a second session check. The incident page links the export beside its Attribution table.
+
+`GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`. A browser `Accept: text/html` still receives the file, because this is not one of the legacy HTML pages that redirect to `/`.
+
+The body is the same stored ranked attribution rows the incident page reads through `IncidentByID`, ordered by rank with equal ranks kept in the reader's order. It does not recompute attribution or read another incident. An incident with no attribution is the header alone, never an error.
+
+`Content-Type` is `text/csv; charset=utf-8`. `Content-Disposition` is `attachment`, with the filename `{id}-attribution.csv` under the same character replacement as §6.10.1, falling back to `incident-attribution.csv` when the id has no safe characters. Records use CRLF. Quoting is RFC 4180, via `encoding/csv`: a field that contains a comma, a double quote, or a line break is enclosed in double quotes, and an embedded quote is doubled.
+
+| Column | Value |
+|---|---|
+| `rank` | Stored rank, ascending so rank 1 is first |
+| `kind` | Attribution candidate kind, for example `sector`, `asn`, or `country` |
+| `value` | Candidate value |
+| `failing` | Failing target count |
+| `total` | Target count in the candidate scope |
+| `share` | Stored share ratio as a raw number (`0`–`1`), not the page's percentage label |
+| `score` | Stored score as a raw number, not the page's three-decimal label |
+
+`404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incident log is not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log and neither failure writes a CSV.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

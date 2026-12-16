@@ -17,13 +17,12 @@ queue above)
 
 ## Next (ready to pick)
 
-The first two rows are offline-testable, need no new dependency, cloud
-resource, or live paid API, and add no schema change. The last row is larger
-and starts with a short design note because it adds a migration.
+The first row is offline-testable, needs no new dependency, cloud resource, or
+live paid API, and adds no schema change. The last row is larger and starts
+with a short design note because it adds a migration.
 
 | Item | Why | Done when |
 |---|---|---|
-| Incident attribution CSV | The incident page ranks the stored attribution candidates that explain a failure, but that labelled evidence has no download. | `GET /incidents/{id}/attribution.csv` writes the stored ranked attribution rows the incident page renders, in rank order, as RFC 4180 CSV with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`, linked beside the Attribution table; an incident with no attribution is the header alone, an unknown incident is `404`, a missing or failed reader is `503`, and offline tests cover ordering, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
 | Incident feed-corroboration CSV | The incident page shows the external feed events that overlapped the incident, but that corroboration evidence has no download. | `GET /incidents/{id}/corroboration.csv` writes the same up-to-20 overlapping feed events the incident page reads from `Corroboration`, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity`, `started_at`, and `ended_at`, linked beside the Feed corroboration table; no overlapping event is the header alone, an unknown incident is `404`, an unconfigured or failed corroboration reader is `503`, and offline tests cover ordering, quoting, empty, unknown, unconfigured, failure, session gate, method guard, HEAD, and the page link. |
 | Incident annotation history | A second annotation replaces the first, so the earlier ground truth is lost. | An append-only annotation table (one additive migration) keeps the latest on the incident page, the API can list the history in order, and offline tests cover replace, ordering, and a failed write. This one needs a short design note first because it changes the schema. |
 
@@ -50,8 +49,8 @@ CSV — merged as #274, #275, and #276, and the three queued at the next refresh
 — coverage stale-targets CSV, target recent-probes CSV, and active debug scopes
 CSV — merged as #278, #279, and #280, so all of them are in the shipped record
 rather than the queue. This refresh clears that exhausted queue, ships the
-incident archived-probes CSV, and queues incident attribution CSV and incident
-feed-corroboration CSV next.
+incident archived-probes CSV and incident attribution CSV, and leaves incident
+feed-corroboration CSV and incident annotation history in the queue.
 
 Verified on the current project tree:
 
@@ -69,7 +68,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, board snapshot
 CSV, maintenance window CSV, feed event log CSV, feed status CSV, world country summary CSV,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
@@ -314,6 +313,7 @@ record without a separate status-page service or schema migration.
 | Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email and webhook subscriptions remain **Later** |
 | Incident log CSV | **Implemented:** `GET /incidents.csv` downloads the same bounded newest-first list the incidents page reads, at most 100 incidents, as RFC 4180 CSV with `id`, `opened_at`, `closed_at`, `verdict`, `scope`, `headline`, and `annotation`. The annotation is in the export and stays out of the Atom feed. The route uses the same session access as the incidents page; an empty log is the header alone, and a missing or failed reader is `503` |
 | Incident archived-probes CSV | **Implemented:** `GET /incidents/{id}/probes.csv` downloads the same oldest-first archived probes the incident page's Probes around the event table reads, with the same 40-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside that table. It uses the incident page's session access; an incident with no archived probes is the header alone, an unknown incident is `404`, and a missing or failed incident or archive reader is `503` |
+| Incident attribution CSV | **Implemented:** `GET /incidents/{id}/attribution.csv` downloads the stored ranked attribution candidates the incident page's Attribution table renders, in rank order, as RFC 4180 CSV with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`, linked beside that table. It uses the incident page's session access; an incident with no attribution is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
 | Board snapshot CSV | **Implemented:** `GET /board.csv` downloads the rows the board renders, in source order, after the same `focus`, `country`, and `region` selection. `group` and `density` are layout only, so they do not change the rows or their order. The columns are id, name, host, class, country, sector, state label, stage, error class, and the newest detail sentence; an empty filtered fleet is the header alone, and a failed snapshot is `503`. Source order keeps two snapshots diffable when only a state changes |
 | World country summary CSV | **Implemented:** `GET /world.csv` downloads the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields. It uses the world page's session access; a header alone when no country has a target, and `503` on a failed snapshot |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |

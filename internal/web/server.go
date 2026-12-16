@@ -3016,6 +3016,10 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentProbesCSV(w, r, id)
 		return
 	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentAttributionCSVSuffix); ok {
+		s.handleIncidentAttributionCSV(w, r, id)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
