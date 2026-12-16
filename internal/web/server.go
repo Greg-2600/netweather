@@ -2401,8 +2401,8 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	// CutSuffix keeps a target whose id is the bare filename on the page.
 	// Only /targets/{id}/history.csv, /targets/{id}/changes.csv,
-	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv, and
-	// /targets/{id}/sources.csv are exports.
+	// /targets/{id}/probes.csv, /targets/{id}/corroboration.csv,
+	// /targets/{id}/sources.csv, and /targets/{id}/vantages.csv are exports.
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
 		s.handleTargetHistoryCSV(w, r, id)
 		return
@@ -2421,6 +2421,10 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetSourcesCSVSuffix); ok {
 		s.handleTargetSourcesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetVantagesCSVSuffix); ok {
+		s.handleTargetVantagesCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2461,7 +2465,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	// global (DESIGN.md §7.1). A failed read is a missing panel, not a
 	// missing target.
 	if s.deps.Vantages == nil {
-		view.RegionalNote = "Vantage comparison is not configured on this instance."
+		view.RegionalNote = targetVantagesNotConfiguredNote
 	} else {
 		rows, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
 		switch {
@@ -2469,7 +2473,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 			s.deps.Logger.Warn("vantage comparison failed",
 				"event", "vantage_comparison_failed", "component", "http",
 				"target", t.Host, "error", err)
-			view.RegionalNote = "Vantage comparison is temporarily unavailable."
+			view.RegionalNote = targetVantagesUnavailableNote
 		case len(rows) == 0:
 			view.RegionalNote = "No vantage has probed this target yet."
 		default:

@@ -266,6 +266,7 @@
       {{if .RegionalNote}}
       <p class="muted" data-testid="regional-note">{{.RegionalNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/vantages.csv" data-testid="target-vantages-csv">Download vantages (CSV)</a></p>
 
       {{if .TraceEnabled}}
       <h2 class="section-title">Traceroute</h2>
