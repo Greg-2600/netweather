@@ -9,18 +9,23 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-16.** The incident annotation-history item needs an
-> owner-approved additive migration, so it is deferred to section 4. The
-> no-schema JSON parity reads over data the pages and CSV exports already show
-> have shipped, so the ready queue is empty until the next refresh picks the
-> next small no-schema items. No status row is left marked in flight. This list
-> is a snapshot: check `gh pr list --state open` before claiming a row, and
-> remove a row from the queue when its PR merges.
+> **Refreshed 2026-12-17.** The incident annotation-history item needs an
+> owner-approved additive migration, so it is deferred to section 4. The target
+> feed-corroboration JSON parity read has shipped, and the ready queue holds
+> the remaining small no-schema target JSON reads over data the pages and CSV
+> exports already show. No status row is left marked in flight. This list is a
+> snapshot: check `gh pr list --state open` before claiming a row, and remove a
+> row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
-No item is queued. The next refresh should add concrete no-schema items after
-checking open PRs and recent merges.
+These are additive API reads over existing readers, with no schema or probe
+behaviour change.
+
+| Item | Why | Done when |
+|---|---|---|
+| Target provider-status JSON | The target page and `provider.csv` list a declared status page's events, but scripts have no JSON read for them. | `GET /api/v1/targets/{id}/provider` returns the same up-to-10 events in reader order with the CSV's fields, a known target with no declared page or no event returns an empty list, an unknown target is `404`, and an unconfigured or failed reader is `503`, with offline API tests. |
+| Target Why log lines JSON | The target page and `logs.csv` show newest-first log-ring lines for the target host, but scripts only have the global `/api/v1/logs` read. | `GET /api/v1/targets/{id}/logs` returns the same newest-first lines for the target host with the same 50-line cap and fields (`time`, `level`, `message`, `attributes`), an empty list for no line, an unknown target is `404`, and an unconfigured or failed log ring is `503`, with offline API tests. |
 
 ---
 
@@ -51,10 +56,11 @@ feed-corroboration CSV, target provenance CSV, target vantages CSV, target
 provider-status CSV, target Why CSV, incident timeline CSV, the target
 24-hour hourly history CSV, the target planned-maintenance CSV, and the missing
 CSV export links on the board, world, incidents, and feeds pages, and ships
-the incident timeline, target 24-hour hourly history, target state-change, and
-target planned-maintenance JSON API endpoints; the queue is empty, and the
-incident annotation history migration item is deferred to section 4 pending
-owner approval.
+the incident timeline, target 24-hour hourly history, target state-change,
+target planned-maintenance, and target feed-corroboration JSON API endpoints;
+the queue now holds the remaining target provider-status and Why log-lines JSON
+parity reads, and the incident annotation history migration item is deferred
+to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -72,7 +78,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration CSV, target provenance CSV, target vantages CSV, target provider-status CSV, target Why CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provenance CSV, target vantages CSV, target provider-status CSV, target Why CSV, board snapshot
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
@@ -346,6 +352,7 @@ record without a separate status-page service or schema migration.
 | Target state-change JSON API | **Implemented:** `GET /api/v1/targets/{id}/changes` returns the same newest-first confirmed transitions as bearer-authenticated JSON with the CSV's fields (`changed_at`, `from`, `to`, `reason`), from the same bounded `StateChanges` read and 20-row cap. A known target with no transitions is an empty list; an unknown target is `404`, and an unconfigured or failed reader is `503` |
 | Target recent-probes CSV | **Implemented:** `GET /targets/{id}/probes.csv` downloads the same newest-first recent probes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside the Recent probes table. It uses the target page's session access; no probes is the header alone, an unknown target is `404`, and a missing history reader or failed read is `503` |
 | Target feed-corroboration CSV | **Implemented:** `GET /targets/{id}/corroboration.csv` downloads the same up-to-10 feed events the target page reads from `ScopeCorroboration` over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the target page's session access; no event (or no learned country or ASN) is the header alone, an unknown target is `404`, and a missing or failed corroboration reader is `503` |
+| Target feed-corroboration JSON API | **Implemented:** `GET /api/v1/targets/{id}/corroboration` returns the same up-to-10 country- or ASN-matched events as bearer-authenticated JSON with the CSV's fields (`feed`, `evidence`, `kind`, `place`, `severity`, `started_at`, `ended_at`, the last omitted while ongoing), from the same `ScopeCorroboration` read, 24-hour lookback, and 10-event cap in reader order. A known target with no learned country or ASN, or no matching event, is an empty list; an unknown target is `404`, and an unconfigured or failed target or corroboration reader is `503` |
 | Target provenance CSV | **Implemented:** `GET /targets/{id}/sources.csv` downloads the same provenance rows the target page reads from `TargetSources`, in reader order, as RFC 4180 CSV with `source`, `fetched_at` (RFC 3339 UTC, empty when unknown), and `sha256` (the full stored hash), linked beside the Source table. It uses the target page's session access; no source is the header alone, an unknown target is `404`, and a missing or failed provenance reader is `503` |
 | Target vantages CSV | **Implemented:** `GET /targets/{id}/vantages.csv` downloads the same vantage rows the target page reads from `TargetVantages`, in reader order, as RFC 4180 CSV with `vantage`, `kind`, `role`, `country`, `state`, `measurability`, `measurability_reason`, and `since` (RFC 3339 UTC), linked beside the Vantages table. It uses the target page's session access; no vantage is the header alone, an unknown target is `404`, and a missing or failed vantage reader is `503` |
 | Target provider-status CSV | **Implemented:** `GET /targets/{id}/provider.csv` downloads the same up-to-10 events the target page reads from `ProviderCorroboration` for the target's declared status page over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Provider status table. It uses the target page's session access; no declared page or no event is the header alone, an unknown target is `404`, and a missing or failed provider reader is `503` |

@@ -10,6 +10,17 @@ changed between two images without it.
 
 ### Added
 
+- A target's matching feed corroboration can now be read as JSON at
+  `GET /api/v1/targets/{id}/corroboration`. It returns the same up-to-10
+  external events behind the target page's Feed corroboration table and
+  `corroboration.csv` from the same `ScopeCorroboration` read over the same
+  24-hour lookback and 10-event cap, in reader order, with the CSV's fields:
+  `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value),
+  `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, omitted while
+  ongoing). The additive bearer-authenticated endpoint is `GET` and `HEAD`
+  only; a target with no learned country or ASN, or no matching event, is an
+  empty list, an unknown target is `404`, and an unconfigured or failed target
+  or corroboration reader is `503`.
 - A target's matching active maintenance windows can now be read as JSON at
   `GET /api/v1/targets/{id}/maintenance`. It returns the same windows behind
   the target page's Planned maintenance section and `maintenance.csv` in reader
