@@ -22,6 +22,14 @@ changed between two images without it.
   bearer-authenticated endpoints are `GET` and `HEAD` only; a known group
   with no rollups is 30 `no data` rows, an unknown or synthetic group is
   `404`, and an unconfigured or failed source or batch reader is `503`.
+- A target's provenance rows can now be read as JSON at
+  `GET /api/v1/targets/{id}/sources`. It returns the same rows behind the
+  target page's Source table and `sources.csv` from the same `TargetSources`
+  read, in reader order, with the CSV's fields: `source`, `fetched_at`
+  (RFC 3339 UTC, omitted when unknown), and the full stored `sha256`. The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; a known
+  target with no recorded source is an empty list, an unknown target is `404`,
+  and an unconfigured or failed target or provenance reader is `503`.
 - A target's Why? log-ring lines can now be read as JSON at
   `GET /api/v1/targets/{id}/logs`. It returns the same newest-first lines
   behind the target page's Why? panel and `logs.csv` for the target host
