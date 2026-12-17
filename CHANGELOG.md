@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- A target's 24-hour hourly rollup buckets can now be read as JSON at
+  `GET /api/v1/targets/{id}/hourly`. It returns the same oldest-first `1h`
+  buckets behind the target page's Last 24 hours strip and `hourly.csv`, from
+  one bounded trailing-24h series read, with the CSV's fields: time (RFC 3339
+  UTC bucket start), observations, up, degraded, down, blocked, unknown,
+  healthy (up + degraded), ewma_50_ms, and ewma_95_ms. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an unknown target is
+  `404`, a known target with no rollups is an empty list, and an unconfigured
+  or failed reader is `503`.
 - An incident's public timeline can now be read as JSON at
   `GET /api/v1/incidents/{id}/timeline`. It returns the same opened, closed,
   and operator-annotation milestones the incident page renders and

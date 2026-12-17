@@ -11,8 +11,8 @@ queue above)
 
 > **Refreshed 2026-12-16.** The incident annotation-history item needs an
 > owner-approved additive migration, so it is deferred to section 4 and the
-> queue is refilled with no-schema JSON parity endpoints for data the pages and
-> CSV exports already show. No status row is left marked in flight. This list
+> queue holds the remaining no-schema JSON parity endpoints for data the pages
+> and CSV exports already show. No status row is left marked in flight. This list
 > is a snapshot: check `gh pr list --state open` before claiming a row, and
 > remove a row from the queue when its PR merges.
 
@@ -23,7 +23,6 @@ behaviour change.
 
 | Item | Why | Done when |
 |---|---|---|
-| Target 24-hour hourly history JSON | The page and `hourly.csv` expose hourly rollups, but scripts only have the raw `/series` buckets. | `GET /api/v1/targets/{id}/hourly` returns the same oldest-first bounded 24-hour buckets as JSON with the CSV's columns, unknown target `404`, unconfigured or failed reader `503`, and offline API tests cover order, empty data, and errors. |
 | Target state-change JSON | The target page and `changes.csv` show confirmed transitions, but scripts have no JSON read for them. | `GET /api/v1/targets/{id}/changes` returns the same newest-first confirmed transitions with the same 20-row cap, unknown target `404`, missing or failed reader `503`, and offline API tests cover order, empty data, and errors. |
 | Target planned-maintenance JSON | The target page and `maintenance.csv` list matching active windows, but scripts have no JSON read for them. | `GET /api/v1/targets/{id}/maintenance` returns the same matching active windows in reader order, unknown target `404`, missing or failed reader `503`, and offline API tests cover matching, empty data, and errors. |
 
@@ -56,9 +55,10 @@ feed-corroboration CSV, target provenance CSV, target vantages CSV, target
 provider-status CSV, target Why CSV, incident timeline CSV, the target
 24-hour hourly history CSV, the target planned-maintenance CSV, and the missing
 CSV export links on the board, world, incidents, and feeds pages, and ships
-the incident timeline JSON API endpoint; the queue is refilled with no-schema
-JSON parity reads, and the incident annotation history migration item is
-deferred to section 4 pending owner approval.
+the incident timeline and target 24-hour hourly history JSON API endpoints; the
+queue keeps the remaining no-schema JSON parity reads, and the incident
+annotation history migration item is deferred to section 4 pending owner
+approval.
 
 Verified on the current project tree:
 
@@ -81,7 +81,7 @@ CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
-history API and CSV, target 24-hour hourly history CSV, target state-change CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history, corridor 24-hour
+history API and CSV, target 24-hour hourly history JSON API and CSV, target state-change CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history, corridor 24-hour
 history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
@@ -344,6 +344,7 @@ record without a separate status-page service or schema migration.
 | Corridor summary CSV | **Implemented (PR #270):** `GET /corridors.csv` downloads the corridor table in the page's order, as RFC 4180 CSV with `id`, `name`, `vantage`, `path`, `rtt`, `baseline`, `loss`, `sampled_at`, `state`, `kind`, `since`, and `detail`, linked from the corridors page. It uses that page's session access; no configured corridor is the header alone, and a missing reader or failed corridor read is `503` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
 | Target 24-hour hourly history CSV | **Implemented:** `GET /targets/{id}/hourly.csv` downloads the same oldest-first hourly rollup buckets behind the target page's Last 24 hours strip from one bounded `1h` read over the trailing 24 hours, as RFC 4180 CSV with `time` (RFC 3339 UTC bucket start), `observations`, `up`, `degraded`, `down`, `blocked`, `unknown`, `healthy` (up + degraded), `ewma_50_ms`, and `ewma_95_ms` (0 means no latency sample). It uses the target page's session access and is linked beside the strip; no hourly rollup is the header alone, an unknown target is `404`, and a missing or failed series reader is `503` |
+| Target 24-hour hourly history JSON API | **Implemented:** `GET /api/v1/targets/{id}/hourly` returns the same oldest-first bounded 24-hour `1h` buckets as bearer-authenticated JSON with the CSV's fields, from the same trailing-24h series read. A known target with no hourly rollup is an empty list; an unknown target is `404`, and an unconfigured or failed reader is `503` |
 | Target state-change CSV | **Implemented (PR #275):** `GET /targets/{id}/changes.csv` downloads the same newest-first confirmed state changes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `changed_at` (RFC 3339 UTC), `from`, `to`, and `reason`, linked beside the State changes table. It uses the target page's session access; no transitions is the header alone, an unknown target is `404`, and a missing changes reader or failed read is `503` |
 | Target recent-probes CSV | **Implemented:** `GET /targets/{id}/probes.csv` downloads the same newest-first recent probes the target page reads for the configured vantage, with the same 20-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside the Recent probes table. It uses the target page's session access; no probes is the header alone, an unknown target is `404`, and a missing history reader or failed read is `503` |
 | Target feed-corroboration CSV | **Implemented:** `GET /targets/{id}/corroboration.csv` downloads the same up-to-10 feed events the target page reads from `ScopeCorroboration` over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the target page's session access; no event (or no learned country or ASN) is the header alone, an unknown target is `404`, and a missing or failed corroboration reader is `503` |

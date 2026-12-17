@@ -1059,6 +1059,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveSeries(w, r, id)
 	case "history":
 		s.serveTargetHistory(w, r, id)
+	case "hourly":
+		s.serveTargetHourly(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
