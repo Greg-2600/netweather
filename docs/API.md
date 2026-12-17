@@ -23,6 +23,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /api/v1/targets/{id}/hourly` | **implemented** - the target page's 24-hour hourly rollup buckets as JSON, oldest first (§6.10.30) |
 | `GET /api/v1/targets/{id}/changes` | **implemented** - the target page's newest-first confirmed state changes as JSON for the configured vantage, capped at 20 (§6.10.31) |
+| `GET /api/v1/targets/{id}/maintenance` | **implemented** - the target page's matching active maintenance windows as JSON, in page order (§6.10.32) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/hourly.csv` | **implemented** - RFC 4180 CSV of the target page's 24-hour hourly rollup buckets behind its Last 24 hours strip, oldest first; same session access as that page (§6.10.28) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
@@ -1353,6 +1354,25 @@ Auth: bearer. The newest-first confirmed state transitions behind the target pag
 
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when state history is not configured (`State history is not configured on this instance.`), the target cannot be read, or the transitions read fails (`State history is temporarily unavailable.`). The internal error stays in the log.
+
+### 6.10.32 `GET /api/v1/targets/{id}/maintenance` — stable
+
+Auth: bearer. The matching active maintenance windows behind the target page's Planned maintenance section and `maintenance.csv` export (§6.10.29), as JSON, from the same one bounded 50-row `MaintenanceWindows` read in reader order. A window is selected when it covers the request time, has not been completed, and a component token names the target's id, host, sector, class, or CDN (bare or `field=value`, whole tokens only). The JSON field names match the CSV columns: `id`, `components`, `reason`, `starts_at` and `ends_at` (RFC 3339 UTC), `completed_at` (present only when set, so absent for active windows), and `state` (`active` for every selected window). A known target with no matching active window is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"id": 3, "components": "cdn=akamai", "reason": "edge maintenance",
+     "starts_at": "2026-12-16T11:00:00Z", "ends_at": "2026-12-16T14:00:00Z",
+     "state": "active"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
+- `503` when maintenance windows are not configured (`Maintenance windows are not configured on this instance.`), the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), or the maintenance read fails (`Maintenance windows are temporarily unavailable.`). The internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

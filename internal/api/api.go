@@ -1071,6 +1071,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveTargetHourly(w, r, id)
 	case "changes":
 		s.serveTargetChanges(w, r, id)
+	case "maintenance":
+		s.serveTargetMaintenance(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
