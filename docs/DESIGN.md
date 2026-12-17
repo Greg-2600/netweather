@@ -1124,6 +1124,9 @@ state, site, id, host, state_label, stage, and error_class. Malformed hub names
 and non-`us/hub` targets are omitted rather than guessed into a city/state. The
 hubs page links the file. No placed endpoint is the header alone; a missing
 source or failed snapshot answers `503` without leaking the internal error.
+`GET /api/v1/hubs` returns the same rows as bearer-authenticated JSON from the
+same `internal/board` builder, with an empty list for no placed endpoint and
+`503` when the source is missing or the snapshot fails.
 
 **Geographic projection (presentation only).** Above the treemap, the same city
 aggregates are placed on a contiguous-US Albers equal-area conic projection

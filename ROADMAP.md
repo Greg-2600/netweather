@@ -9,12 +9,12 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-17.** The target provenance JSON API and the sector and
-> country group daily history JSON API have shipped, so the ready queue is
-> repopulated with small no-schema candidates over data the pages and CSV
-> exports already show: a world country summary JSON API, a US hub endpoint
-> JSON API, a corridor 24-hour history JSON API, a target vantages JSON API, a
-> feed status JSON API, and an incident attribution JSON API. The incident
+> **Refreshed 2026-12-17.** The target provenance JSON API, the US hub
+> endpoint JSON API, and the sector and country group daily history JSON API
+> have shipped, so the ready queue retains small no-schema candidates over
+> data the pages and CSV exports already show: a world country summary JSON
+> API, a corridor 24-hour history JSON API, a target vantages JSON API, a feed
+> status JSON API, and an incident attribution JSON API. The incident
 > annotation-history item still needs an owner-approved additive migration and
 > stays deferred to section 4. No status row is left marked in flight. This
 > list is a snapshot: check `gh pr list --state open` before claiming a row,
@@ -25,7 +25,6 @@ queue above)
 | Item | Why | Done when |
 |---|---|---|
 | World country summary JSON API | The world view and `world.csv` expose per-country counts and feed evidence, but API clients cannot read that summary without scraping the page or parsing CSV. | `GET /api/v1/world` returns the same worst-first country rows with target count, worst state, per-state counts, and optional feed event and bounded level fields as bearer-authenticated JSON from the same builder/read rules; offline tests cover ordering, empty world, failures, `HEAD`, and auth. |
-| US hub endpoint JSON API | The hub treemap and `hubs.csv` expose placed `us/hub` endpoints in city and endpoint severity order, but the API has no equivalent. | `GET /api/v1/hubs` returns the same placed endpoints with city, state, site, id, host, state label, stage, and error class, omitting malformed names; offline tests cover ordering, malformed names, empty, failures, `HEAD`, and auth. |
 | Corridor 24-hour history JSON API | A corridor's saved samples are only available as `corridors/{id}/history.csv`, so API clients cannot read the same sparkline history. | `GET /api/v1/corridors/{id}/history` returns the same current-series-filtered 24-hour samples as bearer-authenticated JSON with timestamp, vantage, series, RTT, loss, and ok; offline tests cover filtering, empty, unknown id, failures, `HEAD`, and auth. |
 | Target vantages JSON API | The target page and `vantages.csv` expose per-vantage state and calibration, but API clients cannot read that comparison as a dedicated list without the whole target detail. | `GET /api/v1/targets/{id}/vantages` returns the same rows as bearer-authenticated JSON with `vantage`, `kind`, `role`, `country`, `state`, `measurability`, `measurability_reason`, and `since` in reader order; offline tests cover rows, empty, unknown target, failures, `HEAD`, and auth. |
 | Feed status JSON API | The feeds page and `feeds/status.csv` show feed health as stale, error, or ok, while `/api/v1/feeds` returns the raw state plus events. | `GET /api/v1/feeds/status` returns the same feed-health rows as bearer-authenticated JSON with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status`, and `last_error` from the same `FeedStates` read; offline tests cover order, empty, failure, `HEAD`, and auth. |
@@ -63,12 +62,12 @@ provider-status CSV, target Why CSV, incident timeline CSV, the target
 CSV export links on the board, world, incidents, and feeds pages, and ships
 the incident timeline, target 24-hour hourly history, target state-change,
 target planned-maintenance, target feed-corroboration, target provider-status,
-and target Why log-lines JSON API endpoints; the latest refresh ships the
-sector and country group daily history JSON API and the target provenance JSON
-API and repopulates the ready queue with the world summary, hub endpoint,
-corridor history, target vantages, feed status, and incident attribution JSON
-candidates above; the incident annotation history migration item remains
-deferred to section 4 pending owner approval.
+and target Why log-lines JSON API endpoints; the latest refreshes ship the
+sector and country group daily history JSON API, the target provenance JSON
+API, and the US hub endpoint JSON API and repopulate the ready queue with the
+world summary, corridor history, target vantages, feed status, and incident
+attribution JSON candidates above; the incident annotation history migration
+item remains deferred to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -90,7 +89,7 @@ Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archi
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
-component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
+component CSV, hub endpoint CSV and JSON API, DNS divergence, certificate pins, the target daily
 history API and CSV, target 24-hour hourly history JSON API and CSV, target state-change JSON API and CSV, target planned-maintenance JSON API and CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history and JSON API, corridor 24-hour
 history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 and the operational CLI (seed, export, doctor, backup,
@@ -352,6 +351,7 @@ record without a separate status-page service or schema migration.
 | Coverage stale-targets CSV | **Implemented:** `GET /coverage/stale-targets.csv` downloads the stale targets the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `id`, `host`, `state`, `last_probe` (RFC 3339 UTC, empty when never probed), and `age_seconds` (empty when never probed), linked from the Stale targets section. It uses the coverage page's session access; no stale targets is the header alone, and a missing or failed reader is `503` |
 | IHI component CSV | **Implemented (PR #274):** `GET /ihi.csv` downloads the components behind the health index from one `Build` call, scored components first in the page's order and then the dropped components in the page's order, as RFC 4180 CSV with `index_score`, `component`, `outcome` (`scored` or `dropped`), `score`, `weight`, `evidence_at`, and `reason`, linked from `/ihi`. It uses the IHI page's session access; an index with no components is the header alone, and an unconfigured health index is `503` |
 | Hub endpoint CSV | **Implemented:** `GET /hubs.csv` downloads the placed `us/hub` endpoints in the hub view's city-worst and endpoint-severity order, as RFC 4180 CSV with `city`, `state`, `site`, `id`, `host`, `state_label`, `stage`, and `error_class`, linked from the hubs page. Malformed hub names stay unplaced instead of being guessed into a city/state. It uses the hubs page's session access; no placed endpoint is the header alone, and a missing source or failed snapshot is `503` |
+| US hub endpoint JSON API | **Implemented:** `GET /api/v1/hubs` returns the same placed `us/hub` endpoints in the hub view's city-worst and endpoint-severity order as bearer-authenticated JSON with `city`, `state`, `site`, `id`, `host`, `state_label`, `stage`, and `error_class`, from the same shared builder and reading rules. Malformed hub names and non-`us/hub` targets are omitted; no placed endpoint is an empty list, and a missing source or failed snapshot is `503` |
 | Corridor summary CSV | **Implemented (PR #270):** `GET /corridors.csv` downloads the corridor table in the page's order, as RFC 4180 CSV with `id`, `name`, `vantage`, `path`, `rtt`, `baseline`, `loss`, `sampled_at`, `state`, `kind`, `since`, and `detail`, linked from the corridors page. It uses that page's session access; no configured corridor is the header alone, and a missing reader or failed corridor read is `503` |
 | Historical uptime | **Implemented:** bounded 24h/7d/30d percentages on the target drawer from retained rollups, plus a 30-cell daily strip from that same 30-day read. A cell is up when every judged observation was up or degraded, degraded when some were down but at least half were up or degraded, and down when fewer than half were. Missing, unknown, and blocked observations are excluded. A day with no judged observations, or outside the one-year daily retention, is no data and is never shown as up. `GET /targets/{id}/history.csv` downloads that strip (date, judged observations, up, degraded, down, state, with no data marked as such), linked from the target page, with the same session access as the page |
 | Target 24-hour hourly history CSV | **Implemented:** `GET /targets/{id}/hourly.csv` downloads the same oldest-first hourly rollup buckets behind the target page's Last 24 hours strip from one bounded `1h` read over the trailing 24 hours, as RFC 4180 CSV with `time` (RFC 3339 UTC bucket start), `observations`, `up`, `degraded`, `down`, `blocked`, `unknown`, `healthy` (up + degraded), `ewma_50_ms`, and `ewma_95_ms` (0 means no latency sample). It uses the target page's session access and is linked beside the strip; no hourly rollup is the header alone, an unknown target is `404`, and a missing or failed series reader is `503` |

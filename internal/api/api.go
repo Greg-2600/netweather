@@ -441,6 +441,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("/api/v1/board", onlyGET(s.handleBoard))
+	apiMux.HandleFunc("/api/v1/hubs", onlyGET(s.handleHubs))
 	apiMux.HandleFunc("/api/v1/targets", onlyGET(s.handleTargets))
 	apiMux.HandleFunc("/api/v1/control", onlyGET(s.handleControl))
 	apiMux.HandleFunc("/api/v1/pause", onlyPOST(s.handlePause))

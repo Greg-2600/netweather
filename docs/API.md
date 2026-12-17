@@ -16,6 +16,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/meta` | **implemented** — build, uptime, auth mode, capabilities |
 | `GET /api/v1/logs` | **implemented** - reads the in-memory ring (`LOGGING.md` §9) |
 | `GET /api/v1/board` | **implemented** - the grid's data from the store |
+| `GET /api/v1/hubs` | **implemented** - the hub view's placed US hub endpoints as JSON in city-worst and endpoint-severity order (§6.10.9.1) |
 | `GET /api/v1/targets` | **implemented** - the target list with class/sector/country/state filters |
 | `POST /api/v1/targets/{id}/disable` | **implemented** - stops probing one target at runtime; the row and history stay |
 | `GET /api/v1/targets/{id}` | **implemented** - one target with its current state |
@@ -924,6 +925,25 @@ The body is one row per placed `us/hub` endpoint in the same order as the hub vi
 | `error_class` | Error class of the newest observation; empty on a clean result |
 
 `503` with `hubs are not configured` when no board source is configured, or `hubs unavailable` when the snapshot cannot be read; the internal error stays in the log and a failed snapshot never writes a CSV.
+
+### 6.10.9.1 `GET /api/v1/hubs` — stable
+
+Auth: bearer. The placed `us/hub` endpoints behind the hub view and `hubs.csv` export (§6.10.9), as JSON, from the same shared builder in city-worst (severity rank, block area, city label) and endpoint-severity (severity rank, name) order. Malformed names that do not follow the `City, ST hub — site` convention and targets outside the `us/hub` sector are omitted rather than guessed into a city or state. A fleet with no placed hub endpoint is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"city": "Boston", "state": "MA", "site": "city portal",
+     "id": "bos-portal", "host": "bos-portal.example",
+     "state_label": "BOT CHALLENGE", "stage": "http",
+     "error_class": "challenge: header:x-amzn-waf-action"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `503` with `hubs are not configured` when no board source is configured, or `hubs unavailable` when the snapshot cannot be read; the internal error stays in the log.
 
 ### 6.10.10 `GET /corridors.csv` — stable
 
