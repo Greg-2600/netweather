@@ -114,6 +114,11 @@ type TargetCorroborationReader interface {
 	ScopeCorroboration(ctx context.Context, country string, asn int, since time.Time, limit int) ([]store.ExternalEvent, error)
 }
 
+// TargetProviderReader returns events from a target's declared status page.
+type TargetProviderReader interface {
+	ProviderCorroboration(ctx context.Context, statusURL string, since time.Time, limit int) ([]store.ExternalEvent, error)
+}
+
 // CorridorReader returns the corridor list with each corridor's latest sample
 // and open event (DESIGN.md §9).
 type CorridorReader interface {
@@ -272,6 +277,9 @@ type Deps struct {
 	// TargetCorroboration reads external feed events for a target's country or
 	// ASN. Nil disables the target corroboration route.
 	TargetCorroboration TargetCorroborationReader
+	// Provider reads events from a target's declared status page. Nil disables
+	// the target provider-status route.
+	Provider TargetProviderReader
 	// Corridors reads the corridor status for the API and the UI. Nil disables
 	// the route rather than showing an empty corridor list.
 	Corridors CorridorReader
@@ -1084,6 +1092,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveTargetMaintenance(w, r, id)
 	case "corroboration":
 		s.serveTargetCorroboration(w, r, id)
+	case "provider":
+		s.serveTargetProvider(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}

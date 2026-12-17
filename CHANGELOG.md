@@ -10,6 +10,17 @@ changed between two images without it.
 
 ### Added
 
+- A target's declared provider-status events can now be read as JSON at
+  `GET /api/v1/targets/{id}/provider`. It returns the same up-to-10 events
+  behind the target page's Provider status table and `provider.csv` from the
+  same `ProviderCorroboration` read for the target's declared `status_url` over
+  the same 24-hour lookback and 10-event cap, in reader order, with the CSV's
+  fields: `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric
+  value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, omitted
+  while ongoing). The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; a target with no declared status page or no event is an empty
+  list, an unknown target is `404`, and an unconfigured or failed target or
+  provider reader is `503`.
 - A target's matching feed corroboration can now be read as JSON at
   `GET /api/v1/targets/{id}/corroboration`. It returns the same up-to-10
   external events behind the target page's Feed corroboration table and
