@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- The world view's country summary can now be read as JSON at
+  `GET /api/v1/world`. It returns the same worst-first country rows behind the
+  world page and `/world.csv` from a shared `board.SummarizeCountries` builder:
+  `code`, target count, worst state label, per-state counts, and the optional
+  feed event and bounded level fields (`feed`, `feed_severity`, `level`,
+  `level_source`, `level_raw`, omitted when no evidence applies). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a fleet with no
+  learned country is an empty list, an unconfigured or failed board snapshot is
+  `503`, and a missing or failed optional evidence reader leaves those fields
+  off rather than failing the rows.
 - The placed US hub endpoints behind the hub view and `hubs.csv` can now be
   read as JSON at `GET /api/v1/hubs`. It returns the same rows from the shared
   hub builder in city-worst and endpoint-severity order, with `city`, `state`,

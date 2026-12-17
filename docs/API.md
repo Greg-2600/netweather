@@ -17,6 +17,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/logs` | **implemented** - reads the in-memory ring (`LOGGING.md` §9) |
 | `GET /api/v1/board` | **implemented** - the grid's data from the store |
 | `GET /api/v1/hubs` | **implemented** - the hub view's placed US hub endpoints as JSON in city-worst and endpoint-severity order (§6.10.9.1) |
+| `GET /api/v1/world` | **implemented** - the world view's worst-first country rows with per-state counts and optional feed and level evidence (§6.10.37) |
 | `GET /api/v1/targets` | **implemented** - the target list with class/sector/country/state filters |
 | `POST /api/v1/targets/{id}/disable` | **implemented** - stops probing one target at runtime; the row and history stay |
 | `GET /api/v1/targets/{id}` | **implemented** - one target with its current state |
@@ -1493,6 +1494,36 @@ Auth: bearer. The provenance rows behind the target page's Source table and `sou
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
 - `503` when the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), provenance is not configured (`Provenance is not configured on this instance.`), or the provenance read fails (`Provenance is temporarily unavailable.`). The internal error stays in the log.
+
+### 6.10.37 `GET /api/v1/world` — stable
+
+Auth: bearer. The country rows behind the world view and `world.csv` export (§6.10.7), as JSON, in the same worst-first order and from the same `board.SummarizeCountries` builder. The feed overlay is read once for the last 24 hours and the bounded level snapshot once from stored rows; neither calls the upstream feed. `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {
+      "code": "US", "targets": 3, "worst": "Down",
+      "down": 1, "degraded": 1, "blocked": 0, "unknown": 0,
+      "config_error": 0, "unmeasurable": 0, "up_reachability": 0, "up": 1,
+      "feed": "ioda outage", "feed_severity": "0.87",
+      "level": "0.92", "level_source": "ioda-summary", "level_raw": "56.4M"
+    }
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `code` | Learned country code, upper-cased; a target with no learned country is not folded into any row |
+| `targets` | Number of enabled targets in that country |
+| `worst` | Worst state label (`Down`, `Degraded`, `Blocked`, `Unknown`, `Config error`, `Unmeasurable`, `Up (reachability)`, or `Up`), the same text the page and CSV show |
+| `down`, `degraded`, `blocked`, `unknown`, `config_error`, `unmeasurable`, `up_reachability`, `up` | Per-state target counts; zero when a state is absent |
+| `feed`, `feed_severity` | Optional highest-severity country-scoped feed event in the last 24 hours, `feed` as `<feed> <kind>` and severity formatted to two decimals; both omitted when no event applies |
+| `level`, `level_source`, `level_raw` | Optional bounded relative level from the stored ioda-level snapshot, source, and magnitude-formatted raw score; omitted when no level applies |
+
+Rows are ordered by severity rank first, then country code. A fleet with no learned country is an empty list, never an error. A missing or failed feed-overlay or level reader leaves those optional fields off rather than failing the country rows. `503` with `World is not configured on this instance.` when the board source is missing, or `World is temporarily unavailable.` when the snapshot fails; the internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

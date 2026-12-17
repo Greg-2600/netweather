@@ -657,6 +657,8 @@ func serve(lg *logging.Logger) error {
 		RedactEgress:        strings.EqualFold(strings.TrimSpace(os.Getenv("NETWEATHER_REDACT_EGRESS")), "true"),
 		Exporter:            st,
 		Feeds:               st,
+		CountryEvents:       st,
+		CountryLevels:       st,
 		Debug:               scopes,
 		IncidentWatcher:     incidentChanges,
 		Tracer:              tracer,
