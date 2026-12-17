@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- A target's vantage comparison can now be read as JSON at
+  `GET /api/v1/targets/{id}/vantages`. It returns the same rows behind the
+  target page's Vantages table and `vantages.csv` from the same `TargetVantages`
+  read, in reader order, with the CSV's fields: `vantage`, `kind`, `role`,
+  `country` (omitted when no pinned country applies), `state`, `measurability`
+  (defaulting to `ok`), `measurability_reason` (omitted when measurable), and
+  `since` (RFC 3339 UTC, omitted when unknown). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no vantage row is an empty list, an unknown target is `404`, and an
+  unconfigured or failed target or vantage reader is `503`.
 - The world view's country summary can now be read as JSON at
   `GET /api/v1/world`. It returns the same worst-first country rows behind the
   world page and `/world.csv` from a shared `board.SummarizeCountries` builder:

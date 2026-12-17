@@ -1145,6 +1145,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveTargetLogs(w, r, id)
 	case "sources":
 		s.serveTargetSources(w, r, id)
+	case "vantages":
+		s.serveTargetVantages(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
