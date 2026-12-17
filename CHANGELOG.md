@@ -20,6 +20,14 @@ changed between two images without it.
   learned country is an empty list, an unconfigured or failed board snapshot is
   `503`, and a missing or failed optional evidence reader leaves those fields
   off rather than failing the rows.
+- The placed US hub endpoints behind the hub view and `hubs.csv` can now be
+  read as JSON at `GET /api/v1/hubs`. It returns the same rows from the shared
+  hub builder in city-worst and endpoint-severity order, with `city`, `state`,
+  `site`, `id`, `host`, `state_label`, `stage`, and `error_class`; malformed
+  names and non-`us/hub` targets are omitted. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; no placed endpoint
+  is an empty list, an unconfigured source or failed snapshot is `503`, and
+  the internal error stays in the log.
 - A sector or country group's 30-day daily uptime strip can now be read as
   JSON at `GET /api/v1/sectors/{id}/history` and
   `GET /api/v1/countries/{cc}/history`. It returns the same oldest-first 30
