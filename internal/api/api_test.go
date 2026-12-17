@@ -3901,6 +3901,10 @@ func (f *fakeCorridors) CorridorStatus(context.Context, ...map[string]string) ([
 	return f.statuses, f.err
 }
 
+func (f *fakeCorridors) CorridorSeries(context.Context, time.Time, ...map[string]string) (map[string][]store.CorridorSample, error) {
+	return nil, f.err
+}
+
 type fakeCorridorPlans map[string]corridor.Plan
 
 func (f fakeCorridorPlans) CorridorPlans(context.Context) map[string]corridor.Plan { return f }

@@ -11,20 +11,19 @@ queue above)
 
 > **Refreshed 2026-12-17.** The world country summary JSON API, the target
 > provenance JSON API, the US hub endpoint JSON API, the target vantages JSON
-> API, and the sector and country group daily history JSON API have shipped, so
-> the ready queue retains small no-schema candidates over data the pages and CSV
-> exports already show: a corridor 24-hour history JSON API, a feed status JSON
-> API, and an incident attribution JSON API. The incident annotation-history
-> item still needs an owner-approved additive migration and stays deferred to
-> section 4. No status row is left marked in flight. This list is a snapshot:
-> check `gh pr list --state open` before claiming a row, and remove a row from
-> the queue when its PR merges.
+> API, the sector and country group daily history JSON API, and the corridor
+> 24-hour history JSON API have shipped, so the ready queue retains small
+> no-schema candidates over data the pages and CSV exports already show: a feed
+> status JSON API and an incident attribution JSON API. The incident
+> annotation-history item still needs an owner-approved additive migration and
+> stays deferred to section 4. No status row is left marked in flight. This list
+> is a snapshot: check `gh pr list --state open` before claiming a row, and
+> remove a row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
 | Item | Why | Done when |
 |---|---|---|
-| Corridor 24-hour history JSON API | A corridor's saved samples are only available as `corridors/{id}/history.csv`, so API clients cannot read the same sparkline history. | `GET /api/v1/corridors/{id}/history` returns the same current-series-filtered 24-hour samples as bearer-authenticated JSON with timestamp, vantage, series, RTT, loss, and ok; offline tests cover filtering, empty, unknown id, failures, `HEAD`, and auth. |
 | Feed status JSON API | The feeds page and `feeds/status.csv` show feed health as stale, error, or ok, while `/api/v1/feeds` returns the raw state plus events. | `GET /api/v1/feeds/status` returns the same feed-health rows as bearer-authenticated JSON with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status`, and `last_error` from the same `FeedStates` read; offline tests cover order, empty, failure, `HEAD`, and auth. |
 | Incident attribution JSON API | The incident page and `attribution.csv` show ranked attribution rows, but the API only exposes them inside the full incident detail. | `GET /api/v1/incidents/{id}/attribution` returns the same ranked rows as bearer-authenticated JSON with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`; offline tests cover rank order, empty, unknown incident, failures, `HEAD`, and auth. |
 
@@ -62,11 +61,11 @@ the incident timeline, target 24-hour hourly history, target state-change,
 target planned-maintenance, target feed-corroboration, target provider-status,
 and target Why log-lines JSON API endpoints; the latest refreshes ship the
 world country summary JSON API, the sector and country group daily history JSON
-API, the target provenance JSON API, the US hub endpoint JSON API, and the
-target vantages JSON API, and repopulate the ready queue with the corridor
-history, feed status, and incident attribution JSON candidates above; the
-incident annotation history migration item remains deferred to section 4 pending
-owner approval.
+API, the target provenance JSON API, the US hub endpoint JSON API, the target
+vantages JSON API, and the corridor 24-hour history JSON API, and repopulate
+the ready queue with the feed status and incident attribution JSON candidates
+above; the incident annotation history migration item remains deferred to
+section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -90,7 +89,7 @@ CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV and JSON API, DNS divergence, certificate pins, the target daily
 history API and CSV, target 24-hour hourly history JSON API and CSV, target state-change JSON API and CSV, target planned-maintenance JSON API and CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history and JSON API, corridor 24-hour
-history CSV, corridor summary CSV, coverage trend CSV, feed freshness metrics,
+history CSV and JSON API, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
@@ -374,6 +373,7 @@ record without a separate status-page service or schema migration.
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |
 | Sector and country daily history JSON API | **Implemented:** `GET /api/v1/sectors/{id}/history` and `GET /api/v1/countries/{cc}/history` return the same oldest-first 30 UTC days as bearer-authenticated JSON with `date`, `judged`, `up`, `degraded`, `down`, and `state` (`up`, `degraded`, `down`, or `no data`), from the same judged-member rule and one daily batch read. A known group with no rollups is 30 `no data` rows; an unknown or synthetic group is `404`, and an unconfigured or failed source or batch reader is `503` |
 | Corridor 24-hour history | **Implemented:** `GET /corridors/{id}/history.csv` downloads the same bounded 24-hour samples and current-series filter behind the corridor sparkline as RFC 4180 CSV (timestamp, vantage, series, RTT, loss, ok), linked beside the shape. A known corridor with no samples is the header alone, an unknown corridor is `404`, and a missing or failed reader is `503` |
+| Corridor 24-hour history JSON API | **Implemented:** `GET /api/v1/corridors/{id}/history` returns the same current-series-filtered 24-hour samples as bearer-authenticated JSON in oldest-first order with the CSV's fields (`timestamp` RFC 3339 UTC, `vantage`, `series`, `rtt_ms`, `loss`, `ok`). A known corridor with no samples is an empty list; an unknown corridor is `404`, and an unconfigured or failed corridor reader is `503` |
 | Worst right now readability ([#157](https://github.com/Greg-2600/netweather/issues/157)) | **Implemented (PR #164):** semantic ordered rows with 1-based ranks, a severity status pill, and a flag beside each name; plain reason wording with the raw code in the tooltip, labelled durations, and a two-line mobile layout that stays aligned |
 | US state and city flags for US hubs ([#158](https://github.com/Greg-2600/netweather/issues/158)) | **Implemented (PR #164):** 51 bundled US state and DC SVGs (sources and licences in `THIRD_PARTY_NOTICES.md`) shown for every US hub target on the board, target pages, and worst rows; no separate city flags were bundled, so hubs use their state flag |
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
