@@ -25,6 +25,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/changes` | **implemented** - the target page's newest-first confirmed state changes as JSON for the configured vantage, capped at 20 (§6.10.31) |
 | `GET /api/v1/targets/{id}/maintenance` | **implemented** - the target page's matching active maintenance windows as JSON, in page order (§6.10.32) |
 | `GET /api/v1/targets/{id}/corroboration` | **implemented** - the target page's country- or ASN-matched feed events from the last 24 hours as JSON, in page order, capped at 10 (§6.10.33) |
+| `GET /api/v1/targets/{id}/provider` | **implemented** - the target page's declared provider-status events from the last 24 hours as JSON, in page order, capped at 10 (§6.10.34) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/hourly.csv` | **implemented** - RFC 4180 CSV of the target page's 24-hour hourly rollup buckets behind its Last 24 hours strip, oldest first; same session access as that page (§6.10.28) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
@@ -1393,6 +1394,25 @@ Auth: bearer. The up-to-10 external feed events behind the target page's Feed co
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
 - `503` when feed corroboration is not configured (`Feed corroboration is not configured on this instance.`), the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), or the corroboration read fails (`Feed corroboration is temporarily unavailable.`). The internal error stays in the log.
+
+### 6.10.34 `GET /api/v1/targets/{id}/provider` — stable
+
+Auth: bearer. The up-to-10 events from a target's declared status page behind the target page's Provider status table and `provider.csv` export (§6.10.25), as JSON, from the same `ProviderCorroboration` read for the target's declared `status_url` over the same 24-hour lookback and 10-event cap, in reader order. A target with no declared status page has no provider claim and returns an empty list without querying the reader. The JSON field names match the CSV columns: `feed`, `evidence` (`provider-reported` for `statuspage`, `IP-routing corroboration` for `ris`, `ris-live`, and `ris-live-ws`, and `external corroboration` otherwise), `kind`, `place` (country code or `AS{asn}`, or `-` when neither), `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, present only when the event has ended).
+
+```json
+{
+  "data": [
+    {"feed": "statuspage", "evidence": "provider-reported", "kind": "outage",
+     "place": "US", "severity": 1,
+     "started_at": "2026-12-15T11:00:00Z", "ended_at": "2026-12-15T12:00:00Z"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
+- `503` when provider status is not configured (`Provider status is not configured on this instance.`), the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), or the provider read fails (`Provider status is temporarily unavailable.`). The internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

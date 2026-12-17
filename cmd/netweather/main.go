@@ -640,6 +640,7 @@ func serve(lg *logging.Logger) error {
 		Maintenance:         st,
 		Corroboration:       st,
 		TargetCorroboration: st,
+		Provider:            st,
 		Corridors:           st,
 		CorridorPlans:       corridorPlans,
 		IHI:                 health,
