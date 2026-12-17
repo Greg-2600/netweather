@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- A target's confirmed state transitions can now be read as JSON at
+  `GET /api/v1/targets/{id}/changes`. It returns the same newest-first
+  transitions behind the target page's State changes table and `changes.csv`
+  for the configured vantage, with the same 20-row cap, from one bounded
+  `StateChanges` read, with the CSV's fields: changed_at (RFC 3339 UTC), from,
+  to, and reason. The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; an unknown target is `404`, a known target with no transitions
+  is an empty list, and an unconfigured or failed reader is `503`.
 - A target's 24-hour hourly rollup buckets can now be read as JSON at
   `GET /api/v1/targets/{id}/hourly`. It returns the same oldest-first `1h`
   buckets behind the target page's Last 24 hours strip and `hourly.csv`, from

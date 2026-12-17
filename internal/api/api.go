@@ -77,6 +77,11 @@ type ProbeReader interface {
 	Series(ctx context.Context, targetID, vantageID, resolution string, from, to time.Time) ([]store.Rollup, error)
 }
 
+// StateChanges supplies a target's confirmed transition history.
+type StateChanges interface {
+	StateChanges(ctx context.Context, targetID, vantageID string, limit int) ([]store.StateChange, error)
+}
+
 // IncidentReader is the read side of the incident log.
 type IncidentReader interface {
 	Incidents(ctx context.Context, openOnly bool, limit int) ([]store.Incident, error)
@@ -247,6 +252,9 @@ type Deps struct {
 	ProbeRecorder ProbeRecorder
 	// Probes reads recent observations for one target. Nil disables the route.
 	Probes ProbeReader
+	// Changes reads a target's confirmed transitions. Nil disables the
+	// target changes route.
+	Changes StateChanges
 	// Incidents reads the incident log. Nil disables the routes.
 	Incidents IncidentReader
 	// IncidentProbes reads the pinned probes around an incident. Nil means the
@@ -1061,6 +1069,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveTargetHistory(w, r, id)
 	case "hourly":
 		s.serveTargetHourly(w, r, id)
+	case "changes":
+		s.serveTargetChanges(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}

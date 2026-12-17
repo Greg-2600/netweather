@@ -22,6 +22,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/series` | **implemented** - rollup buckets at 5m/1h/1d |
 | `GET /api/v1/targets/{id}/history` | **implemented** - the target page's 30-day daily uptime strip as JSON, oldest first (§6.10.2) |
 | `GET /api/v1/targets/{id}/hourly` | **implemented** - the target page's 24-hour hourly rollup buckets as JSON, oldest first (§6.10.30) |
+| `GET /api/v1/targets/{id}/changes` | **implemented** - the target page's newest-first confirmed state changes as JSON for the configured vantage, capped at 20 (§6.10.31) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/hourly.csv` | **implemented** - RFC 4180 CSV of the target page's 24-hour hourly rollup buckets behind its Last 24 hours strip, oldest first; same session access as that page (§6.10.28) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
@@ -1335,6 +1336,23 @@ Auth: bearer. The oldest-first `1h` rollup buckets behind the target page's Last
 
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when the probe history reader is not configured (`24-hour history is not configured on this instance.`), the target cannot be read, or the hourly read fails (`24-hour history is temporarily unavailable.`). The internal error stays in the log.
+
+### 6.10.31 `GET /api/v1/targets/{id}/changes` — stable
+
+Auth: bearer. The newest-first confirmed state transitions behind the target page's State changes table and `changes.csv` export (§6.10.13), as JSON, from the same bounded `StateChanges` read for the configured vantage and the same 20-row cap. The JSON field names match the CSV columns: `changed_at` is RFC 3339 UTC, and `from` and `to` are the state labels the page shows. A known target with no transitions is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"changed_at": "2026-12-15T12:01:00Z", "from": "Up", "to": "Down",
+     "reason": "certificate expired"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such target` for an unknown id, a blank id, or an extra path segment. `503` when state history is not configured (`State history is not configured on this instance.`), the target cannot be read, or the transitions read fails (`State history is temporarily unavailable.`). The internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
