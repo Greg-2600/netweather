@@ -77,6 +77,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /feeds.csv` | **implemented** - RFC 4180 CSV of the bounded newest-first feed events the feeds page shows, honouring the same `limit`; same session access as `GET /feeds` (§6.18.1) |
 | `GET /feeds/status.csv` | **implemented** - RFC 4180 CSV of the feed-health rows the feeds page shows, in page order; same session access as `GET /feeds` (§6.18.2) |
 | `GET /api/v1/corridors` | **implemented** - configured path pairs with their newest sample and open step change |
+| `GET /api/v1/corridors/{id}/history` | **implemented** - one corridor's current-series-filtered 24-hour samples as JSON, oldest first (§6.22.1) |
 | `GET /api/v1/ihi` | **implemented** - the Internet Health Index with its components and what was dropped (`DESIGN.md` §11) |
 | `GET /api/v1/coverage/history` | **implemented** - daily coverage snapshots for one scope (§6.20) |
 | `GET /api/v1/selfcheck` | **implemented** - the monitor's own health checks (§6.15) |
@@ -1984,6 +1985,25 @@ Auth: bearer. The configured corridors (DESIGN.md §9) with each one's newest sa
 - `ok: false` means at least one near attempt succeeded but no far attempt did; it is not a verdict about a target.
 - This is evidence about a path. It never changes a target's state and never opens a target incident.
 - `503` when no corridor reader is configured, rather than an empty list that reads as "all normal". A configured instance with no corridors returns `200` and an empty list.
+
+### 6.22.1 `GET /api/v1/corridors/{id}/history` — stable
+
+Auth: bearer. The samples behind one corridor's 24-hour sparkline, from the same bounded trailing-24-hour read and current-series filter as the corridor page and `GET /corridors/{id}/history.csv` (§6.10.4), oldest first. The JSON field names match the CSV columns: `timestamp` (RFC 3339 UTC), `vantage` (`direct` or `tor:CC`), `series`, `rtt_ms`, `loss` (percentage), and `ok`. A known corridor with no samples is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"timestamp": "2026-12-13T10:00:00Z", "vantage": "tor:US",
+     "series": "tor:US|us-nyc.example:443,uk-lon.example:443",
+     "rtt_ms": 120.5, "loss": 0, "ok": true}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such corridor` for an unknown id, a blank id, or an extra path segment.
+- `503` when the corridor reader is not configured (`corridors are not configured`), the corridor list cannot be read, or the 24-hour history read fails (`corridors unavailable`); the internal error stays in the log.
 
 ### 6.23 `GET /api/v1/ihi` - stable
 

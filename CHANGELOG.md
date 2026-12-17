@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- A corridor's 24-hour sample history can now be read as JSON at
+  `GET /api/v1/corridors/{id}/history`. It returns the same
+  current-series-filtered samples behind the corridor page sparkline and
+  `/corridors/{id}/history.csv` from the same bounded trailing-24-hour read, in
+  oldest-first order, with the CSV's fields: `timestamp` (RFC 3339 UTC),
+  `vantage`, `series`, `rtt_ms`, `loss`, and `ok`. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known corridor with
+  no samples is an empty list, an unknown corridor is `404`, and an
+  unconfigured or failed corridor reader is `503`.
 - A target's vantage comparison can now be read as JSON at
   `GET /api/v1/targets/{id}/vantages`. It returns the same rows behind the
   target page's Vantages table and `vantages.csv` from the same `TargetVantages`

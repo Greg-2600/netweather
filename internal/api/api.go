@@ -121,9 +121,11 @@ type TargetProviderReader interface {
 }
 
 // CorridorReader returns the corridor list with each corridor's latest sample
-// and open event (DESIGN.md §9).
+// and open event (DESIGN.md §9), and the bounded sample series behind a
+// corridor's 24-hour sparkline.
 type CorridorReader interface {
 	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
+	CorridorSeries(ctx context.Context, since time.Time, current ...map[string]string) (map[string][]store.CorridorSample, error)
 }
 
 // CorridorPlanReader supplies the resolved endpoint order and vantage behind a
@@ -475,6 +477,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	apiMux.HandleFunc("/api/v1/coverage", onlyGET(s.handleCoverage))
 	apiMux.HandleFunc("/api/v1/coverage/history", onlyGET(s.handleCoverageHistory))
 	apiMux.HandleFunc("/api/v1/corridors", onlyGET(s.handleCorridors))
+	apiMux.HandleFunc("/api/v1/corridors/", s.handleCorridorSubtree)
 	apiMux.HandleFunc("/api/v1/ihi", onlyGET(s.handleIHI))
 	apiMux.HandleFunc("/api/v1/selfcheck", onlyGET(s.handleSelfCheck))
 	apiMux.HandleFunc("/api/v1/export", onlyGET(s.handleExport))
