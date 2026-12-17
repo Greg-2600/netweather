@@ -26,6 +26,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/maintenance` | **implemented** - the target page's matching active maintenance windows as JSON, in page order (§6.10.32) |
 | `GET /api/v1/targets/{id}/corroboration` | **implemented** - the target page's country- or ASN-matched feed events from the last 24 hours as JSON, in page order, capped at 10 (§6.10.33) |
 | `GET /api/v1/targets/{id}/provider` | **implemented** - the target page's declared provider-status events from the last 24 hours as JSON, in page order, capped at 10 (§6.10.34) |
+| `GET /api/v1/targets/{id}/logs` | **implemented** - the target page's newest-first Why? log-ring lines for the target host as JSON, capped at 50 (§6.10.35) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/hourly.csv` | **implemented** - RFC 4180 CSV of the target page's 24-hour hourly rollup buckets behind its Last 24 hours strip, oldest first; same session access as that page (§6.10.28) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
@@ -1413,6 +1414,24 @@ Auth: bearer. The up-to-10 events from a target's declared status page behind th
 - `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 - `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
 - `503` when provider status is not configured (`Provider status is not configured on this instance.`), the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), or the provider read fails (`Provider status is temporarily unavailable.`). The internal error stays in the log.
+
+### 6.10.35 `GET /api/v1/targets/{id}/logs` — stable
+
+Auth: bearer. The newest-first log-ring lines behind the target page's Why? panel and `logs.csv` export (§6.10.26), as JSON, from the same debug-and-above, host-filtered query and 50-line cap. The ring query is oldest-first and the endpoint reverses it once without re-reading the ring. The JSON field names match the CSV columns: `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, empty when the record has no attributes. A known target with no matching line is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"time": "2026-12-15T10:01:00Z", "level": "WARN",
+     "message": "state change", "attributes": "error=timeout target=chase.com"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
+- `503` when the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), the log ring is not configured (`The log ring is not wired on this instance.`), or the log ring read fails (`The log ring is temporarily unavailable.`). The internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 

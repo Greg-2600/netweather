@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -231,11 +232,23 @@ type DebugScopes interface {
 	List() []logging.Scope
 }
 
+// LogRing is the read side of the in-memory log ring. The concrete
+// *logging.Ring satisfies it; tests can substitute a failing reader.
+type LogRing interface {
+	Query(minLevel slog.Level, contains string, limit int) []logging.Record
+	Snapshot() []logging.Record
+	Subscribe() (<-chan logging.Record, func())
+	Len() int
+	Capacity() int
+}
+
 // Deps is everything the HTTP layer needs. It is deliberately small: the API
 // reads state, it does not own it.
 type Deps struct {
-	Logger    *slog.Logger
-	Ring      *logging.Ring
+	Logger *slog.Logger
+	// Ring is the in-memory log ring. A typed nil ring is treated as unset so
+	// callers passing a nil *logging.Ring do not look configured.
+	Ring      LogRing
 	Version   string
 	Commit    string
 	StartedAt time.Time
@@ -379,6 +392,9 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	}
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
+	}
+	if rv := reflect.ValueOf(deps.Ring); deps.Ring != nil && rv.Kind() == reflect.Pointer && rv.IsNil() {
+		deps.Ring = nil
 	}
 	if deps.StartedAt.IsZero() {
 		deps.StartedAt = time.Now()
@@ -1094,6 +1110,8 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 		s.serveTargetCorroboration(w, r, id)
 	case "provider":
 		s.serveTargetProvider(w, r, id)
+	case "logs":
+		s.serveTargetLogs(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
