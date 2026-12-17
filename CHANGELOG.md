@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- An incident's stored ranked attribution rows can now be read as JSON at
+  `GET /api/v1/incidents/{id}/attribution`. It returns the same rows behind the
+  incident page and `/incidents/{id}/attribution.csv` from the same
+  `IncidentByID` read, ordered by rank with equal ranks kept in the reader's
+  order, with the CSV's fields: `rank`, `kind`, `value`, `failing`, `total`,
+  `share`, and `score` (the raw stored numbers, not the page labels). The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; an incident
+  with no attribution is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident reader is `503`.
 - Feed health can now be read as JSON at `GET /api/v1/feeds/status`. It
   returns the same feed-health rows behind the feeds page and
   `/feeds/status.csv` from the same `FeedStates` read, in the same order,

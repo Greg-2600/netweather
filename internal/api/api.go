@@ -1482,6 +1482,10 @@ func (s *server) handleIncidentSubtree(w http.ResponseWriter, r *http.Request) {
 		onlyGET(s.handleIncidentTimeline)(w, r)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/attribution") {
+		onlyGET(s.handleIncidentAttribution)(w, r)
+		return
+	}
 	onlyGET(s.handleIncidentByID)(w, r)
 }
 

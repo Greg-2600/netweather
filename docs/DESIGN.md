@@ -726,6 +726,15 @@ operator annotation. It uses no separate status-page model or migration. The
 existing attribution, affected targets, feed corroboration, archived probes,
 and ground-truth annotation remain as supporting detail.
 
+**Implemented, incident attribution JSON:** `GET /api/v1/incidents/{id}/attribution`
+returns the same stored ranked attribution rows the incident page renders and
+`attribution.csv` exports from one `IncidentByID` read, ordered by rank with
+equal ranks kept in the reader's order, as bearer-authenticated JSON with
+`rank`, `kind`, `value`, `failing`, `total`, `share`, and `score` (the raw
+stored numbers, not the page labels). It does not recompute attribution; an
+incident with no attribution is an empty list, an unknown incident is `404`, and
+an unconfigured or failed incident reader is `503`.
+
 **Implemented, incident log CSV:** `GET /incidents.csv` exports the same bounded
 newest-first list the incidents page reads, at most 100 rows, with id,
 opened/closed times, verdict, scope, headline, and the operator annotation as

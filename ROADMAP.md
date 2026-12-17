@@ -12,19 +12,22 @@ queue above)
 > **Refreshed 2026-12-17.** The world country summary JSON API, the target
 > provenance JSON API, the US hub endpoint JSON API, the target vantages JSON
 > API, the sector and country group daily history JSON API, the corridor
-> 24-hour history JSON API, and the feed status JSON API have shipped, so the
-> ready queue retains a small no-schema candidate over data the incident page
-> and CSV exports already show: an incident attribution JSON API. The incident
-> annotation-history item still needs an owner-approved additive migration and
-> stays deferred to section 4. No status row is left marked in flight. This list
-> is a snapshot: check `gh pr list --state open` before claiming a row, and
-> remove a row from the queue when its PR merges.
+> 24-hour history JSON API, the feed status JSON API, and the incident
+> attribution JSON API have shipped, so the ready queue now holds three small
+> no-schema incident panel JSON parity reads over data the incident page and
+> CSV exports already show. The incident annotation-history item still needs an
+> owner-approved additive migration and stays deferred to section 4. No status
+> row is left marked in flight. This list is a snapshot: check
+> `gh pr list --state open` before claiming a row, and remove a row from the
+> queue when its PR merges.
 
 ## Next (ready to pick)
 
 | Item | Why | Done when |
 |---|---|---|
-| Incident attribution JSON API | The incident page and `attribution.csv` show ranked attribution rows, but the API only exposes them inside the full incident detail. | `GET /api/v1/incidents/{id}/attribution` returns the same ranked rows as bearer-authenticated JSON with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`; offline tests cover rank order, empty, unknown incident, failures, `HEAD`, and auth. |
+| Incident archived-probes JSON API | The incident page and `probes.csv` show the oldest-first archived probes around the event, but the API only exposes them inside the full incident detail. | `GET /api/v1/incidents/{id}/probes` returns the same oldest-first archived probes as bearer-authenticated JSON with `time`, `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail` from the same bounded 40-row read; offline tests cover order, cap, empty, unknown incident, unconfigured or failed archive, `HEAD`, and auth. |
+| Incident feed-corroboration JSON API | The incident page and `corroboration.csv` show overlapping feed events, but the API only exposes them inside the full incident detail. | `GET /api/v1/incidents/{id}/corroboration` returns the same up-to-20 events in reader order as bearer-authenticated JSON with `feed`, `evidence`, `kind`, `place`, `severity`, `started_at`, and `ended_at` (omitted while ongoing) from the same `Corroboration` read, 24-hour window, and 20-event cap; offline tests cover order, empty, unknown incident, unconfigured or failed reader, `HEAD`, and auth. |
+| Incident affected-targets JSON API | The incident page and `targets.csv` show affected targets and last-seen-up times, but the API only exposes target ids inside the full incident detail. | `GET /api/v1/incidents/{id}/targets` returns the same affected targets in reader order as bearer-authenticated JSON with `id`, `label` (the page's `Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC, omitted when no timer is shown) from the same point lookups as the page and CSV; offline tests cover order, empty, unknown incident, lookup fallback, `HEAD`, and auth. |
 
 ---
 
@@ -61,10 +64,11 @@ target planned-maintenance, target feed-corroboration, target provider-status,
 and target Why log-lines JSON API endpoints; the latest refreshes ship the
 world country summary JSON API, the sector and country group daily history JSON
 API, the target provenance JSON API, the US hub endpoint JSON API, the target
-vantages JSON API, the corridor 24-hour history JSON API, and the feed status
-JSON API, and keep the incident attribution JSON candidate above in the ready
-queue; the incident annotation history migration item remains deferred to
-section 4 pending owner approval.
+vantages JSON API, the corridor 24-hour history JSON API, the feed status JSON
+API, and the incident attribution JSON API, and repopulate the ready queue with
+the incident archived-probes, feed-corroboration, and affected-targets JSON
+candidates above; the incident annotation history migration item remains
+deferred to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -82,7 +86,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages JSON API and CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident attribution JSON API, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages JSON API and CSV, board snapshot
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status JSON API and CSV, world country summary CSV and JSON API,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
@@ -329,6 +333,7 @@ record without a separate status-page service or schema migration.
 | Incident log CSV | **Implemented:** `GET /incidents.csv` downloads the same bounded newest-first list the incidents page reads, at most 100 incidents, as RFC 4180 CSV with `id`, `opened_at`, `closed_at`, `verdict`, `scope`, `headline`, and `annotation`. The annotation is in the export and stays out of the Atom feed. The route uses the same session access as the incidents page and is linked from the incidents page; an empty log is the header alone, and a missing or failed reader is `503` |
 | Incident archived-probes CSV | **Implemented:** `GET /incidents/{id}/probes.csv` downloads the same oldest-first archived probes the incident page's Probes around the event table reads, with the same 40-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside that table. It uses the incident page's session access; an incident with no archived probes is the header alone, an unknown incident is `404`, and a missing or failed incident or archive reader is `503` |
 | Incident attribution CSV | **Implemented:** `GET /incidents/{id}/attribution.csv` downloads the stored ranked attribution candidates the incident page's Attribution table renders, in rank order, as RFC 4180 CSV with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`, linked beside that table. It uses the incident page's session access; an incident with no attribution is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
+| Incident attribution JSON API | **Implemented:** `GET /api/v1/incidents/{id}/attribution` returns the same stored ranked attribution rows the incident page and `attribution.csv` show, in rank order with equal ranks kept in the reader's order, from one `IncidentByID` read, as bearer-authenticated JSON with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`. An incident with no attribution is an empty list, an unknown incident is `404`, and an unconfigured or failed incident reader is `503` |
 | Incident feed-corroboration CSV | **Implemented:** `GET /incidents/{id}/corroboration.csv` downloads the same up-to-20 overlapping feed events the incident page reads from `Corroboration`, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the incident page's session access; no overlapping event is the header alone, an unknown incident is `404`, and a missing or failed incident or corroboration reader is `503` |
 | Incident affected-targets CSV | **Implemented:** `GET /incidents/{id}/targets.csv` downloads the same affected targets the incident page lists from `IncidentByID`, in the reader's order, with `id`, `label` (the page's `Name (host)` point-lookup label, or the raw id when the target cannot be read), and `last_up` (RFC 3339 UTC against the page's last-seen-up timer, empty when no timer is shown), as RFC 4180 CSV linked beside the Affected targets list. It uses the incident page's session access; no targets is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
 | Incident timeline CSV | **Implemented:** `GET /incidents/{id}/timeline.csv` downloads the same opened, closed, and operator-annotation milestones the incident page renders, in page order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, and `text`, linked beside the Timeline. It uses the incident page's session access; an empty timeline is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |

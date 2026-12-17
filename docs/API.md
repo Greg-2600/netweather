@@ -62,6 +62,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `POST /api/v1/vantages/{id}/reports` | **implemented** - probe batch from a remote vantage agent (`netweather agent`, §9) |
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /api/v1/incidents/{id}/timeline` | **implemented** - opened, closed, and annotation milestones in page order; same milestones as the incident page and timeline CSV (§6.8.5) |
+| `GET /api/v1/incidents/{id}/attribution` | **implemented** - the incident's stored ranked attribution rows in rank order; same rows as the incident page and attribution CSV (§6.8.6) |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
@@ -625,6 +626,32 @@ Auth: bearer. The ordered milestones the incident page renders and the timeline 
 Milestones are in page order: opening first, closing when present, then the annotation milestone when an annotation time is recorded. `state` is `open`, `closed`, or `annotation`; `time` is RFC 3339 UTC. The annotation's text stays on the incident object (`annotation`, §6.8), not in the timeline, and no milestone is invented for an unset field.
 
 `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log.
+
+### 6.8.6 `GET /api/v1/incidents/{id}/attribution` — stable
+
+Auth: bearer. The stored ranked attribution rows the incident page renders and the attribution CSV exports (§6.10.19), read through the same `IncidentByID` call, ordered by rank with equal ranks kept in the reader's order. It does not recompute attribution or read another incident. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {"rank": 1, "kind": "sector", "value": "airline", "failing": 5,
+     "total": 6, "share": 0.8333333333333334, "score": 1.5}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+| Field | Value |
+|---|---|
+| `rank` | Stored rank, ascending so rank 1 is first |
+| `kind` | Attribution candidate kind, for example `sector`, `asn`, or `country` |
+| `value` | Candidate value |
+| `failing` | Failing target count |
+| `total` | Target count in the candidate scope |
+| `share` | Stored share ratio as a raw number (`0`–`1`), not the page's percentage label |
+| `score` | Stored score as a raw number, not the page's three-decimal label |
+
+An incident with no attribution is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log.
 
 ### 6.9 `GET /api/v1/targets` — stable
 
