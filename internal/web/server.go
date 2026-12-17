@@ -3780,17 +3780,11 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		return worldView{}, err
 	}
 
-	// Keep indexes into the one shared snapshot. Copying every target into a
-	// country slice repeated a large drawer struct across the whole fleet.
-	byCountry := make(map[string][]int)
 	unplaced := 0
-	for i, t := range targets {
-		code := strings.ToUpper(strings.TrimSpace(t.Country))
-		if code == "" {
+	for _, t := range targets {
+		if strings.TrimSpace(t.Country) == "" {
 			unplaced++
-			continue
 		}
-		byCountry[code] = append(byCountry[code], i)
 	}
 
 	// The projection reuses the same name convention as /hubs. A malformed
@@ -3849,63 +3843,32 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		}
 	}
 
-	for code, members := range byCountry {
-		counts := make(map[board.State]int)
-		worst := board.StateUp
-		healthy := true
-		for _, i := range members {
-			t := targets[i]
-			counts[t.State]++
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
-			if t.State != board.StateUp && t.State != board.StateUpReachability {
-				healthy = false
-			}
-		}
-
+	for _, summary := range board.SummarizeCountries(targets, overlay, levels) {
 		row := countryView{
-			Code:     code,
-			Count:    len(members),
-			Worst:    worst.Text(),
-			WorstCls: worst.CSSClass(),
-			Glyph:    worst.Glyph(),
-			Healthy:  healthy,
-			Flag:     flagCode(code),
-			Href:     "/?group=country&country=" + url.QueryEscape(code),
+			Code:         summary.Code,
+			Count:        summary.Count,
+			Worst:        summary.Worst.Text(),
+			WorstCls:     summary.Worst.CSSClass(),
+			Glyph:        summary.Worst.Glyph(),
+			Healthy:      summary.Healthy,
+			Flag:         flagCode(summary.Code),
+			Href:         "/?group=country&country=" + url.QueryEscape(summary.Code),
+			Feed:         summary.Feed,
+			FeedSeverity: summary.FeedSeverity,
+			FeedLevel:    summary.FeedLevel,
+			FeedLevelSrc: summary.FeedLevelSrc,
+			FeedLevelRaw: summary.FeedLevelRaw,
 		}
-		for _, st := range []board.State{
-			board.StateDown, board.StateDegraded, board.StateBlocked,
-			board.StateUnknown, board.StateConfigError, board.StateUnmeasurable,
-			board.StateUpReachability, board.StateUp,
-		} {
-			if n := counts[st]; n > 0 {
+		for _, st := range board.WorldStates {
+			if n := summary.Counts[st]; n > 0 {
 				row.Counts = append(row.Counts, countView{
 					State: string(st), Label: st.Text(), Glyph: st.Glyph(),
 					Class: st.CSSClass(), Count: n,
 				})
 			}
 		}
-		if event, ok := overlay[code]; ok {
-			row.Feed = event.Feed + " " + event.Kind
-			row.FeedSeverity = fmt.Sprintf("%.2f", event.Severity)
-		}
-		if level, ok := levels[code]; ok {
-			row.FeedLevel = fmt.Sprintf("%.2f", level.Level)
-			row.FeedLevelSrc = level.Source
-			row.FeedLevelRaw = formatCountryScore(level.Score)
-		}
 		view.Countries = append(view.Countries, row)
 	}
-
-	sort.SliceStable(view.Countries, func(i, j int) bool {
-		ri, rj := board.SeverityRank(worstStateFromClass(view.Countries[i].WorstCls)),
-			board.SeverityRank(worstStateFromClass(view.Countries[j].WorstCls))
-		if ri != rj {
-			return ri < rj
-		}
-		return view.Countries[i].Code < view.Countries[j].Code
-	})
 
 	// The projection is a second presentation of the rows above, not a second
 	// source of truth. A country without a public geographic centre is counted
@@ -3994,16 +3957,7 @@ func (s *server) handleWorld(w http.ResponseWriter, r *http.Request) {
 // The raw value is not a percentage, so it is shown with a magnitude suffix
 // beside the normalised relative level rather than as a fake 0-1 fraction.
 func formatCountryScore(v float64) string {
-	switch {
-	case v >= 1e9:
-		return fmt.Sprintf("%.1fB", v/1e9)
-	case v >= 1e6:
-		return fmt.Sprintf("%.1fM", v/1e6)
-	case v >= 1e3:
-		return fmt.Sprintf("%.1fK", v/1e3)
-	default:
-		return fmt.Sprintf("%.0f", v)
-	}
+	return board.FormatCountryScore(v)
 }
 
 // worstStateFromClass reverses the CSS class a country tile carries. It keeps
