@@ -10,6 +10,14 @@ changed between two images without it.
 
 ### Added
 
+- An incident's public timeline can now be read as JSON at
+  `GET /api/v1/incidents/{id}/timeline`. It returns the same opened, closed,
+  and operator-annotation milestones the incident page renders and
+  `timeline.csv` exports, in page order, using one shared builder. The
+  annotation's text stays on the incident object rather than being copied into
+  a milestone sentence. The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; an unknown id is `404`, and an unconfigured or failed incident
+  reader is `503`.
 - The board, world, incidents, and feeds pages now link their existing CSV
   exports beside the relevant tables: `/board.csv`, `/world.csv`,
   `/incidents.csv`, and `/feeds.csv`, each with a stable `data-testid`. The
