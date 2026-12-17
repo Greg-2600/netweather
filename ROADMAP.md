@@ -11,10 +11,10 @@ queue above)
 
 > **Refreshed 2026-12-17.** The world country summary JSON API, the target
 > provenance JSON API, the US hub endpoint JSON API, the target vantages JSON
-> API, the sector and country group daily history JSON API, and the corridor
-> 24-hour history JSON API have shipped, so the ready queue retains small
-> no-schema candidates over data the pages and CSV exports already show: a feed
-> status JSON API and an incident attribution JSON API. The incident
+> API, the sector and country group daily history JSON API, the corridor
+> 24-hour history JSON API, and the feed status JSON API have shipped, so the
+> ready queue retains a small no-schema candidate over data the incident page
+> and CSV exports already show: an incident attribution JSON API. The incident
 > annotation-history item still needs an owner-approved additive migration and
 > stays deferred to section 4. No status row is left marked in flight. This list
 > is a snapshot: check `gh pr list --state open` before claiming a row, and
@@ -24,7 +24,6 @@ queue above)
 
 | Item | Why | Done when |
 |---|---|---|
-| Feed status JSON API | The feeds page and `feeds/status.csv` show feed health as stale, error, or ok, while `/api/v1/feeds` returns the raw state plus events. | `GET /api/v1/feeds/status` returns the same feed-health rows as bearer-authenticated JSON with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status`, and `last_error` from the same `FeedStates` read; offline tests cover order, empty, failure, `HEAD`, and auth. |
 | Incident attribution JSON API | The incident page and `attribution.csv` show ranked attribution rows, but the API only exposes them inside the full incident detail. | `GET /api/v1/incidents/{id}/attribution` returns the same ranked rows as bearer-authenticated JSON with `rank`, `kind`, `value`, `failing`, `total`, `share`, and `score`; offline tests cover rank order, empty, unknown incident, failures, `HEAD`, and auth. |
 
 ---
@@ -62,9 +61,9 @@ target planned-maintenance, target feed-corroboration, target provider-status,
 and target Why log-lines JSON API endpoints; the latest refreshes ship the
 world country summary JSON API, the sector and country group daily history JSON
 API, the target provenance JSON API, the US hub endpoint JSON API, the target
-vantages JSON API, and the corridor 24-hour history JSON API, and repopulate
-the ready queue with the feed status and incident attribution JSON candidates
-above; the incident annotation history migration item remains deferred to
+vantages JSON API, the corridor 24-hour history JSON API, and the feed status
+JSON API, and keep the incident attribution JSON candidate above in the ready
+queue; the incident annotation history migration item remains deferred to
 section 4 pending owner approval.
 
 Verified on the current project tree:
@@ -84,7 +83,7 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages JSON API and CSV, board snapshot
-CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV and JSON API,
+CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status JSON API and CSV, world country summary CSV and JSON API,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV and JSON API, DNS divergence, certificate pins, the target daily
@@ -345,6 +344,7 @@ record without a separate status-page service or schema migration.
 | Target planned-maintenance JSON API | **Implemented:** `GET /api/v1/targets/{id}/maintenance` returns the same matching active windows in reader order as bearer-authenticated JSON with the CSV's fields (`id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, `state`), from the same bounded 50-row `MaintenanceWindows` read and active/match filter. A known target with no match is an empty list; an unknown target is `404`, and an unconfigured or failed target or maintenance reader is `503` |
 | Feed event log CSV | **Implemented:** `GET /feeds.csv` downloads the same bounded newest-first external events the feeds page reads, honouring the page's `limit` (default 50, cap 200), as RFC 4180 CSV with `feed`, `kind`, `severity`, `country`, `asn`, `external_id`, `started_at`, `observed_at`, and `ended_at`. It uses the feeds page's session access and is linked from the feeds page; an empty event list is the header alone, and a failed read is `503` |
 | Feed status CSV | **Implemented (PR #271):** `GET /feeds/status.csv` downloads the same feed-health rows the feeds page renders, in the same order and from the same state read, as RFC 4180 CSV with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and `last_error`. It uses the feeds page's session access and is linked from that page; no configured feed is the header alone, and a failed state read is `503` |
+| Feed status JSON API | **Implemented:** `GET /api/v1/feeds/status` returns the same feed-health rows the feeds page and `feeds/status.csv` show, in the same order, from one `FeedStates` read, as bearer-authenticated JSON with `feed`, `last_ok_at`, `next_poll_at`, `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and `last_error`. It does not read the event log; a missing feed reader or no state rows is an empty list, and a failed state read is `503` |
 | Coverage blind-spot CSV | **Implemented:** `GET /coverage/blind-spots.csv` downloads the blind spots the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `kind`, `value`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no blind spots is the header alone, and a missing or failed reader is `503` |
 | Coverage sector CSV | **Implemented (PR #272):** `GET /coverage/sectors.csv` downloads the sector table the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `sector`, `total`, `measurable`, `unmeasurable`, and `coverage`, linked from the coverage page. It uses the coverage page's session access; no sector with a target is the header alone, and a missing or failed reader is `503` |
 | Coverage stale-targets CSV | **Implemented:** `GET /coverage/stale-targets.csv` downloads the stale targets the coverage page renders from one `Coverage` read, in the page's order, as RFC 4180 CSV with `id`, `host`, `state`, `last_probe` (RFC 3339 UTC, empty when never probed), and `age_seconds` (empty when never probed), linked from the Stale targets section. It uses the coverage page's session access; no stale targets is the header alone, and a missing or failed reader is `503` |

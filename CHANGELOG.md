@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- Feed health can now be read as JSON at `GET /api/v1/feeds/status`. It
+  returns the same feed-health rows behind the feeds page and
+  `/feeds/status.csv` from the same `FeedStates` read, in the same order,
+  without reading the event log, with the CSV's fields: `feed`, `last_ok_at`
+  and `next_poll_at` (RFC 3339 UTC, empty when unrecorded),
+  `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and
+  `last_error` (empty when none). The additive bearer-authenticated endpoint is
+  `GET` and `HEAD` only; a missing feed reader or no state rows is an empty
+  list, and a failed state read is `503`.
 - A corridor's 24-hour sample history can now be read as JSON at
   `GET /api/v1/corridors/{id}/history`. It returns the same
   current-series-filtered samples behind the corridor page sparkline and
