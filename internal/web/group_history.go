@@ -57,26 +57,7 @@ func parseGroupHistoryPath(path string) (kind, id string, ok bool) {
 // are not part of that group's history either. Country matching is
 // case-insensitive because a reader may type the code in upper case.
 func groupMemberTargets(targets []board.Target, kind, id string) []board.Target {
-	out := make([]board.Target, 0, len(targets))
-	for _, t := range targets {
-		if t.State == board.StateUnmeasurable || t.Measurability == "unmeasurable" {
-			continue
-		}
-		switch kind {
-		case groupHistorySector:
-			if t.Sector != id {
-				continue
-			}
-		case groupHistoryCountry:
-			if !strings.EqualFold(t.Country, id) {
-				continue
-			}
-		default:
-			return nil
-		}
-		out = append(out, t)
-	}
-	return out
+	return board.GroupMembers(targets, kind, id)
 }
 
 // annotateGroupHistory fills the 30-day strip on sector and country group

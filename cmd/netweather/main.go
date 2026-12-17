@@ -634,6 +634,7 @@ func serve(lg *logging.Logger) error {
 		TargetControl:       targetDisabler(disableTarget),
 		ProbeRecorder:       st,
 		Probes:              st,
+		SeriesBatch:         st,
 		Changes:             st,
 		Incidents:           st,
 		IncidentProbes:      st,

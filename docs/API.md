@@ -37,6 +37,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /targets/{id}/provider.csv` | **implemented** - RFC 4180 CSV of the target page's declared provider-status events from the last 24 hours, in page order, capped at 10; same session access as that page (§6.10.25) |
 | `GET /targets/{id}/logs.csv` | **implemented** - RFC 4180 CSV of the target page's newest-first Why? log-ring lines for the target host, capped at 50; same session access as that page (§6.10.26) |
 | `GET /sectors/{id}/history.csv`, `GET /countries/{cc}/history.csv` | **implemented** - CSV of a sector or country group's 30-day daily strip, summed over its judged members; same session access as the board (§6.10.3) |
+| `GET /api/v1/sectors/{id}/history`, `GET /api/v1/countries/{cc}/history` | **implemented** - the same sector or country group 30-day daily strip summed over its judged members, as bearer-authenticated JSON, oldest first (§6.10.3.1) |
 | `GET /corridors/{id}/history.csv` | **implemented** - CSV of one corridor's 24-hour samples, filtered to its current series; same session access as the corridor page (§6.10.4) |
 | `GET /coverage/history.csv` | **implemented** - CSV of the daily coverage snapshots for one scope, with the same validation as `GET /api/v1/coverage/history`; same session access as the coverage page (§6.10.5) |
 | `GET /board.csv` | **implemented** - CSV snapshot of the board's filtered fleet in source order; same session access as the board (§6.10.6) |
@@ -757,6 +758,27 @@ The body is the 30 UTC days behind that group's strip, oldest first, from one da
 Unknown, blocked, and missing observations are excluded. A day with no judged observations, or outside the one-year daily retention, is `no data`; a group with no judged targets is 30 `no data` rows, not an empty file. A target the calibration marks unmeasurable is in the board's quiet bucket rather than its old group, so it is not part of that group's history. The synthetic `other` sector and unknown-country bucket have no export.
 
 `404` with `no such group` for an unknown id or an extra path segment. `503` when group history is not configured, the target list cannot be read, or the daily read fails. A failed read never writes a CSV of zeros.
+
+### 6.10.3.1 `GET /api/v1/sectors/{id}/history` and `GET /api/v1/countries/{cc}/history` — stable
+
+Auth: bearer. The same 30 UTC days behind a sector or country group's strip and CSV export above, as JSON, oldest first. A sector id may contain slashes (`financial/banking`), and a country id is matched case-insensitively.
+
+```json
+{
+  "data": [
+    {"date": "2026-11-13", "judged": 0, "up": 0, "degraded": 0, "down": 0,
+     "state": "no data"},
+    {"date": "2026-12-12", "judged": 6, "up": 4, "degraded": 0, "down": 2,
+     "state": "degraded"}
+  ],
+  "meta": {"request_id": "…", "count": 30}
+}
+```
+
+- The fields and classification rule are the same as `GET /api/v1/targets/{id}/history` (§6.10.2): `date`, `judged`, `up`, `degraded`, `down`, and `state` (`up`, `degraded`, `down`, or `no data`), always 30 rows oldest first. A known group with no rollups is 30 `no data` rows, not an empty list.
+- The read is one daily batch query over the trailing 30 days for every judged member of the group, summed by day. Unmeasurable targets stay in the board's quiet bucket and are excluded, matching the board and CSV. The synthetic `other` sector and unknown-country bucket have no endpoint.
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` for an unknown or synthetic group. `503` when historical uptime or the batch reader is not configured, the target list cannot be read, or the daily read fails.
 
 ### 6.10.4 `GET /corridors/{id}/history.csv` — stable
 

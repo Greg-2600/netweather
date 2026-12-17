@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Greg-2600/netweather/internal/store"
 	"github.com/Greg-2600/netweather/internal/uptime"
 )
 
@@ -63,6 +64,14 @@ func (s *server) serveTargetHistory(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
+	out := historyItems(now, points)
+	writeData(w, r, out, &Meta{Count: len(out)})
+}
+
+// historyItems turns daily rollups into the shared 30-day JSON shape used by
+// both the target history and sector/country group history endpoints. The
+// internal no-data token is rendered as the two words "no data".
+func historyItems(now time.Time, points []store.Rollup) []targetHistoryItem {
 	days := uptime.Days(now, points)
 	out := make([]targetHistoryItem, 0, len(days))
 	for _, day := range days {
@@ -79,6 +88,5 @@ func (s *server) serveTargetHistory(w http.ResponseWriter, r *http.Request, id s
 			State:    state,
 		})
 	}
-
-	writeData(w, r, out, &Meta{Count: len(out)})
+	return out
 }

@@ -232,6 +232,13 @@ type DebugScopes interface {
 	List() []logging.Scope
 }
 
+// SeriesBatchReader reads one resolution for many targets in a single query.
+// It backs the sector and country group daily history endpoints so their read
+// is one batch query rather than one per member.
+type SeriesBatchReader interface {
+	SeriesForTargets(ctx context.Context, targetIDs []string, vantageID, resolution string, from, to time.Time) (map[string][]store.Rollup, error)
+}
+
 // LogRing is the read side of the in-memory log ring. The concrete
 // *logging.Ring satisfies it; tests can substitute a failing reader.
 type LogRing interface {
@@ -276,6 +283,9 @@ type Deps struct {
 	ProbeRecorder ProbeRecorder
 	// Probes reads recent observations for one target. Nil disables the route.
 	Probes ProbeReader
+	// SeriesBatch reads daily history for many targets. Nil disables the
+	// sector and country group history routes.
+	SeriesBatch SeriesBatchReader
 	// Changes reads a target's confirmed transitions. Nil disables the
 	// target changes route.
 	Changes StateChanges
@@ -439,6 +449,8 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	apiMux.HandleFunc("/api/v1/logs", onlyGET(s.handleLogs))
 	apiMux.HandleFunc("/api/v1/targets/", s.handleTargetSubtree)
 	apiMux.HandleFunc("/api/v1/scopes/", onlyGET(s.handleScope))
+	apiMux.HandleFunc("/api/v1/sectors/", onlyGET(s.handleGroupHistoryAPI))
+	apiMux.HandleFunc("/api/v1/countries/", onlyGET(s.handleGroupHistoryAPI))
 	apiMux.HandleFunc("/api/v1/vantages/", s.handleVantageSubtree)
 	apiMux.HandleFunc("/api/v1/anomalies", onlyGET(s.handleAnomalies))
 	apiMux.HandleFunc("/api/v1/coverage", onlyGET(s.handleCoverage))
