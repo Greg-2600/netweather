@@ -778,6 +778,11 @@ per-state counts, and the optional feed event and bounded level fields (feed,
 feed_severity, level, level_source, level_raw). The world view links the export
 beside its country grid. A fleet with no learned country is the header alone,
 and a failed snapshot answers `503` without leaking the internal error.
+`GET /api/v1/world` returns the same rows from the same builder as
+bearer-authenticated JSON with those CSV fields (per-state counts as numbers,
+optional evidence fields omitted when absent), an empty list when no country is
+learned, `503` on an unconfigured or failed source, and the country rows still
+readable when an optional feed or level reader is missing or fails.
 
 ### 7.4 Confirmation rules
 

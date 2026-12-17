@@ -225,6 +225,17 @@ type FeedReader interface {
 	ExternalEvents(ctx context.Context, limit int) ([]store.ExternalEvent, error)
 }
 
+// CountryEvents supplies the world view's one-event-per-country feed overlay.
+type CountryEvents interface {
+	RecentCountryEvents(ctx context.Context, since time.Time) (map[string]store.ExternalEvent, error)
+}
+
+// CountryLevels supplies the bounded per-country level snapshot for the world
+// view. The API reads the stored map, never the upstream feed.
+type CountryLevels interface {
+	CountryLevels(ctx context.Context) (map[string]store.CountryLevel, error)
+}
+
 // DebugScopes is the time-boxed verbose-logging registry.
 type DebugScopes interface {
 	Add(sc logging.Scope, ttl time.Duration) (logging.Scope, error)
@@ -344,6 +355,12 @@ type Deps struct {
 	Exporter Exporter
 	// Feeds reads external corroboration. Nil disables the route.
 	Feeds FeedReader
+	// CountryEvents supplies the world view's feed overlay. Nil leaves rows
+	// without feed evidence rather than failing the world read.
+	CountryEvents CountryEvents
+	// CountryLevels supplies the world view's bounded level snapshot. Nil
+	// leaves rows without a level rather than failing the world read.
+	CountryLevels CountryLevels
 	// Debug manages time-boxed verbose logging. Nil disables the routes.
 	Debug DebugScopes
 	// Tracer runs on-demand traceroute. Nil disables the trace action.
@@ -441,6 +458,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("/api/v1/board", onlyGET(s.handleBoard))
+	apiMux.HandleFunc("/api/v1/world", onlyGET(s.handleWorld))
 	apiMux.HandleFunc("/api/v1/targets", onlyGET(s.handleTargets))
 	apiMux.HandleFunc("/api/v1/control", onlyGET(s.handleControl))
 	apiMux.HandleFunc("/api/v1/pause", onlyPOST(s.handlePause))

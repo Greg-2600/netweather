@@ -9,22 +9,21 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-17.** The target provenance JSON API and the sector and
-> country group daily history JSON API have shipped, so the ready queue is
-> repopulated with small no-schema candidates over data the pages and CSV
-> exports already show: a world country summary JSON API, a US hub endpoint
-> JSON API, a corridor 24-hour history JSON API, a target vantages JSON API, a
-> feed status JSON API, and an incident attribution JSON API. The incident
-> annotation-history item still needs an owner-approved additive migration and
-> stays deferred to section 4. No status row is left marked in flight. This
-> list is a snapshot: check `gh pr list --state open` before claiming a row,
-> and remove a row from the queue when its PR merges.
+> **Refreshed 2026-12-17.** The world country summary JSON API, the target
+> provenance JSON API, and the sector and country group daily history JSON API
+> have shipped, so the ready queue keeps small no-schema candidates over data
+> the pages and CSV exports already show: a US hub endpoint JSON API, a corridor
+> 24-hour history JSON API, a target vantages JSON API, a feed status JSON API,
+> and an incident attribution JSON API. The incident annotation-history item
+> still needs an owner-approved additive migration and stays deferred to
+> section 4. No status row is left marked in flight. This list is a snapshot:
+> check `gh pr list --state open` before claiming a row, and remove a row from
+> the queue when its PR merges.
 
 ## Next (ready to pick)
 
 | Item | Why | Done when |
 |---|---|---|
-| World country summary JSON API | The world view and `world.csv` expose per-country counts and feed evidence, but API clients cannot read that summary without scraping the page or parsing CSV. | `GET /api/v1/world` returns the same worst-first country rows with target count, worst state, per-state counts, and optional feed event and bounded level fields as bearer-authenticated JSON from the same builder/read rules; offline tests cover ordering, empty world, failures, `HEAD`, and auth. |
 | US hub endpoint JSON API | The hub treemap and `hubs.csv` expose placed `us/hub` endpoints in city and endpoint severity order, but the API has no equivalent. | `GET /api/v1/hubs` returns the same placed endpoints with city, state, site, id, host, state label, stage, and error class, omitting malformed names; offline tests cover ordering, malformed names, empty, failures, `HEAD`, and auth. |
 | Corridor 24-hour history JSON API | A corridor's saved samples are only available as `corridors/{id}/history.csv`, so API clients cannot read the same sparkline history. | `GET /api/v1/corridors/{id}/history` returns the same current-series-filtered 24-hour samples as bearer-authenticated JSON with timestamp, vantage, series, RTT, loss, and ok; offline tests cover filtering, empty, unknown id, failures, `HEAD`, and auth. |
 | Target vantages JSON API | The target page and `vantages.csv` expose per-vantage state and calibration, but API clients cannot read that comparison as a dedicated list without the whole target detail. | `GET /api/v1/targets/{id}/vantages` returns the same rows as bearer-authenticated JSON with `vantage`, `kind`, `role`, `country`, `state`, `measurability`, `measurability_reason`, and `since` in reader order; offline tests cover rows, empty, unknown target, failures, `HEAD`, and auth. |
@@ -64,11 +63,11 @@ CSV export links on the board, world, incidents, and feeds pages, and ships
 the incident timeline, target 24-hour hourly history, target state-change,
 target planned-maintenance, target feed-corroboration, target provider-status,
 and target Why log-lines JSON API endpoints; the latest refresh ships the
-sector and country group daily history JSON API and the target provenance JSON
-API and repopulates the ready queue with the world summary, hub endpoint,
-corridor history, target vantages, feed status, and incident attribution JSON
-candidates above; the incident annotation history migration item remains
-deferred to section 4 pending owner approval.
+world country summary JSON API, the sector and country group daily history JSON
+API, and the target provenance JSON API, and keeps the ready queue with the hub
+endpoint, corridor history, target vantages, feed status, and incident
+attribution JSON candidates above; the incident annotation history migration
+item remains deferred to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -87,7 +86,7 @@ baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
 Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages CSV, board snapshot
-CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
+CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV and JSON API,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV, DNS divergence, certificate pins, the target daily
@@ -340,6 +339,7 @@ record without a separate status-page service or schema migration.
 | Incident annotation history | **Later:** a second annotation currently replaces the first, so the earlier ground truth is lost. An append-only history needs an owner-approved additive migration before it can be queued |
 | Board snapshot CSV | **Implemented:** `GET /board.csv` downloads the rows the board renders, in source order, after the same `focus`, `country`, and `region` selection. `group` and `density` are layout only, so they do not change the rows or their order. The columns are id, name, host, class, country, sector, state label, stage, error class, and the newest detail sentence; an empty filtered fleet is the header alone, and a failed snapshot is `503`. Source order keeps two snapshots diffable when only a state changes. The board page links the export |
 | World country summary CSV | **Implemented:** `GET /world.csv` downloads the country rows the world view renders, in the same worst-first order, with code, target count, worst state, per-state counts, and the optional feed event and bounded level fields. It uses the world page's session access and is linked from the world page; a header alone when no country has a target, and `503` on a failed snapshot |
+| World country summary JSON API | **Implemented:** `GET /api/v1/world` returns the same worst-first country rows as the world page and `world.csv` from the shared `board.SummarizeCountries` builder, with the CSV's fields (`code`, target count, worst state label, per-state counts as numbers, and optional `feed`, `feed_severity`, `level`, `level_source`, `level_raw` omitted when absent). A fleet with no learned country is an empty list; an unconfigured or failed board source is `503`, and a missing or failed optional feed or level reader leaves those fields off without failing the rows |
 | Maintenance windows | **Implemented:** operator-created windows with affected components and planned/completed states, declared through `POST /api/v1/maintenance` and shown on the incidents page as context rather than a detector verdict (migration `0026`). A window that covers the current time and is not completed is also listed on the board. A target page lists it only when a component token equals that target's id, host, sector, class, or CDN, either bare or as `field=value` |
 | Maintenance iCalendar feed | **Implemented (PR #220):** `GET /maintenance.ics` is an RFC 5545 calendar of those operator-declared windows, linked from the incidents list beside the Atom feed and from the Atlas attention panel when a maintenance reader is configured, with the same session access as that list. It includes upcoming and active windows and those completed in the last 30 days, at most 100 events |
 | Maintenance window CSV | **Implemented:** `GET /maintenance.csv` downloads the same bounded selection as the calendar, newest start first and at most 100 rows, as RFC 4180 CSV with `id`, `components`, `reason`, `starts_at`, `ends_at`, `completed_at`, and a derived `planned`, `active`, or `completed` state. It uses the incidents page's session access; an empty selection is the header alone, and a missing or failed reader is `503` |
