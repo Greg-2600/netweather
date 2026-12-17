@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- A target's matching active maintenance windows can now be read as JSON at
+  `GET /api/v1/targets/{id}/maintenance`. It returns the same windows behind
+  the target page's Planned maintenance section and `maintenance.csv` in reader
+  order from one bounded 50-row `MaintenanceWindows` read, using the same
+  active and component-token matching rules, with the CSV's fields: id,
+  components, reason, starts_at and ends_at (RFC 3339 UTC), completed_at
+  (omitted for active windows), and state (`active`). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no matching active window is an empty list, an unknown target is `404`, and
+  an unconfigured or failed target or maintenance reader is `503`.
 - A target's confirmed state transitions can now be read as JSON at
   `GET /api/v1/targets/{id}/changes`. It returns the same newest-first
   transitions behind the target page's State changes table and `changes.csv`
