@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- A target's Why? log-ring lines can now be read as JSON at
+  `GET /api/v1/targets/{id}/logs`. It returns the same newest-first lines
+  behind the target page's Why? panel and `logs.csv` for the target host
+  (debug or above, up to 50, reversed from the ring's oldest-first query),
+  with the CSV's fields: `time` (RFC 3339 UTC), `level`, `message`, and
+  `attributes` in the page's sorted `key=value` form. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no matching line is an empty list, an unknown target is `404`, and an
+  unconfigured or failed log ring or target reader is `503`.
 - A target's declared provider-status events can now be read as JSON at
   `GET /api/v1/targets/{id}/provider`. It returns the same up-to-10 events
   behind the target page's Provider status table and `provider.csv` from the

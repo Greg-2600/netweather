@@ -11,20 +11,16 @@ queue above)
 
 > **Refreshed 2026-12-17.** The incident annotation-history item needs an
 > owner-approved additive migration, so it is deferred to section 4. The target
-> provider-status JSON parity read has shipped, and the ready queue holds the
-> remaining small no-schema target Why log-lines JSON read over data the page
-> and CSV export already show. No status row is left marked in flight. This
-> list is a snapshot: check `gh pr list --state open` before claiming a row,
-> and remove a row from the queue when its PR merges.
+> Why log-lines JSON parity read has shipped, so the ready queue is empty until
+> the next refresh picks more small no-schema items over data the pages and
+> exports already show. No status row is left marked in flight. This list is a
+> snapshot: check `gh pr list --state open` before claiming a row, and remove a
+> row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
-This is an additive API read over an existing reader, with no schema or probe
-behaviour change.
-
-| Item | Why | Done when |
-|---|---|---|
-| Target Why log lines JSON | The target page and `logs.csv` show newest-first log-ring lines for the target host, but scripts only have the global `/api/v1/logs` read. | `GET /api/v1/targets/{id}/logs` returns the same newest-first lines for the target host with the same 50-line cap and fields (`time`, `level`, `message`, `attributes`), an empty list for no line, an unknown target is `404`, and an unconfigured or failed log ring is `503`, with offline API tests. |
+No item is queued. The next refresh should add concrete no-schema items after
+checking open PRs and recent merges.
 
 ---
 
@@ -56,10 +52,10 @@ provider-status CSV, target Why CSV, incident timeline CSV, the target
 24-hour hourly history CSV, the target planned-maintenance CSV, and the missing
 CSV export links on the board, world, incidents, and feeds pages, and ships
 the incident timeline, target 24-hour hourly history, target state-change,
-target planned-maintenance, target feed-corroboration, and target
-provider-status JSON API endpoints; the queue now holds the remaining target
-Why log-lines JSON parity read, and the incident annotation history migration
-item is deferred to section 4 pending owner approval.
+target planned-maintenance, target feed-corroboration, target provider-status,
+and target Why log-lines JSON API endpoints; the queue is empty, and the
+incident annotation history migration item is deferred to section 4 pending
+owner approval.
 
 Verified on the current project tree:
 
@@ -77,7 +73,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target provenance CSV, target vantages CSV, target Why CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident feed-corroboration CSV, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance CSV, target vantages CSV, board snapshot
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status CSV, world country summary CSV,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
@@ -357,6 +353,7 @@ record without a separate status-page service or schema migration.
 | Target provider-status CSV | **Implemented:** `GET /targets/{id}/provider.csv` downloads the same up-to-10 events the target page reads from `ProviderCorroboration` for the target's declared status page over the same 24-hour window, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Provider status table. It uses the target page's session access; no declared page or no event is the header alone, an unknown target is `404`, and a missing or failed provider reader is `503` |
 | Target provider-status JSON API | **Implemented:** `GET /api/v1/targets/{id}/provider` returns the same up-to-10 events from the target's declared status page as bearer-authenticated JSON with the CSV's fields (`feed`, `evidence`, `kind`, `place`, `severity`, `started_at`, `ended_at`, the last omitted while ongoing), from the same `ProviderCorroboration` read, 24-hour lookback, and 10-event cap in reader order. A known target with no declared page or no event is an empty list; an unknown target is `404`, and an unconfigured or failed target or provider reader is `503` |
 | Target Why CSV | **Implemented:** `GET /targets/{id}/logs.csv` downloads the same newest-first log-ring lines the target page's Why? panel reads for the target host, with the same 50-line cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked beside the Why? table. It uses the target page's session access; no line is the header alone, an unknown target is `404`, and an unconfigured log ring or failed read is `503` |
+| Target Why log-lines JSON API | **Implemented:** `GET /api/v1/targets/{id}/logs` returns the same newest-first log-ring lines the target page's Why? panel reads for the target host, with the same 50-line cap, as bearer-authenticated JSON with the CSV's fields (`time`, `level`, `message`, `attributes` in the page's sorted `key=value` form) from the same debug-and-above host query. A known target with no matching line is an empty list; an unknown target is `404`, and an unconfigured or failed log ring or target reader is `503` |
 | Diagnostics log-ring CSV | **Implemented (PR #276):** `GET /diagnostics/logs.csv` downloads the same newest-first log-ring records the diagnostics page reads (debug or above, up to 100), as RFC 4180 CSV with `time` (RFC 3339 UTC), `level`, `message`, and `attributes` in the page's sorted `key=value` form, linked from `/diagnostics`. It uses the diagnostics page's session access; an empty ring is the header alone, and an unconfigured ring is `503` |
 | Diagnostics active debug scopes CSV | **Implemented:** `GET /diagnostics/scopes.csv` downloads the same active debug scopes the diagnostics page reads from `ActiveScopes`, in the page's order, as RFC 4180 CSV with `id`, `selectors` (the page's comma-joined `key=value` list), `level`, and `expires` (RFC 3339 UTC), linked from the Active debug scopes section. It uses the diagnostics page's session access; no active scopes is the header alone, and an unconfigured log ring is `503` |
 | Sector and country daily history | **Implemented:** sector and country group headers on the board and the Atlas group table show a compact 30-cell daily strip beside the current health percentage, summed over the group's judged members from one daily batch read per page. `GET /sectors/{id}/history.csv` and `GET /countries/{cc}/history.csv` download the same days in the target CSV shape, with `no data` for a day the group did not judge and for a group with no judged targets. Unmeasurable targets stay in their quiet bucket and out of the group history. Synthetic `other` and unknown-country buckets have no export |
