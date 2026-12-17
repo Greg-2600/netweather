@@ -10,6 +10,18 @@ changed between two images without it.
 
 ### Added
 
+- A sector or country group's 30-day daily uptime strip can now be read as
+  JSON at `GET /api/v1/sectors/{id}/history` and
+  `GET /api/v1/countries/{cc}/history`. It returns the same oldest-first 30
+  UTC days the board header strip and `/sectors/{id}/history.csv` /
+  `/countries/{cc}/history.csv` show, summed over the group's judged members
+  from one daily batch read, with `date`, `judged`, `up`, `degraded`, `down`,
+  and `state` (`up`, `degraded`, `down`, or `no data`). Unmeasurable targets
+  stay in the quiet bucket and are excluded, and a sector id may contain
+  slashes while a country code is matched case-insensitively. The additive
+  bearer-authenticated endpoints are `GET` and `HEAD` only; a known group
+  with no rollups is 30 `no data` rows, an unknown or synthetic group is
+  `404`, and an unconfigured or failed source or batch reader is `503`.
 - A target's provenance rows can now be read as JSON at
   `GET /api/v1/targets/{id}/sources`. It returns the same rows behind the
   target page's Source table and `sources.csv` from the same `TargetSources`
