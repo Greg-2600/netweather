@@ -84,6 +84,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/export` | **implemented** - CSV or JSONL observation export (§6.16) |
 | `GET /api/v1/events` | **implemented** - bearer-authenticated SSE stream (§6.17) |
 | `GET /api/v1/feeds` | **implemented** - feed health and external corroboration events (§6.18) |
+| `GET /api/v1/feeds/status` | **implemented** - feed-health rows in page order, as bearer-authenticated JSON (§6.18.3) |
 | `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` | **implemented** - time-boxed verbose logging (§6.19) |
 | `POST /api/v1/targets/{id}/trace` | **implemented** - on-demand traceroute when enabled (§6.21) |
 | `GET /metrics` | **implemented** - aggregate Prometheus text; off unless `NETWEATHER_METRICS=true`; bearer auth when a token is set |
@@ -1864,6 +1865,29 @@ The body is the same feed-health table the feeds page renders, from the same `Fe
 | `consecutive_failures` | Consecutive failure count |
 | `status` | `stale` when the last success is older than 30 minutes or missing, otherwise `error` when `last_error` is non-empty, otherwise `ok` |
 | `last_error` | Last recorded error; empty when none |
+
+### 6.18.3 `GET /api/v1/feeds/status` — stable
+
+Auth: bearer. The same feed-health rows the feeds page renders and `GET /feeds/status.csv` (§6.18.2) exports, from the same `FeedStates` read, in the same order. It does not read the event log. A missing feed reader, or a feed with no state rows, is an empty list rather than an error. A failed state read is `503` with the `unavailable` error code and `feeds unavailable`; the internal error stays in the log.
+
+The JSON field names match the CSV columns. Every row carries all six fields, with `last_ok_at`, `next_poll_at`, and `last_error` as empty strings when unrecorded.
+
+```json
+{
+  "data": [
+    {"feed": "ioda", "last_ok_at": "2026-11-17T11:58:00Z",
+     "next_poll_at": "2026-11-17T12:08:00Z", "consecutive_failures": 0,
+     "status": "ok", "last_error": ""},
+    {"feed": "radar", "last_ok_at": "2026-11-17T09:58:00Z",
+     "next_poll_at": "", "consecutive_failures": 3,
+     "status": "stale", "last_error": "503 from upstream"}
+  ],
+  "meta": {"request_id": "…", "count": 2}
+}
+```
+
+- `status` is `stale` when `last_ok_at` is missing or older than 30 minutes, otherwise `error` when `last_error` is non-empty, otherwise `ok`.
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
 
 ### 6.19 `GET /api/v1/debug/scopes`, `POST /api/v1/debug/scopes`, `DELETE /api/v1/debug/scopes/{id}` — experimental
 

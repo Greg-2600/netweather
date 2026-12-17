@@ -769,7 +769,10 @@ read. The columns are feed, last_ok_at, next_poll_at, consecutive_failures,
 status (`stale`, `error`, or `ok`), and last_error. It uses the feeds page's
 session gate and is linked from that page. No configured feed is the header
 alone, and a failed state read answers `503` without leaking the internal
-error.
+error. `GET /api/v1/feeds/status` returns the same rows from one `FeedStates`
+read as bearer-authenticated JSON with those six fields, without reading the
+event log; a missing reader or no state rows is an empty list, and a failed
+state read is `503`.
 
 **Implemented, world country summary CSV:** `GET /world.csv` exports the same
 country rows the world view renders, in the same worst-first order, from the

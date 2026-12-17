@@ -483,6 +483,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	apiMux.HandleFunc("/api/v1/export", onlyGET(s.handleExport))
 	apiMux.HandleFunc("/api/v1/events", onlyGET(s.handleEvents))
 	apiMux.HandleFunc("/api/v1/feeds", onlyGET(s.handleFeeds))
+	apiMux.HandleFunc("/api/v1/feeds/status", onlyGET(s.handleFeedStatus))
 	apiMux.HandleFunc("/api/v1/debug/scopes", s.handleDebugScopes)
 	apiMux.HandleFunc("/api/v1/debug/scopes/", s.handleDebugScopeByID)
 	apiMux.HandleFunc("/api/v1/incidents", onlyGET(s.handleIncidents))
