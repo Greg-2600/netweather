@@ -30,6 +30,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/targets/{id}/provider` | **implemented** - the target page's declared provider-status events from the last 24 hours as JSON, in page order, capped at 10 (§6.10.34) |
 | `GET /api/v1/targets/{id}/logs` | **implemented** - the target page's newest-first Why? log-ring lines for the target host as JSON, capped at 50 (§6.10.35) |
 | `GET /api/v1/targets/{id}/sources` | **implemented** - the target page's provenance rows as JSON in reader order, with source, fetched_at (RFC 3339 UTC, omitted when unknown), and the full stored sha256 (§6.10.36) |
+| `GET /api/v1/targets/{id}/vantages` | **implemented** - the target page's vantage comparison rows as JSON in reader order, with vantage, kind, role, country, state, measurability, measurability_reason, and since (§6.10.38) |
 | `GET /targets/{id}/history.csv` | **implemented** - CSV of the target page's 30-day daily uptime strip; same session access as that page (§6.10.1) |
 | `GET /targets/{id}/hourly.csv` | **implemented** - RFC 4180 CSV of the target page's 24-hour hourly rollup buckets behind its Last 24 hours strip, oldest first; same session access as that page (§6.10.28) |
 | `GET /targets/{id}/changes.csv` | **implemented** - CSV of the target page's newest-first confirmed state changes for the configured vantage, capped at 20; same session access as that page (§6.10.13) |
@@ -1524,6 +1525,25 @@ Auth: bearer. The country rows behind the world view and `world.csv` export (§6
 | `level`, `level_source`, `level_raw` | Optional bounded relative level from the stored ioda-level snapshot, source, and magnitude-formatted raw score; omitted when no level applies |
 
 Rows are ordered by severity rank first, then country code. A fleet with no learned country is an empty list, never an error. A missing or failed feed-overlay or level reader leaves those optional fields off rather than failing the country rows. `503` with `World is not configured on this instance.` when the board source is missing, or `World is temporarily unavailable.` when the snapshot fails; the internal error stays in the log.
+
+### 6.10.38 `GET /api/v1/targets/{id}/vantages` — stable
+
+Auth: bearer. The vantage comparison rows behind the target page's Vantages table and `vantages.csv` export (§6.10.24), as JSON, from the same `TargetVantages` read in reader order. The JSON field names match the CSV columns: `vantage` is the row id, `country` is derived from a pinned vantage id and omitted when no country applies (such as `local`), `measurability` reads as `ok` when the store row has no calibration, `measurability_reason` is omitted when measurable, and `since` is RFC 3339 UTC and omitted when unknown. A known target with no vantage row is an empty list, never an error.
+
+```json
+{
+  "data": [
+    {"vantage": "tor-de", "kind": "socks5", "role": "corroboration", "country": "DE",
+     "state": "blocked", "measurability": "unmeasurable",
+     "measurability_reason": "bot wall", "since": "2026-11-17T12:30:00Z"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+- `GET` and `HEAD` only. Anything else is `405` with `Allow: GET, HEAD`.
+- `404` with `no such target` for an unknown id, a blank id, or an extra path segment.
+- `503` when the target reader is not configured (`Targets are not configured on this instance.`), the target cannot be read (`Targets are temporarily unavailable.`), the vantage reader is not configured (`Vantage comparison is not configured on this instance.`), or the vantage read fails (`Vantage comparison is temporarily unavailable.`). The internal error stays in the log.
 
 ### 6.11 `GET /api/v1/scopes/{scope}` — stable
 
