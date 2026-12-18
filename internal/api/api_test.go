@@ -3641,6 +3641,85 @@ func TestTraceRateLimit(t *testing.T) {
 	}
 }
 
+func TestTracePreflightFailuresDoNotSpendBudget(t *testing.T) {
+	t.Parallel()
+
+	tracer := &fakeTracer{result: probe.TraceResult{
+		Destination: netip.MustParseAddr("203.0.113.10"),
+		Reached:     true,
+	}}
+	resolver := &fakeResolver{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.10")}}
+	targets := traceTargets()
+	h := newTraceHandler(t, targets, tracer, resolver)
+
+	// Method and auth refusals keep their existing behaviour and spend nothing.
+	if rec := do(h, http.MethodGet, "/api/v1/targets/t1/trace", testToken); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d, want 405", rec.Code)
+	}
+	if rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want int
+	}{
+		{"bad target id", "/api/v1/targets/a/b/trace", http.StatusNotFound},
+		{"unknown target", "/api/v1/targets/nope/trace", http.StatusNotFound},
+	} {
+		rec := do(h, http.MethodPost, tc.path, testToken)
+		if rec.Code != tc.want {
+			t.Fatalf("%s: status = %d, want %d", tc.name, rec.Code, tc.want)
+		}
+	}
+
+	targets.err = errors.New("database is locked")
+	rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("target lookup failure status = %d, want 503", rec.Code)
+	}
+	targets.err = nil
+
+	resolver.err = errors.New("nxdomain")
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("resolve error status = %d, want 503", rec.Code)
+	}
+	resolver.err = nil
+	resolver.addrs = nil
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("empty resolve status = %d, want 503", rec.Code)
+	}
+	resolver.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+
+	if tracer.calls != 0 {
+		t.Fatalf("tracer ran %d times during preflight failures, want 0", tracer.calls)
+	}
+
+	for i := 0; i < 10; i++ {
+		rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("run %d after preflight failures: status = %d, body=%s", i+1, rec.Code, rec.Body)
+		}
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
+	}
+
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429 after the ten real runs", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("429 without a Retry-After hint")
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
+	}
+}
+
 func TestTraceRejectsBadRequests(t *testing.T) {
 	t.Parallel()
 
