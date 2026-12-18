@@ -743,6 +743,15 @@ cap, as bearer-authenticated JSON with `time`, `state`, `stage`,
 incident with no archived probes is an empty list, an unknown incident is `404`,
 and an unconfigured or failed incident or archive reader is `503`.
 
+**Implemented, incident feed-corroboration JSON:** `GET /api/v1/incidents/{id}/corroboration`
+returns the same up-to-20 overlapping feed events the incident page renders and
+`corroboration.csv` exports from the same `Corroboration` read with the same
+20-event cap, in the reader's order, as bearer-authenticated JSON with `feed`,
+`evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at`
+(RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, omitted while ongoing). An incident
+with no overlapping event is an empty list, an unknown incident is `404`, and an
+unconfigured or failed incident or corroboration reader is `503`.
+
 **Implemented, incident log CSV:** `GET /incidents.csv` exports the same bounded
 newest-first list the incidents page reads, at most 100 rows, with id,
 opened/closed times, verdict, scope, headline, and the operator annotation as

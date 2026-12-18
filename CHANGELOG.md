@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- An incident's overlapping feed events can now be read as JSON at
+  `GET /api/v1/incidents/{id}/corroboration`. It returns the same up-to-20
+  events behind the incident page's Feed corroboration table and
+  `/incidents/{id}/corroboration.csv` from the same `Corroboration` read, in
+  reader order, with the CSV's fields: `feed`, `evidence`, `kind`, `place`,
+  `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and
+  `ended_at` (RFC 3339 UTC, omitted while ongoing). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an incident with no
+  overlapping event is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident or corroboration reader is `503`.
 - An incident's archived probes can now be read as JSON at
   `GET /api/v1/incidents/{id}/probes`. It returns the same oldest-first probes
   behind the incident page's Probes around the event table and

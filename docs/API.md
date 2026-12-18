@@ -64,6 +64,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/incidents/{id}/timeline` | **implemented** - opened, closed, and annotation milestones in page order; same milestones as the incident page and timeline CSV (§6.8.5) |
 | `GET /api/v1/incidents/{id}/attribution` | **implemented** - the incident's stored ranked attribution rows in rank order; same rows as the incident page and attribution CSV (§6.8.6) |
 | `GET /api/v1/incidents/{id}/probes` | **implemented** - the incident's oldest-first archived probes, capped at 40; same rows as the incident page and probes CSV (§6.8.7) |
+| `GET /api/v1/incidents/{id}/corroboration` | **implemented** - the incident's overlapping feed events in reader order, capped at 20; same rows as the incident page and corroboration CSV (§6.8.8) |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
@@ -681,6 +682,33 @@ Auth: bearer. The oldest-first archived probes the incident page's Probes around
 | `detail` | One-line detail sentence; empty when the observation has none |
 
 An incident with no archived probes is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, `The probe archive is not configured on this instance.` when the archive reader is missing, or `Archived probes are temporarily unavailable.` when the archive read fails; the internal error stays in the log.
+
+### 6.8.8 `GET /api/v1/incidents/{id}/corroboration` — stable
+
+Auth: bearer. The up-to-20 overlapping external feed events the incident page's Feed corroboration table renders and `corroboration.csv` exports (§6.10.20), read through the same `Corroboration` call with the same 20-event cap, in the reader's order. It does not sort the events, widen the incident's overlap window, or read another incident. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {"feed": "statuspage", "evidence": "provider-reported", "kind": "outage",
+     "place": "IR", "severity": 1,
+     "started_at": "2026-11-17T10:00:00Z", "ended_at": "2026-11-17T11:05:00Z"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+| Field | Value |
+|---|---|
+| `feed` | External feed name, for example `ioda`, `statuspage`, or `ris-live` |
+| `evidence` | The page's evidence label: `provider-reported` for `statuspage`, `IP-routing corroboration` for `ris`, `ris-live`, and `ris-live-ws`, and `external corroboration` otherwise |
+| `kind` | Event kind, for example `outage` or `bgp_withdrawal` |
+| `place` | Country code or `AS{asn}` the event names, or `-` when it names neither |
+| `severity` | Stored numeric severity, not the page's two-decimal label |
+| `started_at` | Event start as RFC 3339 UTC |
+| `ended_at` | Event end as RFC 3339 UTC; omitted while the event is ongoing, never the page's `ongoing` word |
+
+An incident with no overlapping event is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, `Feed corroboration is not configured on this instance.` when the corroboration reader is missing, or `Feed corroboration is temporarily unavailable.` when the corroboration read fails; the internal error stays in the log.
 
 ### 6.9 `GET /api/v1/targets` — stable
 
