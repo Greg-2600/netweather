@@ -1027,6 +1027,11 @@ changed between two images without it.
 
 ### Fixed
 
+- Incident annotation, maintenance-window create, and debug-scope create now
+  accept only the media type `application/json`. A parameter such as
+  `charset=utf-8` is still accepted. A missing type, another type, or a
+  prefix such as `application/jsonp` is `415 invalid_argument` before the
+  body is read. Vantage reports use the same check.
 - `POST /api/v1/vantages/{id}/reports` now accepts only one JSON object and
   requires `Content-Type: application/json` (a charset parameter is still
   accepted). A missing or other media type is `415`; unknown fields or

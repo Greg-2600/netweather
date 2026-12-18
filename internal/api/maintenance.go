@@ -92,9 +92,7 @@ func (s *server) handleMaintenanceCreate(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "maintenance windows are not configured")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
-			"Content-Type must be application/json")
+	if !requireJSONContentType(w, r) {
 		return
 	}
 	var req maintenanceRequest

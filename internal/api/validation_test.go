@@ -254,6 +254,105 @@ func TestVantageReportBodyValidation(t *testing.T) {
 	}
 }
 
+// TestActionHandlersRequireExactJSONMediaType pins the shared media-type
+// gate. A body that is not JSON must still be 415 for a rejected type: that
+// status is only possible when the handler refuses the type before decode.
+func TestActionHandlersRequireExactJSONMediaType(t *testing.T) {
+	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", "")
+	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", "")
+
+	media := []struct {
+		name        string
+		contentType string
+		accept      bool
+	}{
+		{name: "application/json", contentType: "application/json", accept: true},
+		{name: "charset parameter", contentType: "application/json; charset=utf-8", accept: true},
+		{name: "missing content type", accept: false},
+		{name: "text/plain", contentType: "text/plain", accept: false},
+		{name: "json prefix", contentType: "application/jsonp", accept: false},
+	}
+
+	handlers := []struct {
+		name     string
+		path     string
+		body     string
+		okStatus int
+		new      func(t *testing.T) (http.Handler, func() bool)
+	}{
+		{
+			name:     "incident annotation",
+			path:     "/api/v1/incidents/inc-1/annotation",
+			body:     `{"annotation":"confirmed"}`,
+			okStatus: http.StatusOK,
+			new: func(t *testing.T) (http.Handler, func() bool) {
+				t.Helper()
+				ann := &fakeAnnotator{}
+				return newAnnotationHandler(t, ann), func() bool { return ann.annotation != "" }
+			},
+		},
+		{
+			name:     "maintenance create",
+			path:     "/api/v1/maintenance",
+			body:     `{"components":"dns","reason":"work","starts_at":"2026-11-28T10:00:00Z","ends_at":"2026-11-28T11:00:00Z"}`,
+			okStatus: http.StatusOK,
+			new: func(t *testing.T) (http.Handler, func() bool) {
+				t.Helper()
+				fake := &fakeMaintenance{}
+				return newMaintenanceHandler(t, fake), func() bool { return len(fake.created) != 0 }
+			},
+		},
+		{
+			name:     "debug scope create",
+			path:     "/api/v1/debug/scopes",
+			body:     `{"target":"chase.com","ttl":"1m"}`,
+			okStatus: http.StatusCreated,
+			new: func(t *testing.T) (http.Handler, func() bool) {
+				t.Helper()
+				scopes := logging.NewScopes("")
+				return newDebugHandler(t, scopes), func() bool { return len(scopes.List()) != 0 }
+			},
+		},
+		{
+			name:     "vantage report",
+			path:     "/api/v1/vantages/remote/reports",
+			body:     `{"probes":[{"TargetID":"t1","VantageID":"remote"}]}`,
+			okStatus: http.StatusOK,
+			new: func(t *testing.T) (http.Handler, func() bool) {
+				t.Helper()
+				rec := &fakeProbeRecorder{}
+				return newVantageHandler(t, rec), func() bool { return len(rec.got) != 0 }
+			},
+		},
+	}
+
+	for _, h := range handlers {
+		for _, mc := range media {
+			t.Run(h.name+"/"+mc.name, func(t *testing.T) {
+				handler, acted := h.new(t)
+				body := h.body
+				if !mc.accept {
+					body = "not-json"
+				}
+				rec := serve(handler, http.MethodPost, h.path, testToken, mc.contentType, body)
+				if mc.accept {
+					if rec.Code != h.okStatus {
+						t.Fatalf("status = %d, want %d (body %q)", rec.Code, h.okStatus, rec.Body.String())
+					}
+					if !acted() {
+						t.Fatal("accepted media type did not reach the action")
+					}
+					return
+				}
+				assertJSONError(t, rec, http.StatusUnsupportedMediaType, api.CodeInvalidArgument)
+				if acted() {
+					t.Fatal("rejected media type reached the action")
+				}
+			})
+		}
+	}
+}
+
 func TestInvalidResourceIDsRejected(t *testing.T) {
 	cases := []struct {
 		name        string

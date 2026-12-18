@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 )
 
@@ -94,6 +95,21 @@ const maxActionBody = 8 << 10
 // errBodyTooLarge is returned when a request body exceeds the handler's cap.
 // Handlers map it to payload_too_large rather than a generic parse error.
 var errBodyTooLarge = errors.New("request body too large")
+
+// requireJSONContentType accepts only the media type application/json.
+// Parameters such as charset are allowed. A missing header, a value
+// mime.ParseMediaType cannot parse, or any other type (including a prefix
+// such as application/jsonp) is 415 invalid_argument, and the body is left
+// unread. false means that response is already written.
+func requireJSONContentType(w http.ResponseWriter, r *http.Request) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
+			"Content-Type must be application/json")
+		return false
+	}
+	return true
+}
 
 // decodeJSONBody reads at most limit bytes, then decodes exactly one JSON
 // object with unknown fields rejected. Reading first (rather than decoding a
