@@ -14,20 +14,23 @@ queue above)
 > incident feed corroboration (#311), and incident affected targets (#312).
 > The incident annotation-history item still needs an owner-approved additive
 > migration and stays deferred to section 4. No status row is left marked in
-> flight. This snapshot repopulates the ready queue below with five small
-> candidates verified against `origin/main` and the open PRs/issues. It is a
-> snapshot: check `gh pr list --state open` before claiming a row, and remove a
-> row from the queue when its PR merges.
+> flight. This snapshot repopulates the ready queue below with five basics-first
+> items verified against `origin/main` and the open PRs/issues: input validation
+> and correctness, page-template error handling, handler error-path tests, and
+> stale setup/runbook docs. The earlier pagination and export candidates are
+> deferred until those basics are done. It is a snapshot: check
+> `gh pr list --state open` before claiming a row, and remove a row from the
+> queue when its PR merges.
 
 ## Next (ready to pick)
 
 | Item | Why | Done when |
 |---|---|---|
-| Target list cursor pagination | `GET /api/v1/targets` returns the whole filtered fleet with no `limit` or `cursor`, so a 1,000+ target instance has no bounded way to walk the list, while `docs/API.md` §5 says list cursors land on the remaining list endpoints. | `GET /api/v1/targets` accepts optional `limit` (1-500) and an opaque `cursor`; without `limit` the full filtered fleet stays in source order with no `next_cursor`, while a paged request applies the existing filters first, orders by target id, returns at most `limit` rows with `meta.next_cursor` only when more remain, and walks to the last page without duplicates or gaps; malformed `limit` or `cursor` is `400 invalid_argument`, an unconfigured or failed source is `503`, and offline tests cover the page walk, filters, exact tail, malformed cursor, `HEAD`, and auth. |
-| Board CSV link preserves filters | `GET /board.csv` applies the board's `focus`, `country`, and `region` filters, but the board page always links `/board.csv`, so a filtered view downloads the whole fleet instead of the rows on screen. | The board export link carries the active `focus=problems`, `country=...`, and `region=...` parameters (and remains `/board.csv` with no query when unfiltered) so the downloaded rows match the filtered board; offline page tests pin the unfiltered and filtered hrefs and confirm the linked query round-trips through the CSV handler. |
-| Incidents `open` query validation | `GET /api/v1/incidents?open=...` treats only the exact string `true` as open, so `open=1`, `open=TRUE`, or a typo silently returns the full incident log instead of a client error. | `GET /api/v1/incidents` accepts a non-empty `open` value only as `true` or `false` (absent still means `false`) and returns `400 invalid_argument` for any other value before reading incidents; offline tests cover absent, `true`, `false`, rejected spellings, unconfigured and failed readers, plus unchanged `HEAD` and auth behaviour. |
-| Board DNS-divergence CSV | The board's collapsed DNS divergence strip reads up to 10 recent `dns_divergence` verdicts from `RecentDNSDivergences`, but there is no link or export route, so operators cannot download the advisory evidence the page shows. | `GET /board/dns.csv` downloads the same newest-first up-to-10 records the strip reads, in reader order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `target_id`, `host`, `verdict`, `confidence`, `detail`, and `resolvers`, linked from the strip; it uses the board's session access, no record is the header alone, a missing reader or failed read is `503` without writing a CSV, and offline tests cover order, the 10-row cap, empty, missing and failed reader, `HEAD`, method, and session gate. |
-| Anomaly list cursor pagination | `GET /api/v1/anomalies` only accepts `limit` up to 200 and has no cursor, so detector history older than the newest page cannot be walked even though `docs/API.md` §5 names the remaining list endpoints as the next cursor users. | `GET /api/v1/anomalies` accepts an optional opaque `cursor` and returns `meta.next_cursor` while more rows exist, keyed on the existing newest-first `(ts, id)` order so inserts cannot shift pages; a malformed cursor is `400 invalid_argument`, a reader without paging answers `501 not_implemented` when a cursor is supplied instead of repeating page one, and offline store and API tests cover the page walk, exact tail, malformed cursor, `limit` bounds, `HEAD`, and auth. |
+| Incidents `open` query validation | `GET /api/v1/incidents?open=...` only checks `q.Get("open") == "true"` in `internal/api/api.go` `handleIncidents`, so `open=1`, `open=TRUE`, or a typo silently returns the full incident log instead of a client error. | `GET /api/v1/incidents` accepts a non-empty `open` value only as `true` or `false` (absent still means `false`) and returns `400 invalid_argument` for any other value before reading incidents; offline tests cover absent, `true`, `false`, rejected spellings, unconfigured and failed readers, plus unchanged `HEAD` and auth behaviour. |
+| Board CSV link preserves filters | `GET /board.csv` applies the board's `focus`, `country`, and `region` filters in `internal/web/board_csv.go` `handleBoardCSV` via `boardParamsFrom`, but `internal/web/templates/board.html` always links `/board.csv`, so a filtered view downloads the whole fleet instead of the rows on screen. | The board export link carries the active `focus=problems`, `country=...`, and `region=...` parameters (and remains `/board.csv` with no query when unfiltered) so the downloaded rows match the filtered board; offline page tests pin the unfiltered and filtered hrefs and confirm the linked query round-trips through the CSV handler. |
+| Buffered page templates return 500 on render failure | `internal/web/server.go` `handleBoard` and `handleMap`, plus the other full-page renderers in `server.go`, `atlas.go`, and `trace.go`, discard the error from `s.tmpl.ExecuteTemplate` with `_ =`, unlike `handleCoverage` at `server.go:3530`; a render failure can therefore ship a partial 200 response with no `template_failed` log or 500 status. | All full-page renderers write into a buffer first, log `event=template_failed` with the template name and request id, and return the generic 500 error page if execution fails; an offline test injects a template that errors during execution and asserts a 500 response with no partial 200 body plus the log line, while existing page tests keep passing. |
+| Icon, logo, and flag handler error-path tests | `internal/web/icons.go` `handleIcon` and `internal/web/logos.go` `handleLogo` tests cover happy paths, unknown ids, traversal, and session, but not method 405 with `Allow`, nil `Source` 503, target-lookup failure 503, or the `CachedLogo` read-error fallback at `logos.go:43`; `internal/web/flags.go` `handleFlag` has no method-refusal test. | Offline table-driven tests cover GET, HEAD, and POST refusal with `Allow: GET, HEAD` for icon, logo, and flag, nil source and failing target lookup for icon and logo, and a cached-logo read error that logs and falls back to the generated SVG, without shared-server or network setup. |
+| Stale setup and soak-runbook references | `CONTRIBUTING.md:75` still summarizes the coverage gates as "everything else 70%" while the enforced floors in `docs/QUALITY.md` §7 and `internal/devtool/main.go` range from 15% to 95% plus the 87% library total; `docs/SOAK.md:45` says to read `dropped` and `write_errors` from `GET /api/v1/meta`, but `metaResponse` at `internal/api/api.go:574` has neither field — the counters are on `/diagnostics` at `internal/web/server.go:4740` and logged as `event=log_dropped` (`docs/LOGGING.md` §9). | `CONTRIBUTING.md` points at `docs/QUALITY.md` §7 instead of duplicating stale floors, `docs/SOAK.md`'s recipe and pass criteria name `/diagnostics` (or `event=log_dropped`) for the two counters instead of `/api/v1/meta`, and offline markdownlint plus a grep/doc check find no stale `/api/v1/meta` counter instruction. |
 
 ---
 
@@ -69,9 +72,11 @@ API, the incident attribution JSON API, the incident archived-probes JSON API,
 the incident feed-corroboration JSON API, and the incident affected-targets JSON
 API; the incident annotation history migration item remains deferred to section
 4 pending owner approval. After the 2026-12-17 audit against `origin/main`, the
-ready queue is repopulated below with target-list cursor pagination, the board
-CSV filter link, incidents `open` validation, the board DNS-divergence CSV, and
-anomaly-list cursor pagination.
+ready queue is repopulated below with five basics-first items: incidents `open`
+query validation, the board CSV filter link, buffered page-template error
+handling, icon/logo/flag handler error-path tests, and stale setup/runbook
+references. Pagination and export candidates stay out of the queue until those
+basics are done.
 
 Verified on the current project tree:
 
