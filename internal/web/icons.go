@@ -54,19 +54,7 @@ func (s *server) handleIcon(w http.ResponseWriter, r *http.Request) {
 // snapshot. Both paths validate against the live board, so a deleted target
 // still becomes a 404 instead of a stale asset.
 func (s *server) lookupTarget(ctx context.Context, id string) (board.Target, bool, error) {
-	if lookup, ok := s.deps.Source.(board.Lookup); ok {
-		return lookup.LookupTarget(ctx, id)
-	}
-	targets, err := s.deps.Source.Snapshot(ctx)
-	if err != nil {
-		return board.Target{}, false, err
-	}
-	for _, t := range targets {
-		if t.ID == id {
-			return t, true, nil
-		}
-	}
-	return board.Target{}, false, nil
+	return board.LookupTargetByID(ctx, s.deps.Source, id)
 }
 
 // serveTargetIcon writes the generated mark for one target. The icon is stable

@@ -13,20 +13,18 @@ queue above)
 > provenance JSON API, the US hub endpoint JSON API, the target vantages JSON
 > API, the sector and country group daily history JSON API, the corridor
 > 24-hour history JSON API, the feed status JSON API, the incident attribution
-> JSON API, the incident archived-probes JSON API, and the incident
-> feed-corroboration JSON API have shipped, so the ready queue now holds one
-> small no-schema incident panel JSON parity read over data the incident page
-> and CSV exports already show. The incident annotation-history item still
-> needs an owner-approved additive migration and stays deferred to section 4. No
-> status row is left marked in flight. This list is a snapshot: check
-> `gh pr list --state open` before claiming a row, and remove a row from the
-> queue when its PR merges.
+> JSON API, the incident archived-probes JSON API, the incident
+> feed-corroboration JSON API, and the incident affected-targets JSON API have
+> shipped, so the ready queue is empty. The incident annotation-history item
+> still needs an owner-approved additive migration and stays deferred to
+> section 4. No status row is left marked in flight. This list is a snapshot:
+> check `gh pr list --state open` before claiming a row, and remove a row from
+> the queue when its PR merges.
 
 ## Next (ready to pick)
 
-| Item | Why | Done when |
-|---|---|---|
-| Incident affected-targets JSON API | The incident page and `targets.csv` show affected targets and last-seen-up times, but the API only exposes target ids inside the full incident detail. | `GET /api/v1/incidents/{id}/targets` returns the same affected targets in reader order as bearer-authenticated JSON with `id`, `label` (the page's `Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC, omitted when no timer is shown) from the same point lookups as the page and CSV; offline tests cover order, empty, unknown incident, lookup fallback, `HEAD`, and auth. |
+No item is ready to pick right now; the incident annotation-history item remains
+deferred to section 4 pending owner approval.
 
 ---
 
@@ -65,10 +63,9 @@ world country summary JSON API, the sector and country group daily history JSON
 API, the target provenance JSON API, the US hub endpoint JSON API, the target
 vantages JSON API, the corridor 24-hour history JSON API, the feed status JSON
 API, the incident attribution JSON API, the incident archived-probes JSON API,
-and the incident feed-corroboration JSON API, leaving the incident
-affected-targets JSON candidate above in the ready queue; the incident
-annotation history migration item remains deferred to section 4 pending owner
-approval.
+the incident feed-corroboration JSON API, and the incident affected-targets JSON
+API, leaving the ready queue empty; the incident annotation history migration
+item remains deferred to section 4 pending owner approval.
 
 Verified on the current project tree:
 
@@ -86,7 +83,7 @@ pacing/ramp, confirmation rules, SQLite storage with retention and rollups,
 baseline/anomaly detection, incidents with attribution, sectors/ASN/country
 views, coverage, corridors, IHI, SSE with replay, the documented v1 API, auth
 and browser hardening, feeds and enrichment (IODA, Radar, Statuspage, AWS, GCP,
-Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident attribution JSON API, incident archived-probes JSON API, incident feed-corroboration CSV and JSON API, incident affected-targets CSV, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages JSON API and CSV, board snapshot
+Azure, Atlas, RIS Live), incident timelines and incident log CSV, incident archived-probes CSV, incident attribution CSV, incident attribution JSON API, incident archived-probes JSON API, incident feed-corroboration CSV and JSON API, incident affected-targets CSV and JSON API, incident timeline CSV, incident timeline JSON API, target feed-corroboration JSON API and CSV, target provider-status JSON API and CSV, target Why JSON API and CSV, target provenance JSON API and CSV, target vantages JSON API and CSV, board snapshot
 CSV, maintenance window CSV, target planned-maintenance CSV, feed event log CSV, feed status JSON API and CSV, world country summary CSV and JSON API,
 CSV export links on the board, world, incidents, and feeds pages,
 coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
@@ -338,6 +335,7 @@ record without a separate status-page service or schema migration.
 | Incident feed-corroboration CSV | **Implemented:** `GET /incidents/{id}/corroboration.csv` downloads the same up-to-20 overlapping feed events the incident page reads from `Corroboration`, in the page's order, as RFC 4180 CSV with `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, empty while ongoing), linked beside the Feed corroboration table. It uses the incident page's session access; no overlapping event is the header alone, an unknown incident is `404`, and a missing or failed incident or corroboration reader is `503` |
 | Incident feed-corroboration JSON API | **Implemented:** `GET /api/v1/incidents/{id}/corroboration` returns the same up-to-20 overlapping feed events the incident page and `corroboration.csv` show, in reader order, from the same `Corroboration` read and 20-event cap, as bearer-authenticated JSON with `feed`, `evidence`, `kind`, `place`, `severity`, `started_at`, and `ended_at` (omitted while ongoing). An incident with no overlapping event is an empty list, an unknown incident is `404`, and an unconfigured or failed incident or corroboration reader is `503` |
 | Incident affected-targets CSV | **Implemented:** `GET /incidents/{id}/targets.csv` downloads the same affected targets the incident page lists from `IncidentByID`, in the reader's order, with `id`, `label` (the page's `Name (host)` point-lookup label, or the raw id when the target cannot be read), and `last_up` (RFC 3339 UTC against the page's last-seen-up timer, empty when no timer is shown), as RFC 4180 CSV linked beside the Affected targets list. It uses the incident page's session access; no targets is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
+| Incident affected-targets JSON API | **Implemented:** `GET /api/v1/incidents/{id}/targets` returns the same affected targets the incident page and `targets.csv` show, in reader order, from the same `IncidentByID` read and shared point-lookup builder, as bearer-authenticated JSON with `id`, `label` (the page's `Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC against the page's last-seen-up timer, omitted when no timer is shown). An incident with no affected targets is an empty list, an unknown incident is `404`, and an unconfigured or failed incident reader is `503` |
 | Incident timeline CSV | **Implemented:** `GET /incidents/{id}/timeline.csv` downloads the same opened, closed, and operator-annotation milestones the incident page renders, in page order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, and `text`, linked beside the Timeline. It uses the incident page's session access; an empty timeline is the header alone, an unknown incident is `404`, and a missing or failed incident reader is `503` |
 | Incident timeline JSON API | **Implemented:** `GET /api/v1/incidents/{id}/timeline` returns the same opened, closed, and operator-annotation milestones in page order as a bearer-authenticated JSON list with `time` (RFC 3339 UTC), `state`, and `text`, from one shared builder with the page and CSV. The annotation text stays on the incident object; an unknown incident is `404`, and an unconfigured or failed reader is `503` |
 | Incident annotation history | **Later:** a second annotation currently replaces the first, so the earlier ground truth is lost. An append-only history needs an owner-approved additive migration before it can be queued |

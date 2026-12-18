@@ -10,6 +10,16 @@ changed between two images without it.
 
 ### Added
 
+- An incident's affected targets can now be read as JSON at
+  `GET /api/v1/incidents/{id}/targets`. It returns the same targets behind the
+  incident page's Affected targets list and
+  `/incidents/{id}/targets.csv` from the same `IncidentByID` read and
+  point-lookup builder, in reader order, with `id`, `label` (the page's
+  `Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC,
+  omitted when no last-seen-up timer is shown). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an incident with no
+  affected targets is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident reader is `503`.
 - An incident's overlapping feed events can now be read as JSON at
   `GET /api/v1/incidents/{id}/corroboration`. It returns the same up-to-20
   events behind the incident page's Feed corroboration table and

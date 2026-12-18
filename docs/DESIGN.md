@@ -752,6 +752,15 @@ returns the same up-to-20 overlapping feed events the incident page renders and
 with no overlapping event is an empty list, an unknown incident is `404`, and an
 unconfigured or failed incident or corroboration reader is `503`.
 
+**Implemented, incident affected-targets JSON:** `GET /api/v1/incidents/{id}/targets`
+returns the same affected targets the incident page lists and `targets.csv`
+exports from the same `IncidentByID` read and shared point-lookup builder, in
+reader order, as bearer-authenticated JSON with `id`, `label` (the page's
+`Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC against the
+page's last-seen-up timer, omitted when no timer is shown). An incident with no
+affected targets is an empty list, an unknown incident is `404`, and an
+unconfigured or failed incident reader is `503`.
+
 **Implemented, incident log CSV:** `GET /incidents.csv` exports the same bounded
 newest-first list the incidents page reads, at most 100 rows, with id,
 opened/closed times, verdict, scope, headline, and the operator annotation as
