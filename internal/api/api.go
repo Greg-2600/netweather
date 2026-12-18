@@ -781,6 +781,9 @@ func (s *server) handleTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "state", "class", "sector", "country") {
+		return
+	}
 	q := r.URL.Query()
 	stateFilter := strings.ToLower(strings.TrimSpace(q.Get("state")))
 	if stateFilter != "" && !validState(stateFilter) {
@@ -1262,6 +1265,9 @@ func (s *server) serveProbes(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 20, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -1425,6 +1431,9 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit", "open", "cursor") {
+		return
+	}
 	q := r.URL.Query()
 	limit, err := parseLimit(q.Get("limit"), 50, 200)
 	if err != nil {
@@ -1697,6 +1706,9 @@ func (s *server) serveSeries(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "resolution", "from", "to") {
+		return
+	}
 	q := r.URL.Query()
 	resolution := q.Get("resolution")
 	if resolution == "" {
@@ -1817,6 +1829,9 @@ func (s *server) handleScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "value") {
+		return
+	}
 	value := strings.TrimSpace(r.URL.Query().Get("value"))
 	if scope != "global" && value == "" {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, "value is required for this scope")
@@ -1921,6 +1936,9 @@ func (s *server) handleAnomalies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -2129,6 +2147,9 @@ func (s *server) handleCoverageHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "scope", "value", "days") {
+		return
+	}
 	q := r.URL.Query()
 	scope := strings.TrimSpace(q.Get("scope"))
 	if scope == "" {
@@ -2206,6 +2227,9 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "format", "from", "to") {
+		return
+	}
 	q := r.URL.Query()
 	format := q.Get("format")
 	if format == "" {
@@ -2622,6 +2646,9 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -2833,6 +2860,9 @@ type logRecord struct {
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if !rejectRepeatedQuery(w, r, "level", "since", "limit", "target") {
+		return
+	}
 	q := r.URL.Query()
 
 	minLevel, err := parseLevel(q.Get("level"))
@@ -2881,6 +2911,22 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeData(w, r, out, &Meta{Count: len(out), Limit: limit})
+}
+
+// rejectRepeatedQuery writes a 400 and returns false when any recognized
+// query parameter appears more than once. url.Values.Get would otherwise pick
+// the first value, making limits, filters, and windows ambiguous. Unknown
+// parameters stay ignored for forward compatibility.
+func rejectRepeatedQuery(w http.ResponseWriter, r *http.Request, names ...string) bool {
+	q := r.URL.Query()
+	for _, name := range names {
+		if len(q[name]) > 1 {
+			writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
+				"query parameter "+name+" must not be repeated")
+			return false
+		}
+	}
+	return true
 }
 
 func parseLevel(s string) (slog.Level, error) {

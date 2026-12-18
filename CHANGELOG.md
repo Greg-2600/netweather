@@ -839,6 +839,13 @@ changed between two images without it.
 
 ### Changed
 
+- API endpoints with recognized query parameters now reject repeated values
+  (`limit`, `cursor`, `open`, `format`, `from`, `to`, `days`, `value`, and the
+  other documented filters and selectors) with `400 invalid_argument` before a
+  reader or exporter runs, instead of `url.Values.Get` quietly picking the first
+  value. Unknown query parameters are still ignored, including when repeated.
+  Offline table-driven tests cover every recognized endpoint parameter and pin
+  unknown-parameter compatibility.
 - The UI event stream's watcher-less heartbeat interval is injectable and still
   defaults to 15 seconds, so a deployment that leaves it unset keeps the same
   proxy keepalive. With no board watcher, `GET /events` sends `retry: 3000`

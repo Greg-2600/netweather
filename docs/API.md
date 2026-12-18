@@ -113,6 +113,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | Null handling | Absent means "not applicable"; `null` means "known to be unset" |
 | Trailing slashes | Not accepted |
 | Unknown query parameters | Ignored (forward compatibility) |
+| Repeated recognized query parameters | Rejected before reads with `400 invalid_argument` |
 | Unknown body fields | Rejected on writes (`invalid_argument`) |
 
 ### Versioning
