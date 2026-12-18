@@ -170,5 +170,5 @@ func (s *server) handleAtlas(w http.ResponseWriter, r *http.Request) {
 	view.Board.Version = view.Version
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "atlas.html", view)
+	s.renderPage(w, r, http.StatusOK, "atlas.html", view)
 }
