@@ -1854,6 +1854,7 @@ Auth: bearer. Streams observations for a time range. Nothing is buffered: the st
 
 - `Content-Disposition` is set so a browser downloads rather than renders.
 - A window longer than 31 days is `400`. The CLI has no such cap because an operator can wait; a client cannot.
+- A repeated `format` parameter is `400` rather than taking the first value.
 - CSV columns are stable: `target_id, host, vantage, ts, state, stage, error_class, http_status, latency_ms, confidence, detail`.
 - The JSONL form carries the same fields with those names as object keys, one object per line.
 - If the stream fails mid-way the status is already `200`; the failure is logged with `event=export_failed`. A client must treat a truncated file as truncated, not as complete.

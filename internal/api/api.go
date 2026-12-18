@@ -2207,6 +2207,10 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
+	if len(q["format"]) > 1 {
+		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, "format must not be repeated")
+		return
+	}
 	format := q.Get("format")
 	if format == "" {
 		format = "csv"
