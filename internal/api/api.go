@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/netip"
 	"os"
@@ -1034,12 +1033,7 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 		return
 	}
 
-	// Match the media type exactly. A prefix check would accept
-	// application/jsonfoo; parameters such as charset stay allowed.
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
-			"Content-Type must be application/json")
+	if !requireJSONContentType(w, r) {
 		return
 	}
 
@@ -1548,9 +1542,7 @@ func (s *server) handleIncidentAnnotation(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "annotation is not configured")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
-			"Content-Type must be application/json")
+	if !requireJSONContentType(w, r) {
 		return
 	}
 
@@ -2713,8 +2705,7 @@ func (s *server) handleDebugScopes(w http.ResponseWriter, r *http.Request) {
 		writeData(w, r, list, &Meta{Count: len(list)})
 
 	case http.MethodPost:
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-			writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument, "Content-Type must be application/json")
+		if !requireJSONContentType(w, r) {
 			return
 		}
 

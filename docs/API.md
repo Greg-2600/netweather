@@ -516,7 +516,7 @@ Auth: bearer. `Content-Type: application/json`. Records what actually happened. 
 - A second call replaces the previous annotation: the incident keeps the latest ground truth, not a history.
 - The response carries the incident `id`, the stored `annotation`, and `annotated_at`.
 - `404` for an unknown id. The write is never silently discarded.
-- `415` unless the body is JSON; `400` on unknown fields or malformed JSON.
+- `415 invalid_argument` unless `Content-Type` is exactly `application/json`. A parameter such as `charset` is accepted. A missing type, another type, or a prefix such as `application/jsonp` is rejected before the body is read. `400` on unknown fields or malformed JSON.
 - The UI's incident page posts the same value through a CSRF-checked form.
 
 ### 6.8.2 Maintenance windows — stable
@@ -543,7 +543,7 @@ means the store is not wired or cannot answer.
 `POST /api/v1/maintenance` takes the same fields as a JSON body with RFC3339
 timestamps. `components` and `reason` are required after trimming, at most 200
 and 500 characters; `ends_at` must be after `starts_at` and within 30 days.
-Unknown fields, a non-JSON body, and an out-of-range window are rejected.
+`Content-Type` must be exactly `application/json` (a charset parameter is accepted); any other media type is `415` before the body is read. Unknown fields, a non-JSON body, and an out-of-range window are rejected.
 Creation answers with the stored `id` and the submitted fields, `state: "planned"`.
 
 `POST /api/v1/maintenance/{id}/complete` marks the window complete with the
@@ -2008,6 +2008,7 @@ Auth: bearer. Time-boxed verbose logging for one target, component, vantage, or 
  "level": "trace", "ttl": "10m"}
 ```
 
+- `Content-Type` must be exactly `application/json`. A parameter such as `charset` is accepted. Anything else is `415` before the body is read.
 - At least one of `target`, `vantage`, `component`, or `error_class` is required.
 - `level` is `debug` (default) or `trace`. A `debug` scope admits `DEBUG` and more severe records; a `trace` scope additionally admits `TRACE`.
 - `ttl` is required and capped at 1 hour. There is no "forever".
@@ -2205,7 +2206,7 @@ All action endpoints are **implemented**: the debug scopes in §6.19, the tracer
 - Optional: a request without a key acts normally. The header is a retry contract, not a second authentication factor.
 - Cached outcomes are `< 500` only. A 5xx is transient and a retry may succeed, so it is never replayed.
 - The window is 24 hours, in memory, capped at 4096 entries. A restart forgets keys; the docs say so rather than implying durability.
-- Keys over 128 characters are `400`. `Content-Type: application/json` is required by the action handlers that take a body.
+- Keys over 128 characters are `400`. Action handlers that read a JSON body require `Content-Type` to be exactly `application/json`. A parameter such as `charset` is accepted. A missing type, another type, or a prefix such as `application/jsonp` is `415 invalid_argument` before the body is read.
 
 ### 7.4 `/metrics`
 
