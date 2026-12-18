@@ -2198,6 +2198,15 @@ var exportHeader = []string{
 	"error_class", "http_status", "latency_ms", "confidence", "detail",
 }
 
+// exportStatusTrailer is the machine-detectable completion signal for a
+// streaming export (docs/API.md §6.16). It is sent as an HTTP trailer because
+// the status line and headers are already committed before the first row.
+const (
+	exportStatusTrailer    = "X-Netweather-Export-Status"
+	exportStatusComplete   = "complete"
+	exportStatusIncomplete = "incomplete"
+)
+
 // handleExport streams observations for a time range as CSV or JSONL. Nothing
 // is buffered: the store calls back one row at a time.
 func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
@@ -2249,15 +2258,30 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 
 	switch format {
 	case "csv":
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="netweather-probes.csv"`)
-		w.WriteHeader(http.StatusOK)
+		s.streamExportCSV(w, r, from, to)
+	case "jsonl":
+		s.streamExportJSONL(w, r, from, to)
+	}
+}
 
-		cw := csv.NewWriter(w)
-		if err := cw.Write(exportHeader); err != nil {
-			return
-		}
-		err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+func (s *server) streamExportCSV(w http.ResponseWriter, r *http.Request, from, to time.Time) {
+	startExport(w, "text/csv; charset=utf-8", `attachment; filename="netweather-probes.csv"`)
+	if err := r.Context().Err(); err != nil {
+		s.finishExport(w, r, err)
+		return
+	}
+
+	cw := csv.NewWriter(w)
+	err := cw.Write(exportHeader)
+	if err == nil {
+		cw.Flush()
+		err = cw.Error()
+	}
+	if err == nil {
+		err = s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
 			if err := cw.Write(exportRow(row)); err != nil {
 				return err
 			}
@@ -2266,25 +2290,60 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 			return cw.Error()
 		})
 		cw.Flush()
-		if err != nil {
-			s.deps.Logger.Warn("export failed mid-stream",
-				"event", "export_failed", "component", "http", "error", err)
-		}
-
-	case "jsonl":
-		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="netweather-probes.jsonl"`)
-		w.WriteHeader(http.StatusOK)
-
-		enc := json.NewEncoder(w)
-		err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
-			return enc.Encode(exportObject(row))
-		})
-		if err != nil {
-			s.deps.Logger.Warn("export failed mid-stream",
-				"event", "export_failed", "component", "http", "error", err)
+		if err == nil {
+			err = cw.Error()
 		}
 	}
+	if err == nil {
+		err = r.Context().Err()
+	}
+	s.finishExport(w, r, err)
+}
+
+func (s *server) streamExportJSONL(w http.ResponseWriter, r *http.Request, from, to time.Time) {
+	startExport(w, "application/x-ndjson; charset=utf-8", `attachment; filename="netweather-probes.jsonl"`)
+	if err := r.Context().Err(); err != nil {
+		s.finishExport(w, r, err)
+		return
+	}
+
+	enc := json.NewEncoder(w)
+	err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		return enc.Encode(exportObject(row))
+	})
+	if err == nil {
+		err = r.Context().Err()
+	}
+	s.finishExport(w, r, err)
+}
+
+// startExport declares the status trailer and commits the response headers.
+// Flushing here makes the trailer reliable even when the exporter fails before
+// the first row and a middleware would otherwise delay WriteHeader.
+func startExport(w http.ResponseWriter, contentType, disposition string) {
+	h := w.Header()
+	h.Set("Trailer", exportStatusTrailer)
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", disposition)
+	w.WriteHeader(http.StatusOK)
+	_ = http.NewResponseController(w).Flush()
+}
+
+func (s *server) finishExport(w http.ResponseWriter, r *http.Request, err error) {
+	if err == nil {
+		w.Header().Set(exportStatusTrailer, exportStatusComplete)
+		return
+	}
+	w.Header().Set(exportStatusTrailer, exportStatusIncomplete)
+	s.deps.Logger.Warn("export failed mid-stream",
+		"event", "export_failed",
+		"component", "http",
+		"request_id", requestIDFrom(r),
+		"error", err,
+	)
 }
 
 func exportRow(row store.ExportRow) []string {
