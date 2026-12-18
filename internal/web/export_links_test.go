@@ -1,7 +1,9 @@
 package web //nolint:testpackage // page tests use the existing handler fixtures
 
 import (
+	"html"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +83,96 @@ func TestCSVExportLinksOnPages(t *testing.T) {
 			}
 			if !strings.Contains(page, tc.wantLink) {
 				t.Fatalf("GET %s is missing %q", tc.path, tc.wantLink)
+			}
+		})
+	}
+}
+
+// TestBoardCSVLinkPreservesFilters pins the board export link to the active
+// focus, country, and region selection, and follows the rendered link back
+// through the CSV handler to confirm the downloaded rows match the board.
+func TestBoardCSVLinkPreservesFilters(t *testing.T) {
+	t.Parallel()
+
+	ts := boardCSVServer(t, "", boardCSVFixture())
+	client := historyClient(t, true)
+	linkRE := regexp.MustCompile(`data-testid="board-csv" href="([^"]+)"`)
+
+	cases := []struct {
+		name     string
+		path     string
+		wantHref string
+		wantIDs  []string
+	}{
+		{
+			name:     "unfiltered",
+			path:     "/board",
+			wantHref: "/board.csv",
+			wantIDs:  []string{"z-down", "a-up", "m-blocked", "k-degraded"},
+		},
+		{
+			name:     "layout only stays plain",
+			path:     "/board?group=cdn&density=comfortable",
+			wantHref: "/board.csv",
+			wantIDs:  []string{"z-down", "a-up", "m-blocked", "k-degraded"},
+		},
+		{
+			name:     "focus",
+			path:     "/board?focus=problems",
+			wantHref: "/board.csv?focus=problems",
+			wantIDs:  []string{"z-down", "k-degraded"},
+		},
+		{
+			name:     "country",
+			path:     "/board?country=de",
+			wantHref: "/board.csv?country=DE",
+			wantIDs:  []string{"a-up"},
+		},
+		{
+			name:     "region",
+			path:     "/board?region=europe",
+			wantHref: "/board.csv?region=Europe",
+			wantIDs:  []string{"a-up", "k-degraded"},
+		},
+		{
+			name:     "all filters",
+			path:     "/board?group=cdn&density=comfortable&focus=problems&country=fr&region=europe",
+			wantHref: "/board.csv?focus=problems&country=FR&region=Europe",
+			wantIDs:  []string{"k-degraded"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, page := historyGet(t, client, ts.URL+tc.path) //nolint:bodyclose // historyBody closes it
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s = %d", tc.path, resp.StatusCode)
+			}
+
+			match := linkRE.FindStringSubmatch(page)
+			if len(match) != 2 {
+				t.Fatalf("GET %s has no board CSV link", tc.path)
+			}
+			rawHref := html.UnescapeString(match[1])
+			if rawHref != tc.wantHref {
+				t.Fatalf("GET %s CSV href = %q, want %q", tc.path, rawHref, tc.wantHref)
+			}
+			wantLink := `<a data-testid="board-csv" href="` + html.EscapeString(tc.wantHref) + `">Download the board snapshot (CSV)</a>`
+			if !strings.Contains(page, wantLink) {
+				t.Fatalf("GET %s is missing %q", tc.path, wantLink)
+			}
+
+			csvResp, body := historyGet(t, client, ts.URL+rawHref) //nolint:bodyclose // historyBody closes it
+			if csvResp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s = %d\n%s", rawHref, csvResp.StatusCode, body)
+			}
+			rows := readBoardCSV(t, body)
+			var got []string
+			for _, row := range rows[1:] {
+				got = append(got, row[0])
+			}
+			if strings.Join(got, ",") != strings.Join(tc.wantIDs, ",") {
+				t.Fatalf("GET %s ids = %v, want %v", rawHref, got, tc.wantIDs)
 			}
 		})
 	}
