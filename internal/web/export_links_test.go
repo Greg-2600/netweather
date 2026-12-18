@@ -123,6 +123,12 @@ func TestBoardCSVLinkPreservesFilters(t *testing.T) {
 			wantIDs:  []string{"z-down", "k-degraded"},
 		},
 		{
+			name:     "focus alias canonicalises",
+			path:     "/board?focus=problem",
+			wantHref: "/board.csv?focus=problems",
+			wantIDs:  []string{"z-down", "k-degraded"},
+		},
+		{
 			name:     "country",
 			path:     "/board?country=de",
 			wantHref: "/board.csv?country=DE",
@@ -133,6 +139,12 @@ func TestBoardCSVLinkPreservesFilters(t *testing.T) {
 			path:     "/board?region=europe",
 			wantHref: "/board.csv?region=Europe",
 			wantIDs:  []string{"a-up", "k-degraded"},
+		},
+		{
+			name:     "compact region encodes and round-trips",
+			path:     "/board?region=north-america",
+			wantHref: "/board.csv?region=North+America",
+			wantIDs:  []string{"z-down"},
 		},
 		{
 			name:     "all filters",
@@ -157,8 +169,8 @@ func TestBoardCSVLinkPreservesFilters(t *testing.T) {
 			if rawHref != tc.wantHref {
 				t.Fatalf("GET %s CSV href = %q, want %q", tc.path, rawHref, tc.wantHref)
 			}
-			wantLink := `<a data-testid="board-csv" href="` + html.EscapeString(tc.wantHref) + `">Download the board snapshot (CSV)</a>`
-			if !strings.Contains(page, wantLink) {
+			wantLink := `<a data-testid="board-csv" href="` + tc.wantHref + `">Download the board snapshot (CSV)</a>`
+			if !strings.Contains(html.UnescapeString(page), wantLink) {
 				t.Fatalf("GET %s is missing %q", tc.path, wantLink)
 			}
 
