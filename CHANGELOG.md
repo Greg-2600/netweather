@@ -839,6 +839,11 @@ changed between two images without it.
 
 ### Changed
 
+- Startup UI configuration errors now name the `NETWEATHER_UI_*` setting that
+  was rejected, never echo a token value, and fail early on a malformed
+  `NETWEATHER_UI_ALLOW_PUBLIC` boolean or out-of-range listener port. Offline
+  table-driven tests pin the messages and offline helper tests check the Tor
+  limit errors name their settings.
 - API endpoints with recognized query parameters now reject repeated values
   (`limit`, `cursor`, `open`, `format`, `from`, `to`, `days`, `value`, and the
   other documented filters and selectors) with `400 invalid_argument` before a
