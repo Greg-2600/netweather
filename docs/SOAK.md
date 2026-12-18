@@ -19,22 +19,22 @@ cannot live in a pull-request gate.
    Use `NETWEATHER_SEED=none` if the file is the whole board, so the shipped
    full fleet does not run beside it.
 
-2. Record the starting state:
+2. Record the starting state, including `Dropped lines` and `Write errors` from
+   `/diagnostics` (signed in as the operator):
 
    ```sh
    docker compose exec netweather /netweather backup -o /data/soak-start.db
-   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:2600/api/v1/meta
    docker compose exec netweather /netweather debug bundle -o /data/soak-start.tar.gz
    ```
 
 3. Leave it running for 72 hours. Do not restart it, and do not change the
    config.
 
-4. Record the ending state the same way, then stop:
+4. Record the ending state the same way—including `Dropped lines` and
+   `Write errors` on `/diagnostics`—then stop:
 
    ```sh
    docker compose exec netweather /netweather backup -o /data/soak-end.db
-   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:2600/api/v1/meta
    docker compose exec netweather /netweather debug bundle -o /data/soak-end.tar.gz
    docker compose down
    ```
@@ -42,7 +42,9 @@ cannot live in a pull-request gate.
 ## What to record
 
 - database size at start and end (the `.db` file, not the WAL)
-- `dropped` and `write_errors` from `/api/v1/meta` (both should be zero)
+- `dropped` and `write_errors` (`Dropped lines` and `Write errors` on
+  `/diagnostics`, and `event=log_dropped` per `docs/LOGGING.md` §9; both should
+  be zero)
 - `targets` count and `unmeasurable` count
 - `probe_rate_per_second` from `/metrics`, at the start, middle, and end
 - the number of open incidents at each point
@@ -58,7 +60,8 @@ cannot live in a pull-request gate.
 - The process does not restart and exits cleanly on `docker compose down`.
 - Database growth is within the `SCHEMA.md` §16 estimate (roughly 640 MB steady
   state at 1000 targets; a few hundred MB at most for a real fleet).
-- `dropped` and `write_errors` stay at zero.
+- `dropped` and `write_errors` stay at zero on `/diagnostics`, with no
+  `event=log_dropped` (`docs/LOGGING.md` §9).
 - No state flapping beyond the classifier's own low-confidence rule.
 - The probe rate is stable to within 10% across the run.
 
