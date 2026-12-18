@@ -1041,6 +1041,14 @@ changed between two images without it.
 
 ### Fixed
 
+- Interrupted `GET /api/v1/export` streams no longer look like complete files.
+  CSV and JSONL exports stop producing rows on a reader error, writer error, or
+  client disconnect, log `event=export_failed` with the request's `request_id`,
+  and end with the HTTP trailer `X-Netweather-Export-Status` set to `complete`
+  or `incomplete`; a missing trailer also means the stream was cut off. The
+  trailer is declared before the body and sent after it, so the export is still
+  streamed without buffering. Offline tests cover failures before and after the
+  first row, client disconnects, writer errors, and the trailer on the wire.
 - On-demand traceroute no longer spends one of the instance's ten hourly runs
   when the request fails before a walk starts. A bad target id, a missing
   target, a target-lookup error, or a host that does not resolve leaves the
