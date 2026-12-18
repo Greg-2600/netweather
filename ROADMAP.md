@@ -9,22 +9,25 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-17.** The world country summary JSON API, the target
-> provenance JSON API, the US hub endpoint JSON API, the target vantages JSON
-> API, the sector and country group daily history JSON API, the corridor
-> 24-hour history JSON API, the feed status JSON API, the incident attribution
-> JSON API, the incident archived-probes JSON API, the incident
-> feed-corroboration JSON API, and the incident affected-targets JSON API have
-> shipped, so the ready queue is empty. The incident annotation-history item
-> still needs an owner-approved additive migration and stays deferred to
-> section 4. No status row is left marked in flight. This list is a snapshot:
-> check `gh pr list --state open` before claiming a row, and remove a row from
-> the queue when its PR merges.
+> **Refreshed 2026-12-17.** The latest JSON API parity PRs shipped: feed
+> status (#308), incident attribution (#309), incident archived probes (#310),
+> incident feed corroboration (#311), and incident affected targets (#312).
+> The incident annotation-history item still needs an owner-approved additive
+> migration and stays deferred to section 4. No status row is left marked in
+> flight. This snapshot repopulates the ready queue below with five small
+> candidates verified against `origin/main` and the open PRs/issues. It is a
+> snapshot: check `gh pr list --state open` before claiming a row, and remove a
+> row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
-No item is ready to pick right now; the incident annotation-history item remains
-deferred to section 4 pending owner approval.
+| Item | Why | Done when |
+|---|---|---|
+| Target list cursor pagination | `GET /api/v1/targets` returns the whole filtered fleet with no `limit` or `cursor`, so a 1,000+ target instance has no bounded way to walk the list, while `docs/API.md` §5 says list cursors land on the remaining list endpoints. | `GET /api/v1/targets` accepts optional `limit` (1-500) and an opaque `cursor`; without `limit` the full filtered fleet stays in source order with no `next_cursor`, while a paged request applies the existing filters first, orders by target id, returns at most `limit` rows with `meta.next_cursor` only when more remain, and walks to the last page without duplicates or gaps; malformed `limit` or `cursor` is `400 invalid_argument`, an unconfigured or failed source is `503`, and offline tests cover the page walk, filters, exact tail, malformed cursor, `HEAD`, and auth. |
+| Board CSV link preserves filters | `GET /board.csv` applies the board's `focus`, `country`, and `region` filters, but the board page always links `/board.csv`, so a filtered view downloads the whole fleet instead of the rows on screen. | The board export link carries the active `focus=problems`, `country=...`, and `region=...` parameters (and remains `/board.csv` with no query when unfiltered) so the downloaded rows match the filtered board; offline page tests pin the unfiltered and filtered hrefs and confirm the linked query round-trips through the CSV handler. |
+| Incidents `open` query validation | `GET /api/v1/incidents?open=...` treats only the exact string `true` as open, so `open=1`, `open=TRUE`, or a typo silently returns the full incident log instead of a client error. | `GET /api/v1/incidents` accepts a non-empty `open` value only as `true` or `false` (absent still means `false`) and returns `400 invalid_argument` for any other value before reading incidents; offline tests cover absent, `true`, `false`, rejected spellings, unconfigured and failed readers, plus unchanged `HEAD` and auth behaviour. |
+| Board DNS-divergence CSV | The board's collapsed DNS divergence strip reads up to 10 recent `dns_divergence` verdicts from `RecentDNSDivergences`, but there is no link or export route, so operators cannot download the advisory evidence the page shows. | `GET /board/dns.csv` downloads the same newest-first up-to-10 records the strip reads, in reader order, as RFC 4180 CSV with `time` (RFC 3339 UTC), `target_id`, `host`, `verdict`, `confidence`, `detail`, and `resolvers`, linked from the strip; it uses the board's session access, no record is the header alone, a missing reader or failed read is `503` without writing a CSV, and offline tests cover order, the 10-row cap, empty, missing and failed reader, `HEAD`, method, and session gate. |
+| Anomaly list cursor pagination | `GET /api/v1/anomalies` only accepts `limit` up to 200 and has no cursor, so detector history older than the newest page cannot be walked even though `docs/API.md` §5 names the remaining list endpoints as the next cursor users. | `GET /api/v1/anomalies` accepts an optional opaque `cursor` and returns `meta.next_cursor` while more rows exist, keyed on the existing newest-first `(ts, id)` order so inserts cannot shift pages; a malformed cursor is `400 invalid_argument`, a reader without paging answers `501 not_implemented` when a cursor is supplied instead of repeating page one, and offline store and API tests cover the page walk, exact tail, malformed cursor, `limit` bounds, `HEAD`, and auth. |
 
 ---
 
@@ -64,8 +67,11 @@ API, the target provenance JSON API, the US hub endpoint JSON API, the target
 vantages JSON API, the corridor 24-hour history JSON API, the feed status JSON
 API, the incident attribution JSON API, the incident archived-probes JSON API,
 the incident feed-corroboration JSON API, and the incident affected-targets JSON
-API, leaving the ready queue empty; the incident annotation history migration
-item remains deferred to section 4 pending owner approval.
+API; the incident annotation history migration item remains deferred to section
+4 pending owner approval. After the 2026-12-17 audit against `origin/main`, the
+ready queue is repopulated below with target-list cursor pagination, the board
+CSV filter link, incidents `open` validation, the board DNS-divergence CSV, and
+anomaly-list cursor pagination.
 
 Verified on the current project tree:
 
