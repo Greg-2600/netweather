@@ -839,6 +839,13 @@ changed between two images without it.
 
 ### Changed
 
+- The UI event stream's watcher-less heartbeat interval is injectable and still
+  defaults to 15 seconds, so a deployment that leaves it unset keeps the same
+  proxy keepalive. With no board watcher, `GET /events` sends `retry: 3000`
+  and then only `: heartbeat` comments, with no state or data frames, and
+  returns when the request is cancelled. An offline test drives that path
+  with a short ticker. Streams that have a watcher, including their incident
+  and log frames, are unchanged.
 - Embedded static CSS, JavaScript, JSON, and SVG assets now carry a weak
   `ETag` computed from the embedded bytes and a
   `Cache-Control: public, max-age=0, must-revalidate` policy. A repeat page
