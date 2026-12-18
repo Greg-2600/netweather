@@ -556,8 +556,8 @@ type healthResponse struct {
 }
 
 func (s *server) handleHealthz(w http.ResponseWriter, r *http.Request) {
-	// When the store exists, a failed read must return 503 here. Until then the
-	// process being able to answer is the whole check.
+	// This is liveness only: it does not read the store and returns 200 whenever
+	// the process can answer. Store-backed endpoints report store failures.
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:  "ok",
 		Version: s.deps.Version,
@@ -2330,12 +2330,10 @@ type sseSnapshot struct {
 }
 
 // handleEvents is the bearer-authenticated SSE stream. It sends one snapshot on
-// connect, then only changes, plus a heartbeat comment so proxies keep the
-// connection.
-//
-// It does not implement Last-Event-ID: the board broadcast carries no replay
-// buffer, so a reconnecting client refetches /api/v1/board. That is stated in
-// the contract rather than silently pretending to resume.
+// a new connection, then changes, plus a heartbeat comment so proxies keep the
+// connection. A usable Last-Event-ID resumes from the bounded event ring; when
+// the id is missing, expired, or from another epoch, the client gets a fresh
+// snapshot instead (docs/API.md §6.17).
 func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// A stream with no board to report is not a stream; say so instead of
 	// holding a connection open that will only ever heartbeat.
