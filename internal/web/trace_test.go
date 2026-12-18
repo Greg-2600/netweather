@@ -20,11 +20,13 @@ import (
 )
 
 type fakeWebTracer struct {
-	res probe.TraceResult
-	got netip.Addr
+	res   probe.TraceResult
+	got   netip.Addr
+	calls int
 }
 
 func (f *fakeWebTracer) Run(_ context.Context, dst netip.Addr) probe.TraceResult {
+	f.calls++
 	f.got = dst
 	return f.res
 }
@@ -210,6 +212,112 @@ func TestTargetTraceActionStatesItsRefusals(t *testing.T) {
 				t.Fatalf("trace page does not say %q:\n%s", tc.want, page)
 			}
 		})
+	}
+}
+
+func TestTargetTraceActionPreflightFailuresDoNotSpendBudget(t *testing.T) {
+	t.Parallel()
+
+	tracer := &fakeWebTracer{res: probe.TraceResult{
+		Destination: netip.MustParseAddr("203.0.113.10"),
+		Reached:     true,
+	}}
+	resolver := &fakeWebResolver{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.10")}}
+	budget := tracebudget.New(10, time.Hour)
+	source := failingLookupSource{Memory: fixture(), err: errors.New("database is locked")}
+	ts := serverWithTraceSource(t, source, true, tracer, resolver, budget)
+
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrf := csrfFrom(t, body(t, resp))
+	post := func(id, token string) (int, string) {
+		resp, err := client.PostForm(ts.URL+"/targets/"+id+"/trace", neturl.Values{"csrf": {token}}) //nolint:bodyclose // body() closes it
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, body(t, resp)
+	}
+
+	// Method and CSRF refusals keep their existing behaviour and spend nothing.
+	resp, err = client.Get(ts.URL + "/targets/2/trace") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d, want 405:\n%s", resp.StatusCode, page)
+	}
+	if got := resp.Header.Get("Allow"); got != http.MethodPost {
+		t.Fatalf("Allow = %q, want POST", got)
+	}
+	if code, page := post("2", "wrong-token"); code != http.StatusForbidden {
+		t.Fatalf("bad CSRF status = %d, want 403:\n%s", code, page)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   string
+		want int
+	}{
+		{"unknown target", "missing", http.StatusNotFound},
+		{"id with a path segment", "a/b", http.StatusNotFound},
+		{"lookup failure", "broken", http.StatusServiceUnavailable},
+	} {
+		code, page := post(tc.id, csrf)
+		if code != tc.want {
+			t.Fatalf("%s: status = %d, want %d:\n%s", tc.name, code, tc.want, page)
+		}
+	}
+
+	resolver.err = errors.New("nxdomain")
+	code, page := post("2", csrf)
+	if code != http.StatusOK {
+		t.Fatalf("resolve error status = %d, want 200:\n%s", code, page)
+	}
+	if !strings.Contains(page, "could not be resolved") {
+		t.Fatalf("a resolver error did not state the failure:\n%s", page)
+	}
+	resolver.err = nil
+	resolver.addrs = nil
+	code, page = post("2", csrf)
+	if code != http.StatusOK {
+		t.Fatalf("empty resolve status = %d, want 200:\n%s", code, page)
+	}
+	if !strings.Contains(page, "could not be resolved") {
+		t.Fatalf("an empty resolver answer did not state the failure:\n%s", page)
+	}
+	resolver.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+
+	if tracer.calls != 0 {
+		t.Fatalf("tracer ran %d times during preflight failures, want 0", tracer.calls)
+	}
+
+	for i := 0; i < 10; i++ {
+		code, page := post("2", csrf)
+		if code != http.StatusOK {
+			t.Fatalf("run %d after preflight failures: status = %d:\n%s", i+1, code, page)
+		}
+		if strings.Contains(page, "limited to") {
+			t.Fatalf("run %d was refused after preflight failures:\n%s", i+1, page)
+		}
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
+	}
+
+	code, page = post("2", csrf)
+	if code != http.StatusOK {
+		t.Fatalf("exhausted status = %d, want 200", code)
+	}
+	if !strings.Contains(page, "limited to 10 runs per hour") {
+		t.Fatalf("the eleventh run was not refused:\n%s", page)
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
 	}
 }
 
