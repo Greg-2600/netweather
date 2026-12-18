@@ -65,6 +65,9 @@ func serveTargetIcon(w http.ResponseWriter, t board.Target) {
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// The generated SVG is inert artwork: no script, no network, no navigation.
+	// Match /logo and /flag so a directly opened image cannot fetch anything.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
 	_, _ = w.Write([]byte(icon))
 }
 
