@@ -27,6 +27,7 @@ func TestRemoteSinkPostsTheBatch(t *testing.T) {
 		mu      sync.Mutex
 		gotPath string
 		gotAuth string
+		gotType string
 		gotBody map[string]any
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +35,7 @@ func TestRemoteSinkPostsTheBatch(t *testing.T) {
 		defer mu.Unlock()
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
+		gotType = r.Header.Get("Content-Type")
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
@@ -56,6 +58,9 @@ func TestRemoteSinkPostsTheBatch(t *testing.T) {
 	}
 	if gotAuth != "Bearer secret" {
 		t.Fatalf("auth = %q", gotAuth)
+	}
+	if gotType != "application/json" {
+		t.Fatalf("content type = %q", gotType)
 	}
 	probes, _ := gotBody["probes"].([]any)
 	if len(probes) != 1 {

@@ -64,6 +64,7 @@ func TestVantageReportRejectsEmptyBatch(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"probes": []any{}})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -84,6 +85,7 @@ func TestVantageReportRecordsTheBatch(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"probes": []store.Probe{probe}})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -115,6 +117,7 @@ func TestVantageReportRejectsMismatchedVantage(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"probes": []store.Probe{probe}})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadRequest {
@@ -171,6 +174,7 @@ func TestVantageReportMalformedBody(t *testing.T) {
 	h := newVantageHandler(t, &fakeProbeRecorder{})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader([]byte("{not json")))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadRequest {
@@ -184,6 +188,7 @@ func TestVantageReportMissingTargetID(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"probes": []store.Probe{probe}})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadRequest {
@@ -198,6 +203,7 @@ func TestVantageReportRecorderError(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"probes": []store.Probe{probe}})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusServiceUnavailable {
@@ -235,6 +241,7 @@ func TestVantageReportVerifiesBatchSignature(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
 			req.Header.Set("Authorization", "Bearer "+testToken)
+			req.Header.Set("Content-Type", "application/json")
 			if tc.signature != "" {
 				req.Header.Set("X-Netweather-Signature", tc.signature)
 			}
@@ -303,4 +310,141 @@ func TestVantageReportRequiresClientCertificateOverTLS(t *testing.T) {
 	if len(rec.got) != 1 {
 		t.Fatalf("recorder got %+v, want one batch", rec.got)
 	}
+}
+
+func TestVantageReportStrictBodyAndContentType(t *testing.T) {
+	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", "")
+	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", "")
+
+	const valid = `{"probes":[{"TargetID":"t1","VantageID":"remote","State":"up"}]}`
+
+	cases := []struct {
+		name         string
+		contentType  string
+		setType      bool
+		body         string
+		wantStatus   int
+		wantRecorded bool
+	}{
+		{name: "missing content type", body: valid, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "wrong content type", setType: true, contentType: "text/plain", body: valid, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "json prefix is not json", setType: true, contentType: "application/jsonfoo", body: valid, wantStatus: http.StatusUnsupportedMediaType},
+		{
+			name:        "unknown field",
+			setType:     true,
+			contentType: "application/json",
+			body:        `{"probes":[{"TargetID":"t1","VantageID":"remote","State":"up"}],"extra":1}`,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "trailing object",
+			setType:     true,
+			contentType: "application/json",
+			body:        valid + `{"probes":[]}`,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "trailing garbage",
+			setType:     true,
+			contentType: "application/json",
+			body:        valid + "garbage",
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:         "charset parameter",
+			setType:      true,
+			contentType:  "application/json; charset=utf-8",
+			body:         valid,
+			wantStatus:   http.StatusOK,
+			wantRecorded: true,
+		},
+		{
+			name:         "trailing whitespace",
+			setType:      true,
+			contentType:  "application/json",
+			body:         valid + "\n",
+			wantStatus:   http.StatusOK,
+			wantRecorded: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &fakeProbeRecorder{}
+			h := newVantageHandler(t, rec)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader([]byte(tc.body)))
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			if tc.setType {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+
+			if tc.wantRecorded {
+				if rr.Code != tc.wantStatus {
+					t.Fatalf("status = %d, want %d; body = %s", rr.Code, tc.wantStatus, rr.Body.String())
+				}
+				if len(rec.got) != 1 || rec.got[0].TargetID != "t1" || rec.got[0].VantageID != "remote" {
+					t.Fatalf("recorder got %+v", rec.got)
+				}
+				return
+			}
+			assertJSONError(t, rr, tc.wantStatus, api.CodeInvalidArgument)
+			if len(rec.got) != 0 {
+				t.Fatalf("recorder was called: %+v", rec.got)
+			}
+		})
+	}
+}
+
+func TestVantageReportSignatureStaysOnRawBytes(t *testing.T) {
+	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", "")
+	const secret = "test-signing-secret"
+	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", secret)
+
+	body := []byte(`{"probes":[{"TargetID":"t1","VantageID":"remote","State":"up"}]}{"extra":true}`)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	sig := hex.EncodeToString(mac.Sum(nil))
+
+	post := func(t *testing.T, contentType, signature string) (*fakeProbeRecorder, *httptest.ResponseRecorder) {
+		t.Helper()
+		rec := &fakeProbeRecorder{}
+		h := newVantageHandler(t, rec)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/vantages/remote/reports", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if signature != "" {
+			req.Header.Set("X-Netweather-Signature", signature)
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rec, rr
+	}
+
+	t.Run("missing content type", func(t *testing.T) {
+		rec, rr := post(t, "", sig)
+		assertJSONError(t, rr, http.StatusUnsupportedMediaType, api.CodeInvalidArgument)
+		if len(rec.got) != 0 {
+			t.Fatalf("recorder was called: %+v", rec.got)
+		}
+	})
+
+	t.Run("invalid signature", func(t *testing.T) {
+		rec, rr := post(t, "application/json", "deadbeef")
+		assertJSONError(t, rr, http.StatusUnauthorized, api.CodeUnauthorized)
+		if len(rec.got) != 0 {
+			t.Fatalf("recorder was called: %+v", rec.got)
+		}
+	})
+
+	t.Run("signature covers trailing data", func(t *testing.T) {
+		rec, rr := post(t, "application/json", sig)
+		assertJSONError(t, rr, http.StatusBadRequest, api.CodeInvalidArgument)
+		if len(rec.got) != 0 {
+			t.Fatalf("recorder was called: %+v", rec.got)
+		}
+	})
 }

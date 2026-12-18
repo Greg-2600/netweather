@@ -1027,6 +1027,12 @@ changed between two images without it.
 
 ### Fixed
 
+- `POST /api/v1/vantages/{id}/reports` now accepts only one JSON object and
+  requires `Content-Type: application/json` (a charset parameter is still
+  accepted). A missing or other media type is `415`; unknown fields or
+  trailing data are `400`. Both are rejected before any probe is recorded.
+  HMAC-SHA256 still covers the raw body bytes, and `netweather agent` already
+  sends `application/json`.
 - The board's CSV download link now carries the active `focus`, `country`,
   and `region` filters, so the downloaded snapshot matches the filtered board
   view. An unfiltered board still links to plain `/board.csv`.

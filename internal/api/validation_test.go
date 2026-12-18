@@ -220,27 +220,36 @@ func TestVantageReportBodyValidation(t *testing.T) {
 	t.Setenv("NETWEATHER_VANTAGE_SIGNING_SECRET", "")
 	t.Setenv("NETWEATHER_VANTAGE_CLIENT_CA", "")
 
-	h := newVantageHandler(t, &fakeProbeRecorder{})
-
 	cases := []struct {
-		name       string
-		body       string
-		wantStatus int
-		wantCode   string
+		name        string
+		body        string
+		contentType string
+		wantStatus  int
+		wantCode    string
 	}{
-		{"empty body", "", http.StatusBadRequest, api.CodeInvalidArgument},
-		{"bad json", `{"probes":`, http.StatusBadRequest, api.CodeInvalidArgument},
-		{"empty probes", `{"probes":[]}`, http.StatusBadRequest, api.CodeInvalidArgument},
-		{"missing target", `{"probes":[{"VantageID":"remote"}]}`, http.StatusBadRequest, api.CodeInvalidArgument},
-		{"mismatched vantage", `{"probes":[{"TargetID":"t1","VantageID":"other"}]}`, http.StatusBadRequest, api.CodeInvalidArgument},
-		{"oversized body", strings.Repeat("x", (4<<20)+1), http.StatusRequestEntityTooLarge, api.CodePayloadTooLarge},
+		{"empty body", "", "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"bad json", `{"probes":`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"unknown field", `{"probes":[{"TargetID":"t1","VantageID":"remote"}],"extra":1}`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"trailing object", `{"probes":[{"TargetID":"t1","VantageID":"remote"}]}{}`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"trailing garbage", `{"probes":[{"TargetID":"t1","VantageID":"remote"}]}garbage`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"missing content type", `{"probes":[{"TargetID":"t1","VantageID":"remote"}]}`, "", http.StatusUnsupportedMediaType, api.CodeInvalidArgument},
+		{"wrong content type", `{"probes":[{"TargetID":"t1","VantageID":"remote"}]}`, "text/plain", http.StatusUnsupportedMediaType, api.CodeInvalidArgument},
+		{"empty probes", `{"probes":[]}`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"missing target", `{"probes":[{"VantageID":"remote"}]}`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"mismatched vantage", `{"probes":[{"TargetID":"t1","VantageID":"other"}]}`, "application/json", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"oversized body", strings.Repeat("x", (4<<20)+1), "application/json", http.StatusRequestEntityTooLarge, api.CodePayloadTooLarge},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			stored := &fakeProbeRecorder{}
+			h := newVantageHandler(t, stored)
 			rec := serve(h, http.MethodPost, "/api/v1/vantages/remote/reports",
-				testToken, "application/json", tc.body)
+				testToken, tc.contentType, tc.body)
 			assertJSONError(t, rec, tc.wantStatus, tc.wantCode)
+			if len(stored.got) != 0 {
+				t.Fatalf("recorder was called: %+v", stored.got)
+			}
 		})
 	}
 }

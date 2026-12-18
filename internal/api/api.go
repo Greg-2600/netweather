@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/netip"
 	"os"
@@ -1015,6 +1016,11 @@ func (s *server) handleVantageSubtree(w http.ResponseWriter, r *http.Request) {
 // vantage must already be registered (EnsureVantage at startup or via config);
 // an unknown vantage is rejected rather than silently created, so a typo in
 // an agent token cannot mint a new vantage.
+//
+// The body must be one JSON object with Content-Type application/json
+// (parameters such as charset are allowed). Unknown fields and trailing data
+// are rejected before any probe is recorded. A configured signing secret is
+// checked against the raw body bytes before that parse.
 func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, vantage string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -1025,6 +1031,15 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 	if s.deps.ProbeRecorder == nil {
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable,
 			"probe recording is not configured")
+		return
+	}
+
+	// Match the media type exactly. A prefix check would accept
+	// application/jsonfoo; parameters such as charset stay allowed.
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
+			"Content-Type must be application/json")
 		return
 	}
 
@@ -1041,6 +1056,8 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 	}
 	// Signed batches: when a shared secret is configured, the agent must sign
 	// the raw body with HMAC-SHA256 and send it as X-Netweather-Signature.
+	// This runs before JSON validation so a bad signature is rejected even
+	// when the bytes are not a single object, and the MAC covers those bytes.
 	if secret := os.Getenv("NETWEATHER_VANTAGE_SIGNING_SECRET"); secret != "" {
 		sig := r.Header.Get("X-Netweather-Signature")
 		mac := hmac.New(sha256.New, []byte(secret))
@@ -1066,7 +1083,13 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 		Probes []store.Probe `json:"probes"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(&batch); err != nil {
+		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
+			"the request body is not a valid probe batch")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
 			"the request body is not a valid probe batch")
 		return
