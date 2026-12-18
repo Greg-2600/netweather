@@ -5953,8 +5953,20 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// defaultUIHeartbeat is how often a watcher-less UI event stream writes a
+// comment so proxies do not idle-close the connection. Production leaves
+// Deps.HeartbeatInterval unset and keeps this cadence.
+const defaultUIHeartbeat = 15 * time.Second
+
+// heartbeatOnly keeps a watcher-less UI stream open. handleEvents has already
+// written the retry preamble. There is no board to diff, so the connection
+// carries only comment heartbeats until the request is cancelled.
 func (s *server) heartbeatOnly(w http.ResponseWriter, r *http.Request, flusher http.Flusher) {
-	ticker := time.NewTicker(15 * time.Second)
+	interval := s.deps.HeartbeatInterval
+	if interval <= 0 {
+		interval = defaultUIHeartbeat
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {

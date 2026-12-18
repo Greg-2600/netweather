@@ -17,11 +17,10 @@ queue above)
 > coverage/soak-runbook doc fixes (#320). The incident annotation-history item
 > still needs an owner-approved additive migration and stays deferred to
 > section 4. No status row is left marked in flight. This snapshot repopulates
-> the ready queue below with six fresh basics-first items verified against
-> `origin/main` and the open PRs/issues: traceroute budget ordering,
-> vantage-report batch validation, strict JSON media-type checks, stale API
-> handler comments, generated-icon CSP hardening, and watcher-less SSE
-> heartbeat coverage. The earlier pagination and export candidates stay
+> the ready queue below, verified against `origin/main` and the open
+> PRs/issues: traceroute budget ordering, vantage-report batch validation,
+> stale API handler comments, and generated-icon CSP hardening. Watcher-less
+> UI SSE heartbeat coverage is done. The earlier pagination and export candidates stay
 > deferred until those basics are done. It is a snapshot: check
 > `gh pr list --state open` before claiming a row, and remove a row from the
 > queue when its PR merges.
@@ -34,7 +33,6 @@ queue above)
 | Vantage report batch body validation | `handleVantageReport` at `internal/api/api.go:1018` decodes the already-read body with a bare `json.NewDecoder(...).Decode(&batch)` (`:1068`) and checks no `Content-Type`; unlike the other JSON actions using `decodeJSONBody` and media-type checks, it accepts trailing JSON objects and unknown top-level fields and records them. | POST accepts only one JSON object with `Content-Type: application/json` (parameters allowed), rejects trailing data, unknown fields, and a wrong or missing media type as `400`/`415` before calling `ProbeRecorder`. HMAC still covers the raw body bytes, `cmd/netweather/agent.go:58` keeps working, and offline tests pin the strict cases plus existing signature, mTLS, and valid-batch behavior. |
 | Stale API handler comments contradict shipped behavior | `internal/api/api.go:2321` says `handleEvents` "does not implement Last-Event-ID" and refetches, while the handler resumes from the event ring and `docs/API.md` §6.17 documents `<epoch>:<sequence>` replay; `internal/api/api.go:559` says a store failure must return 503 on `/healthz`, while `docs/API.md` §6.1 defines liveness only and the handler never reads the store. The stale comments mislead the next maintainer about availability and replay behavior. | Both comments describe the shipped behavior and mirror `docs/API.md` §6.1 and §6.17 without changing responses; a grep/comment review finds no remaining API handler comment claiming `Last-Event-ID` is absent or that `/healthz` reads the store. |
 | Generated icon SVG CSP hardening | `serveTargetIcon` at `internal/web/icons.go:63` sets Content-Type, Cache-Control, and nosniff but no `Content-Security-Policy`, while `handleLogo` (`internal/web/logos.go:49,55`) and `handleFlag` (`internal/web/flags.go:45`) set `default-src 'none'` so an SVG response cannot load script or network resources if opened directly. The icon is the shared fallback for missing logos. | Direct `/icon/{id}.svg` responses and the generated-icon logo fallback carry a `default-src 'none'` policy matching the logo route, with the markup unchanged; offline handler tests assert the header on direct icon, logo fallback, and cached-logo paths, and existing asset tests pass. |
-| Watcher-less UI SSE heartbeat coverage | `internal/web/server.go:5860` routes `handleEvents` to `heartbeatOnly` (`:5956`) when no watcher is configured, but that path has no test coverage and its 15-second `time.NewTicker` is hard-coded, so the retry-preamble, heartbeat-only, no-state-frames contract can regress unnoticed. | The heartbeat interval is injectable (default 15s) and an offline test drives `/events` or `heartbeatOnly` with a short ticker, asserts `retry: 3000` then `: heartbeat`, confirms no state or data frames, and verifies a clean return on context cancellation; existing watcher, incident, and log stream tests stay unchanged. |
 
 ---
 
@@ -81,11 +79,12 @@ filter link with its alias and encoded-region tests (#315, #319), buffered page
 templates returning 500 on render failure (#318), icon/logo/flag handler
 error-path tests (#317), and the stale coverage/soak-runbook fixes (#320). After
 the 2026-12-18 refresh against `origin/main` (875476d), the ready queue below is
-repopulated with six fresh basics-first items: traceroute budget ordering,
-vantage-report batch validation, strict JSON media-type checks, stale API
-handler comments, generated-icon CSP hardening, and watcher-less SSE heartbeat
-coverage. Pagination and export candidates stay out of the queue until those
-basics are done.
+traceroute budget ordering, vantage-report batch validation, stale API handler
+comments, and generated-icon CSP hardening. Watcher-less UI SSE heartbeat
+coverage is done: the comment interval is injectable, defaults to 15 seconds,
+and an offline test covers the retry preamble, heartbeat-only frames, and
+cancellation. Pagination and export candidates stay out of the queue until
+those basics are done.
 
 Verified on the current project tree:
 
@@ -111,8 +110,9 @@ component CSV, hub endpoint CSV and JSON API, DNS divergence, certificate pins, 
 history API and CSV, target 24-hour hourly history JSON API and CSV, target state-change JSON API and CSV, target planned-maintenance JSON API and CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history and JSON API, corridor 24-hour
 history CSV and JSON API, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 buffered page-template 500 error handling, board-filter-preserving CSV links,
-strict incident `open` validation, icon/logo/flag error-path tests, and the
-stale setup/runbook documentation fixes,
+strict incident `open` validation, icon/logo/flag error-path tests, the
+stale setup/runbook documentation fixes, and watcher-less UI SSE heartbeat
+coverage,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy

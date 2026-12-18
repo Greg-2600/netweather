@@ -29,11 +29,17 @@ var staticFS embed.FS
 // Deps is what the UI needs. Source is required; Watcher is optional, and
 // without it the page simply does not receive live deltas.
 type Deps struct {
-	Logger    *slog.Logger
-	Source    board.Source
-	Watcher   board.Watcher
-	History   History
-	Incidents IncidentHistory
+	Logger  *slog.Logger
+	Source  board.Source
+	Watcher board.Watcher
+	// HeartbeatInterval is the comment cadence for GET /events when Watcher
+	// is nil. Zero keeps the 15-second production default, so a deployment
+	// that leaves it unset is unchanged. A shorter value is for tests that
+	// need to observe ": heartbeat" without waiting out a proxy timeout. A
+	// stream that has a watcher keeps its own 15-second comment.
+	HeartbeatInterval time.Duration
+	History           History
+	Incidents         IncidentHistory
 	// IncidentProbes reads the probes pinned around an incident. Nil means the
 	// panel states that the archive is not wired.
 	IncidentProbes IncidentProbeReader
