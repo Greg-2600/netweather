@@ -9,15 +9,19 @@ Legend: **Shipped** · **Complete** (kept as the acceptance record) ·
 **Later** (deferred for a stated reason) · **Not planned** · **Ready** (in the
 queue above)
 
-> **Refreshed 2026-12-17.** The latest JSON API parity PRs shipped: feed
-> status (#308), incident attribution (#309), incident archived probes (#310),
-> incident feed corroboration (#311), and incident affected targets (#312).
-> The incident annotation-history item still needs an owner-approved additive
-> migration and stays deferred to section 4. No status row is left marked in
-> flight. This snapshot repopulates the ready queue below with five basics-first
-> items verified against `origin/main` and the open PRs/issues: input validation
-> and correctness, page-template error handling, handler error-path tests, and
-> stale setup/runbook docs. The earlier pagination and export candidates are
+> **Refreshed 2026-12-18.** The five basics-first items from the previous
+> queue are all merged on `origin/main` (875476d): incident `open` query
+> validation (#316), the board CSV filter link and its alias/encoded-region
+> tests (#315, #319), buffered page templates returning 500 on render failure
+> (#318), icon/logo/flag handler error-path tests (#317), and the stale
+> coverage/soak-runbook doc fixes (#320). The incident annotation-history item
+> still needs an owner-approved additive migration and stays deferred to
+> section 4. No status row is left marked in flight. This snapshot repopulates
+> the ready queue below with six fresh basics-first items verified against
+> `origin/main` and the open PRs/issues: traceroute budget ordering,
+> vantage-report batch validation, strict JSON media-type checks, stale API
+> handler comments, generated-icon CSP hardening, and watcher-less SSE
+> heartbeat coverage. The earlier pagination and export candidates stay
 > deferred until those basics are done. It is a snapshot: check
 > `gh pr list --state open` before claiming a row, and remove a row from the
 > queue when its PR merges.
@@ -26,11 +30,12 @@ queue above)
 
 | Item | Why | Done when |
 |---|---|---|
-| Incidents `open` query validation | `GET /api/v1/incidents?open=...` only checks `q.Get("open") == "true"` in `internal/api/api.go` `handleIncidents`, so `open=1`, `open=TRUE`, or a typo silently returns the full incident log instead of a client error. | `GET /api/v1/incidents` accepts a non-empty `open` value only as `true` or `false` (absent still means `false`) and returns `400 invalid_argument` for any other value before reading incidents; offline tests cover absent, `true`, `false`, rejected spellings, unconfigured and failed readers, plus unchanged `HEAD` and auth behaviour. |
-| Board CSV link preserves filters | `GET /board.csv` applies the board's `focus`, `country`, and `region` filters in `internal/web/board_csv.go` `handleBoardCSV` via `boardParamsFrom`, but `internal/web/templates/board.html` always links `/board.csv`, so a filtered view downloads the whole fleet instead of the rows on screen. | The board export link carries the active `focus=problems`, `country=...`, and `region=...` parameters (and remains `/board.csv` with no query when unfiltered) so the downloaded rows match the filtered board; offline page tests pin the unfiltered and filtered hrefs and confirm the linked query round-trips through the CSV handler. |
-| Buffered page templates return 500 on render failure | `internal/web/server.go` `handleBoard` and `handleMap`, plus the other full-page renderers in `server.go`, `atlas.go`, and `trace.go`, discard the error from `s.tmpl.ExecuteTemplate` with `_ =`, unlike `handleCoverage` at `server.go:3530`; a render failure can therefore ship a partial 200 response with no `template_failed` log or 500 status. | All full-page renderers write into a buffer first, log `event=template_failed` with the template name and request id, and return the generic 500 error page if execution fails; an offline test injects a template that errors during execution and asserts a 500 response with no partial 200 body plus the log line, while existing page tests keep passing. |
-| Icon, logo, and flag handler error-path tests | `internal/web/icons.go` `handleIcon` and `internal/web/logos.go` `handleLogo` tests cover happy paths, unknown ids, traversal, and session, but not method 405 with `Allow`, nil `Source` 503, target-lookup failure 503, or the `CachedLogo` read-error fallback at `logos.go:43`; `internal/web/flags.go` `handleFlag` has no method-refusal test. | Offline table-driven tests cover GET, HEAD, and POST refusal with `Allow: GET, HEAD` for icon, logo, and flag, nil source and failing target lookup for icon and logo, and a cached-logo read error that logs and falls back to the generated SVG, without shared-server or network setup. |
-| Stale setup and soak-runbook references | `CONTRIBUTING.md:75` still summarizes the coverage gates as "everything else 70%" while the enforced floors in `docs/QUALITY.md` §7 and `internal/devtool/main.go` range from 15% to 95% plus the 87% library total; `docs/SOAK.md:45` says to read `dropped` and `write_errors` from `GET /api/v1/meta`, but `metaResponse` at `internal/api/api.go:574` has neither field — the counters are on `/diagnostics` at `internal/web/server.go:4740` and logged as `event=log_dropped` (`docs/LOGGING.md` §9). | `CONTRIBUTING.md` points at `docs/QUALITY.md` §7 instead of duplicating stale floors, `docs/SOAK.md`'s recipe and pass criteria name `/diagnostics` (or `event=log_dropped`) for the two counters instead of `/api/v1/meta`, and offline markdownlint plus a grep/doc check find no stale `/api/v1/meta` counter instruction. |
+| Traceroute budget is spent before preflight | `internal/api/trace.go:86` calls `s.traceBudget.Allow()` in `handleTrace` before id validation (`:93`), target lookup (`:101`), and resolution (`:113`); `internal/web/trace.go:98` also spends a unit before `Resolver.CheckHost` (`:113`). A typo, missing target, or unresolvable host burns one of the 10/hour instance runs without starting a walk. | Both surfaces consume the shared budget only after target/id validation and successful resolution, immediately before `Tracer.Run`. Offline tests prove 404/503 preflight failures leave budget available for 10 real runs then 429 on both API and UI, with method and auth behavior unchanged. |
+| Vantage report batch body validation | `handleVantageReport` at `internal/api/api.go:1018` decodes the already-read body with a bare `json.NewDecoder(...).Decode(&batch)` (`:1068`) and checks no `Content-Type`; unlike the other JSON actions using `decodeJSONBody` and media-type checks, it accepts trailing JSON objects and unknown top-level fields and records them. | POST accepts only one JSON object with `Content-Type: application/json` (parameters allowed), rejects trailing data, unknown fields, and a wrong or missing media type as `400`/`415` before calling `ProbeRecorder`. HMAC still covers the raw body bytes, `cmd/netweather/agent.go:58` keeps working, and offline tests pin the strict cases plus existing signature, mTLS, and valid-batch behavior. |
+| Exact JSON media-type validation for action handlers | Incident annotation (`internal/api/api.go:1528`), maintenance create (`internal/api/maintenance.go:95`), and debug-scope create (`internal/api/api.go:2693`) gate on `strings.HasPrefix(ct, "application/json")`, so prefix-spoofed values such as `application/jsonp` pass the check and reach body parsing. | One shared helper parses `Content-Type` with `mime.ParseMediaType` and accepts only `application/json` (parameters allowed), returning `415 invalid_argument` otherwise before any body decode. Offline table tests cover `application/json`, `application/json; charset=utf-8`, missing, `text/plain`, and `application/jsonp`. |
+| Stale API handler comments contradict shipped behavior | `internal/api/api.go:2321` says `handleEvents` "does not implement Last-Event-ID" and refetches, while the handler resumes from the event ring and `docs/API.md` §6.17 documents `<epoch>:<sequence>` replay; `internal/api/api.go:559` says a store failure must return 503 on `/healthz`, while `docs/API.md` §6.1 defines liveness only and the handler never reads the store. The stale comments mislead the next maintainer about availability and replay behavior. | Both comments describe the shipped behavior and mirror `docs/API.md` §6.1 and §6.17 without changing responses; a grep/comment review finds no remaining API handler comment claiming `Last-Event-ID` is absent or that `/healthz` reads the store. |
+| Generated icon SVG CSP hardening | `serveTargetIcon` at `internal/web/icons.go:63` sets Content-Type, Cache-Control, and nosniff but no `Content-Security-Policy`, while `handleLogo` (`internal/web/logos.go:49,55`) and `handleFlag` (`internal/web/flags.go:45`) set `default-src 'none'` so an SVG response cannot load script or network resources if opened directly. The icon is the shared fallback for missing logos. | Direct `/icon/{id}.svg` responses and the generated-icon logo fallback carry a `default-src 'none'` policy matching the logo route, with the markup unchanged; offline handler tests assert the header on direct icon, logo fallback, and cached-logo paths, and existing asset tests pass. |
+| Watcher-less UI SSE heartbeat coverage | `internal/web/server.go:5860` routes `handleEvents` to `heartbeatOnly` (`:5956`) when no watcher is configured, but that path has no test coverage and its 15-second `time.NewTicker` is hard-coded, so the retry-preamble, heartbeat-only, no-state-frames contract can regress unnoticed. | The heartbeat interval is injectable (default 15s) and an offline test drives `/events` or `heartbeatOnly` with a short ticker, asserts `retry: 3000` then `: heartbeat`, confirms no state or data frames, and verifies a clean return on context cancellation; existing watcher, incident, and log stream tests stay unchanged. |
 
 ---
 
@@ -41,7 +46,7 @@ queue above)
 
 The open feature PR #47 (incident subscriptions, section 4) is not in the
 queue above, and a second implementation must not be started. The other open
-PRs are routine dependency bumps or already-queued roadmap work. The three
+PRs are routine dependency bumps. The three
 export rows queued at the
 2026-12-13 refresh — corridor 24-hour history CSV, coverage trend CSV, and
 incident log CSV — merged as #254, #255, and #256, the three queued at the
@@ -71,18 +76,23 @@ vantages JSON API, the corridor 24-hour history JSON API, the feed status JSON
 API, the incident attribution JSON API, the incident archived-probes JSON API,
 the incident feed-corroboration JSON API, and the incident affected-targets JSON
 API; the incident annotation history migration item remains deferred to section
-4 pending owner approval. After the 2026-12-17 audit against `origin/main`, the
-ready queue is repopulated below with five basics-first items: incidents `open`
-query validation, the board CSV filter link, buffered page-template error
-handling, icon/logo/flag handler error-path tests, and stale setup/runbook
-references. Pagination and export candidates stay out of the queue until those
+4 pending owner approval. The five basics-first items queued at the 2026-12-17
+refresh have all merged: incident `open` query validation (#316), the board CSV
+filter link with its alias and encoded-region tests (#315, #319), buffered page
+templates returning 500 on render failure (#318), icon/logo/flag handler
+error-path tests (#317), and the stale coverage/soak-runbook fixes (#320). After
+the 2026-12-18 refresh against `origin/main` (875476d), the ready queue below is
+repopulated with six fresh basics-first items: traceroute budget ordering,
+vantage-report batch validation, strict JSON media-type checks, stale API
+handler comments, generated-icon CSP hardening, and watcher-less SSE heartbeat
+coverage. Pagination and export candidates stay out of the queue until those
 basics are done.
 
 Verified on the current project tree:
 
 | Gate | Command | Evidence |
 |---|---|---|
-| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (94.9% at the 2026-12-15 refresh) |
+| Format, vet, lint, unit + integration, coverage gates, build | `go run ./internal/devtool verify` | `verify: ok`, library total above the 87% gate (94.6% at the 2026-12-18 refresh) |
 | Real image + Docker network plane | `go run ./internal/devtool compose` | `ok … 110.7s` |
 | Browser UI | `go test -tags=uitest ./internal/web/uitest` | `ok 7.9s` |
 | Real internet, real instruments | `NETWEATHER_E2E=1 go test -tags=e2e ./internal/e2e -run TestRealEndpoints` | PASS 1.58s, 6/6 endpoints |
@@ -101,6 +111,9 @@ coverage blind-spot CSV, coverage sector CSV, coverage stale-targets CSV, IHI
 component CSV, hub endpoint CSV and JSON API, DNS divergence, certificate pins, the target daily
 history API and CSV, target 24-hour hourly history JSON API and CSV, target state-change JSON API and CSV, target planned-maintenance JSON API and CSV, target recent-probes CSV, diagnostics log-ring CSV, diagnostics active debug scopes CSV, sector and country group daily history and JSON API, corridor 24-hour
 history CSV and JSON API, corridor summary CSV, coverage trend CSV, feed freshness metrics,
+buffered page-template 500 error handling, board-filter-preserving CSV links,
+strict incident `open` validation, icon/logo/flag error-path tests, and the
+stale setup/runbook documentation fixes,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
