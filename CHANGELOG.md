@@ -1034,6 +1034,15 @@ changed between two images without it.
 
 ### Fixed
 
+- On-demand traceroute no longer spends one of the instance's ten hourly runs
+  when the request fails before a walk starts. A bad target id, a missing
+  target, a target-lookup error, or a host that does not resolve leaves the
+  shared budget untouched on both the API and the dashboard, so ten real walks
+  are still available afterwards. The API still answers those preflight
+  failures with the existing 404 or 503, and the eleventh real run is still
+  `429` with `Retry-After`. The dashboard still states an unresolvable host
+  and an exhausted budget on the trace page. Method, authentication, and CSRF
+  checks are unchanged. Offline tests cover both surfaces.
 - Generated target icons now send `Content-Security-Policy: default-src 'none'`.
   `GET /icon/{id}.svg` and a `/logo/{id}` response that falls back to the
   generated SVG use the same inert policy as a cached logo, so opening the
