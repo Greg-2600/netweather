@@ -1164,6 +1164,63 @@ func TestIncidentsList(t *testing.T) {
 		t.Error("open=true was not passed through")
 	}
 
+	// Test absent open parameter (defaults to false)
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("absent open status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if reader.lastOpen {
+		t.Error("absent open should pass open=false")
+	}
+
+	// Test explicit open=false
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=false", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open=false status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if reader.lastOpen {
+		t.Error("open=false should pass open=false")
+	}
+
+	// Test rejected spellings / values
+	rejected := []string{"1", "TRUE", "FALSE", "yes", "no", "t", "f", "true ", " typo"}
+	for _, val := range rejected {
+		rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open="+url.QueryEscape(val), testToken)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("open=%q status = %d, want 400 invalid_argument", val, rec.Code)
+		}
+	}
+
+	// Test unconfigured reader
+	unconfiguredRec := do(newIncidentsHandler(t, nil), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if unconfiguredRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured status = %d, want 503", unconfiguredRec.Code)
+	}
+
+	// Test failed reader
+	failedReader := &fakeIncidents{err: errors.New("db down")}
+	failedRec := do(newIncidentsHandler(t, failedReader), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if failedRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("failed reader status = %d, want 503", failedRec.Code)
+	}
+
+	// Test unchanged HEAD and auth behavior
+	headRec := do(newIncidentsHandler(t, reader), http.MethodHead, "/api/v1/incidents?open=true", testToken)
+	if headRec.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", headRec.Code)
+	}
+
+	unauthRec := do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=true", "")
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d, want 401", unauthRec.Code)
+	}
+
+	// Re-run the main GET request to unmarshal and check items
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+
 	var env dataEnvelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
