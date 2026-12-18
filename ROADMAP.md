@@ -16,23 +16,26 @@ queue above)
 > (#318), icon/logo/flag handler error-path tests (#317), and the stale
 > coverage/soak-runbook doc fixes (#320). The incident annotation-history item
 > still needs an owner-approved additive migration and stays deferred to
-> section 4. No status row is left marked in flight. This snapshot repopulates
-> the ready queue below, verified against `origin/main` and the open
-> PRs/issues: vantage-report batch validation and stale API handler comments.
-> Traceroute budget ordering merged as #322: both surfaces spend the shared
-> ten-per-hour budget only after target validation and host resolution
-> succeed. Generated-icon CSP hardening shipped in #323. Watcher-less UI SSE
-> heartbeat coverage is done. The earlier pagination and export candidates stay
-> deferred until those basics are done. It is a snapshot: check
-> `gh pr list --state open` before claiming a row, and remove a row from the
-> queue when its PR merges.
+> section 4. Traceroute budget preflight ordering shipped in #322/#329, so
+> invalid targets and unresolved hosts do not spend the shared budget.
+> Vantage-report batch validation shipped in #324/#325: one JSON object,
+> known fields, and the exact JSON media type are required before recording.
+> Generated-icon CSP hardening shipped in #323, and watcher-less UI SSE
+> heartbeat coverage is done (#327). The stale API handler comments are in
+> flight in PR #330 and are not in the ready queue. The open issue review
+> yielded no eligible basics-first issue after excluding #115 and all issues
+> labeled `good first issue`; PR #47 (subscriptions) is already in flight and
+> stays out of the queue. This is a snapshot: check `gh pr list --state open`
+> before claiming a row, and remove a row from the queue when its PR merges.
 
 ## Next (ready to pick)
 
 | Item | Why | Done when |
 |---|---|---|
-| Vantage report batch body validation | `handleVantageReport` at `internal/api/api.go:1018` decodes the already-read body with a bare `json.NewDecoder(...).Decode(&batch)` (`:1068`) and checks no `Content-Type`; unlike the other JSON actions using `decodeJSONBody` and media-type checks, it accepts trailing JSON objects and unknown top-level fields and records them. | POST accepts only one JSON object with `Content-Type: application/json` (parameters allowed), rejects trailing data, unknown fields, and a wrong or missing media type as `400`/`415` before calling `ProbeRecorder`. HMAC still covers the raw body bytes, `cmd/netweather/agent.go:58` keeps working, and offline tests pin the strict cases plus existing signature, mTLS, and valid-batch behavior. |
-| Stale API handler comments contradict shipped behavior | `internal/api/api.go:2321` says `handleEvents` "does not implement Last-Event-ID" and refetches, while the handler resumes from the event ring and `docs/API.md` §6.17 documents `<epoch>:<sequence>` replay; `internal/api/api.go:559` says a store failure must return 503 on `/healthz`, while `docs/API.md` §6.1 defines liveness only and the handler never reads the store. The stale comments mislead the next maintainer about availability and replay behavior. | Both comments describe the shipped behavior and mirror `docs/API.md` §6.1 and §6.17 without changing responses; a grep/comment review finds no remaining API handler comment claiming `Last-Event-ID` is absent or that `/healthz` reads the store. |
+| Reject repeated values for recognized API query parameters | `url.Values.Get` silently chooses one value when a client sends a parameter more than once, which makes limits, filters, and time windows ambiguous. The API already rejects malformed single values; repeated recognized values should not acquire accidental first-value semantics. | On endpoints with recognized query inputs, duplicate `limit`, `cursor`, `open`, `format`, `from`, `to`, `days`, or `value` parameters return `400` before a reader/exporter is called. Unknown parameters remain ignored for forward compatibility, and table-driven offline tests pin both behaviors. |
+| Make interrupted streaming exports detectable | `/api/v1/export` streams CSV/JSONL and logs a reader failure after response headers are committed; a client can otherwise mistake a partial file for a complete export. | CSV and JSONL export failures or client disconnects stop further row production, are logged with the request ID, and expose a documented, machine-detectable incomplete-export signal without buffering the full result. Offline tests cover failures before and after the first row and writer errors. |
+| Pin export query-boundary behavior in contract tests | The export handler has important safety limits (format allowlist, RFC 3339 bounds, `from < to`, and a 31-day maximum); changes to defaults or comparisons can silently widen work or produce misleading files. | Table-driven tests cover omitted/default bounds, exact 31-day and over-limit windows, equal/reversed timestamps, malformed timestamps, and unsupported or repeated formats for both CSV and JSONL; invalid requests do not call the exporter. |
+| Align the API pagination summary with implemented endpoints | `docs/API.md` §5 says unknown `sort` values are rejected and describes one default/max `limit`, but there is no `sort` query in `internal/api/api.go` and list endpoints use different limits. The summary can mislead API clients about the contract. | The pagination section describes only supported parameters and gives endpoint-specific defaults/maxima (or links to an accurate table); every claim is checked against handler parsing and offline contract tests. |
 
 ---
 
@@ -42,8 +45,9 @@ queue above)
 2026-12-01 DOWN analysis, its fixes, and the open follow ups are in section 7.
 
 The open feature PR #47 (incident subscriptions, section 4) is not in the
-queue above, and a second implementation must not be started. The other open
-PRs are routine dependency bumps. The three
+queue above, and a second implementation must not be started. PR #330 covers
+the stale API handler comments; #326 is a dependency update. Neither belongs
+in the ready queue. The three
 export rows queued at the
 2026-12-13 refresh — corridor 24-hour history CSV, coverage trend CSV, and
 incident log CSV — merged as #254, #255, and #256, the three queued at the
@@ -77,16 +81,14 @@ API; the incident annotation history migration item remains deferred to section
 refresh have all merged: incident `open` query validation (#316), the board CSV
 filter link with its alias and encoded-region tests (#315, #319), buffered page
 templates returning 500 on render failure (#318), icon/logo/flag handler
-error-path tests (#317), and the stale coverage/soak-runbook fixes (#320). After
-the 2026-12-18 refresh against `origin/main` (875476d), the ready queue below is
-vantage-report batch validation and stale API handler comments. Traceroute
-budget ordering merged as #322. Generated-icon CSP hardening is done (#323):
-direct `/icon/{id}.svg` responses and the generated-icon logo fallback send
-`Content-Security-Policy: default-src 'none'`, matching a cached logo, and the
-SVG markup is unchanged. Watcher-less UI SSE heartbeat coverage is done: the
-comment interval is injectable, defaults to 15 seconds, and an offline test
-covers the retry preamble, heartbeat-only frames, and cancellation. Pagination
-and export candidates stay out of the queue until those basics are done.
+error-path tests (#317), and the stale coverage/soak-runbook fixes (#320). The
+2026-12-18 refresh records traceroute budget preflight ordering (#322/#329),
+strict vantage-report validation (#324/#325), generated-icon CSP hardening
+(#323), and watcher-less UI SSE heartbeat coverage (#327) as shipped. The stale
+API handler comments are in flight in PR #330. The refreshed ready queue below
+is focused on unambiguous API inputs, streaming export reliability, contract
+tests, and API-doc accuracy; it avoids the open work and keeps the larger
+pagination/export feature candidates deferred.
 
 Verified on the current project tree:
 
