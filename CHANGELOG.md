@@ -1034,6 +1034,11 @@ changed between two images without it.
 
 ### Fixed
 
+- `GET /api/v1/export` now rejects a repeated `format` parameter with `400`
+  instead of silently taking the first value, so an ambiguous `csv`/`jsonl`
+  request cannot produce a misleading file. Boundary contract tests also pin
+  the format allowlist, RFC 3339 parsing, `from < to`, the exact 31-day cap,
+  default bounds, and that invalid requests never call the exporter.
 - On-demand traceroute no longer spends one of the instance's ten hourly runs
   when the request fails before a walk starts. A bad target id, a missing
   target, a target-lookup error, or a host that does not resolve leaves the
