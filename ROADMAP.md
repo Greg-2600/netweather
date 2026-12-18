@@ -19,9 +19,10 @@ queue above)
 > section 4. No status row is left marked in flight. This snapshot repopulates
 > the ready queue below, verified against `origin/main` and the open
 > PRs/issues: traceroute budget ordering, vantage-report batch validation,
-> stale API handler comments, and generated-icon CSP hardening. Watcher-less
-> UI SSE heartbeat coverage is done. The earlier pagination and export candidates stay
-> deferred until those basics are done. It is a snapshot: check
+> and stale API handler comments. Generated-icon CSP hardening shipped in
+> #323, and watcher-less UI SSE heartbeat coverage is done. The earlier
+> pagination and export candidates stay deferred until those basics are done.
+> It is a snapshot: check
 > `gh pr list --state open` before claiming a row, and remove a row from the
 > queue when its PR merges.
 
@@ -32,7 +33,6 @@ queue above)
 | Traceroute budget is spent before preflight | `internal/api/trace.go:86` calls `s.traceBudget.Allow()` in `handleTrace` before id validation (`:93`), target lookup (`:101`), and resolution (`:113`); `internal/web/trace.go:98` also spends a unit before `Resolver.CheckHost` (`:113`). A typo, missing target, or unresolvable host burns one of the 10/hour instance runs without starting a walk. | Both surfaces consume the shared budget only after target/id validation and successful resolution, immediately before `Tracer.Run`. Offline tests prove 404/503 preflight failures leave budget available for 10 real runs then 429 on both API and UI, with method and auth behavior unchanged. |
 | Vantage report batch body validation | `handleVantageReport` at `internal/api/api.go:1018` decodes the already-read body with a bare `json.NewDecoder(...).Decode(&batch)` (`:1068`) and checks no `Content-Type`; unlike the other JSON actions using `decodeJSONBody` and media-type checks, it accepts trailing JSON objects and unknown top-level fields and records them. | POST accepts only one JSON object with `Content-Type: application/json` (parameters allowed), rejects trailing data, unknown fields, and a wrong or missing media type as `400`/`415` before calling `ProbeRecorder`. HMAC still covers the raw body bytes, `cmd/netweather/agent.go:58` keeps working, and offline tests pin the strict cases plus existing signature, mTLS, and valid-batch behavior. |
 | Stale API handler comments contradict shipped behavior | `internal/api/api.go:2321` says `handleEvents` "does not implement Last-Event-ID" and refetches, while the handler resumes from the event ring and `docs/API.md` §6.17 documents `<epoch>:<sequence>` replay; `internal/api/api.go:559` says a store failure must return 503 on `/healthz`, while `docs/API.md` §6.1 defines liveness only and the handler never reads the store. The stale comments mislead the next maintainer about availability and replay behavior. | Both comments describe the shipped behavior and mirror `docs/API.md` §6.1 and §6.17 without changing responses; a grep/comment review finds no remaining API handler comment claiming `Last-Event-ID` is absent or that `/healthz` reads the store. |
-| Generated icon SVG CSP hardening | `serveTargetIcon` at `internal/web/icons.go:63` sets Content-Type, Cache-Control, and nosniff but no `Content-Security-Policy`, while `handleLogo` (`internal/web/logos.go:49,55`) and `handleFlag` (`internal/web/flags.go:45`) set `default-src 'none'` so an SVG response cannot load script or network resources if opened directly. The icon is the shared fallback for missing logos. | Direct `/icon/{id}.svg` responses and the generated-icon logo fallback carry a `default-src 'none'` policy matching the logo route, with the markup unchanged; offline handler tests assert the header on direct icon, logo fallback, and cached-logo paths, and existing asset tests pass. |
 
 ---
 
@@ -79,12 +79,14 @@ filter link with its alias and encoded-region tests (#315, #319), buffered page
 templates returning 500 on render failure (#318), icon/logo/flag handler
 error-path tests (#317), and the stale coverage/soak-runbook fixes (#320). After
 the 2026-12-18 refresh against `origin/main` (875476d), the ready queue below is
-traceroute budget ordering, vantage-report batch validation, stale API handler
-comments, and generated-icon CSP hardening. Watcher-less UI SSE heartbeat
-coverage is done: the comment interval is injectable, defaults to 15 seconds,
-and an offline test covers the retry preamble, heartbeat-only frames, and
-cancellation. Pagination and export candidates stay out of the queue until
-those basics are done.
+traceroute budget ordering, vantage-report batch validation, and stale API
+handler comments. Generated-icon CSP hardening is done (#323): direct
+`/icon/{id}.svg` responses and the generated-icon logo fallback send
+`Content-Security-Policy: default-src 'none'`, matching a cached logo, and the
+SVG markup is unchanged. Watcher-less UI SSE heartbeat coverage is done: the
+comment interval is injectable, defaults to 15 seconds, and an offline test
+covers the retry preamble, heartbeat-only frames, and cancellation. Pagination
+and export candidates stay out of the queue until those basics are done.
 
 Verified on the current project tree:
 
@@ -111,8 +113,8 @@ history API and CSV, target 24-hour hourly history JSON API and CSV, target stat
 history CSV and JSON API, corridor summary CSV, coverage trend CSV, feed freshness metrics,
 buffered page-template 500 error handling, board-filter-preserving CSV links,
 strict incident `open` validation, icon/logo/flag error-path tests, the
-stale setup/runbook documentation fixes, and watcher-less UI SSE heartbeat
-coverage,
+stale setup/runbook documentation fixes, watcher-less UI SSE heartbeat
+coverage, and generated-icon CSP hardening,
 and the operational CLI (seed, export, doctor, backup,
 debug bundle, and the documented `doctor --json` error envelope). Containers:
 hardened release image, Tor/Tailscale/RIPE/trace profiles, and a two-hour deploy
