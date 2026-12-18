@@ -1043,6 +1043,12 @@ changed between two images without it.
   `429` with `Retry-After`. The dashboard still states an unresolvable host
   and an exhausted budget on the trace page. Method, authentication, and CSRF
   checks are unchanged. Offline tests cover both surfaces.
+- Generated target icons now send `Content-Security-Policy: default-src 'none'`.
+  `GET /icon/{id}.svg` and a `/logo/{id}` response that falls back to the
+  generated SVG use the same inert policy as a cached logo, so opening the
+  image directly cannot load script or other network resources. The SVG markup
+  is unchanged. Offline handler tests assert the header on the direct icon,
+  the logo fallback, and a cached logo.
 - Incident annotation, maintenance-window create, and debug-scope create now
   accept only the media type `application/json`. A parameter such as
   `charset=utf-8` is still accepted. A missing type, another type, or a

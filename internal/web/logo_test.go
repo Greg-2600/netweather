@@ -102,6 +102,9 @@ func TestLogoFallsBackToTheGeneratedIcon(t *testing.T) {
 	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "image/svg+xml") {
 		t.Fatalf("Content-Type = %q", got)
 	}
+	if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'" {
+		t.Fatalf("CSP = %q", got)
+	}
 	if !strings.Contains(page, "<svg") || !strings.Contains(page, `aria-label="Chase"`) {
 		t.Fatalf("fallback is not the generated icon:\n%s", page)
 	}
