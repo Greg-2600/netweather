@@ -289,17 +289,48 @@ type errorView struct {
 // renderError writes the generic page. It is deliberately not the API's JSON
 // envelope: a browser asked for HTML.
 func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int, headline string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = s.tmpl.ExecuteTemplate(w, "error.html", errorView{
+	var rendered bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&rendered, "error.html", errorView{
 		Insecure:  s.insecure(r),
 		NoAuth:    s.auth.disabled(),
 		Status:    status,
 		Headline:  headline,
 		RequestID: requestIDFrom(r),
-	})
+	}); err != nil {
+		s.logTemplateFailure(r, "error.html", err)
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_, _ = w.Write(rendered.Bytes())
+}
+
+// logTemplateFailure records a render error with the template and request id
+// so an operator can correlate the generic 500 page with the log line.
+func (s *server) logTemplateFailure(r *http.Request, name string, err error) {
+	s.deps.Logger.Error("page template failed",
+		"event", "template_failed", "component", "http",
+		"template", name, "request_id", requestIDFrom(r), "error", err)
+}
+
+// renderPage executes a full-page template into a buffer before writing any
+// bytes. A template error cannot ship a partial 200 response: it logs the
+// failure and returns the generic 500 page instead.
+func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, name string, view any) {
+	var rendered bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&rendered, name, view); err != nil {
+		s.logTemplateFailure(r, name, err)
+		s.renderError(w, r, http.StatusInternalServerError,
+			"The page could not be rendered. The server log has the details for this request.")
+		return
+	}
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	_, _ = w.Write(rendered.Bytes())
 }
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -374,8 +405,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 	view.Token = s.auth.token
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = s.tmpl.ExecuteTemplate(w, "login.html", view)
+	s.renderPage(w, r, status, "login.html", view)
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -1760,7 +1790,7 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "board.html", view)
+	s.renderPage(w, r, http.StatusOK, "board.html", view)
 }
 
 func tileIcon(t board.Target) string {
@@ -2780,7 +2810,7 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "target.html", view)
+	s.renderPage(w, r, http.StatusOK, "target.html", view)
 }
 
 // --- incidents -------------------------------------------------------------
@@ -3083,7 +3113,7 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "incidents.html", view)
+	s.renderPage(w, r, http.StatusOK, "incidents.html", view)
 }
 
 func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
@@ -3225,7 +3255,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "incident.html", view)
+	s.renderPage(w, r, http.StatusOK, "incident.html", view)
 }
 
 // handleIncidentAnnotate stores the operator's ground truth from the incident
@@ -3551,14 +3581,7 @@ func (s *server) handleCoverage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	var rendered bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&rendered, "coverage.html", view); err != nil {
-		s.deps.Logger.Error("coverage template failed",
-			"event", "template_failed", "component", "http", "template", "coverage.html", "error", err)
-		http.Error(w, "coverage unavailable", http.StatusInternalServerError)
-		return
-	}
-	_, _ = w.Write(rendered.Bytes())
+	s.renderPage(w, r, http.StatusOK, "coverage.html", view)
 }
 
 // --- world -----------------------------------------------------------------
@@ -3970,7 +3993,7 @@ func (s *server) handleWorld(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "world.html", view)
+	s.renderPage(w, r, http.StatusOK, "world.html", view)
 }
 
 // formatCountryScore keeps IODA's unbounded magnitude legible on a small tile.
@@ -4269,7 +4292,7 @@ func (s *server) handleHubs(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "hubs.html", view)
+	s.renderPage(w, r, http.StatusOK, "hubs.html", view)
 }
 
 // --- corridors -------------------------------------------------------------
@@ -4661,7 +4684,7 @@ func (s *server) handleCorridors(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "corridors.html", view)
+	s.renderPage(w, r, http.StatusOK, "corridors.html", view)
 }
 
 // diagnosticsView is the in-app logging inspection page (LOGGING.md §9). The
@@ -4745,7 +4768,7 @@ func (s *server) handleIHI(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "ihi.html", view)
+	s.renderPage(w, r, http.StatusOK, "ihi.html", view)
 }
 
 // buildDiagnosticsView assembles the log-ring summary. The atlas shows the
@@ -4804,7 +4827,7 @@ func (s *server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "diagnostics.html", view)
+	s.renderPage(w, r, http.StatusOK, "diagnostics.html", view)
 }
 
 // buildFeedStateRows turns stored feed health into the rows the feeds page and
@@ -4907,7 +4930,7 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 	view.Insecure = s.insecure(r)
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.tmpl.ExecuteTemplate(w, "feeds.html", view)
+	s.renderPage(w, r, http.StatusOK, "feeds.html", view)
 }
 
 // buildMapData assembles the health treemap. /map and the atlas hero use the
@@ -5092,7 +5115,7 @@ func (s *server) handleMap(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "map.html", view)
+	s.renderPage(w, r, http.StatusOK, "map.html", view)
 }
 
 const healthTopN = 8

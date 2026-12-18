@@ -171,7 +171,7 @@ func (s *server) renderTrace(w http.ResponseWriter, r *http.Request, view traceP
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "trace.html", view)
+	s.renderPage(w, r, http.StatusOK, "trace.html", view)
 }
 
 // windowWord renders the budget window for a sentence. An hour is the shipped
