@@ -735,6 +735,14 @@ stored numbers, not the page labels). It does not recompute attribution; an
 incident with no attribution is an empty list, an unknown incident is `404`, and
 an unconfigured or failed incident reader is `503`.
 
+**Implemented, incident archived-probes JSON:** `GET /api/v1/incidents/{id}/probes`
+returns the same oldest-first archived probes the incident page renders and
+`probes.csv` exports from the same `IncidentProbes` read with the same 40-row
+cap, as bearer-authenticated JSON with `time`, `state`, `stage`,
+`error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`. An
+incident with no archived probes is an empty list, an unknown incident is `404`,
+and an unconfigured or failed incident or archive reader is `503`.
+
 **Implemented, incident log CSV:** `GET /incidents.csv` exports the same bounded
 newest-first list the incidents page reads, at most 100 rows, with id,
 opened/closed times, verdict, scope, headline, and the operator annotation as

@@ -10,6 +10,15 @@ changed between two images without it.
 
 ### Added
 
+- An incident's archived probes can now be read as JSON at
+  `GET /api/v1/incidents/{id}/probes`. It returns the same oldest-first probes
+  behind the incident page's Probes around the event table and
+  `/incidents/{id}/probes.csv` from the same `IncidentProbes` read with the same
+  40-row cap, with the CSV's fields: `time` (RFC 3339 UTC), `state`, `stage`,
+  `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`. The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; an incident
+  with no archived probes is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident or archive reader is `503`.
 - An incident's stored ranked attribution rows can now be read as JSON at
   `GET /api/v1/incidents/{id}/attribution`. It returns the same rows behind the
   incident page and `/incidents/{id}/attribution.csv` from the same

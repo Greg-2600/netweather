@@ -1486,6 +1486,10 @@ func (s *server) handleIncidentSubtree(w http.ResponseWriter, r *http.Request) {
 		onlyGET(s.handleIncidentAttribution)(w, r)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/probes") {
+		onlyGET(s.handleIncidentProbes)(w, r)
+		return
+	}
 	onlyGET(s.handleIncidentByID)(w, r)
 }
 

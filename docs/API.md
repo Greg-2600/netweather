@@ -63,6 +63,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}` | **implemented** - the incident log and ranked attribution |
 | `GET /api/v1/incidents/{id}/timeline` | **implemented** - opened, closed, and annotation milestones in page order; same milestones as the incident page and timeline CSV (§6.8.5) |
 | `GET /api/v1/incidents/{id}/attribution` | **implemented** - the incident's stored ranked attribution rows in rank order; same rows as the incident page and attribution CSV (§6.8.6) |
+| `GET /api/v1/incidents/{id}/probes` | **implemented** - the incident's oldest-first archived probes, capped at 40; same rows as the incident page and probes CSV (§6.8.7) |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
@@ -652,6 +653,34 @@ Auth: bearer. The stored ranked attribution rows the incident page renders and t
 | `score` | Stored score as a raw number, not the page's three-decimal label |
 
 An incident with no attribution is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log.
+
+### 6.8.7 `GET /api/v1/incidents/{id}/probes` — stable
+
+Auth: bearer. The oldest-first archived probes the incident page's Probes around the event table renders and the incident probes CSV exports (§6.10.18), read through the same `IncidentProbes` call with the same 40-row cap. It does not re-sort, read another incident, or scan past the cap. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {"time": "2026-11-17T11:30:00Z", "state": "down", "stage": "http",
+     "error_class": "tcp_refused", "http_status": 0, "latency_ms": 41,
+     "confidence": "high", "detail": "refused"}
+  ],
+  "meta": {"request_id": "…", "count": 1}
+}
+```
+
+| Field | Value |
+|---|---|
+| `time` | Probe time as RFC 3339 UTC |
+| `state` | Stored state token, the same list as §6.10.16 |
+| `stage` | Probe stage that produced the observation |
+| `error_class` | Failure class; empty when the observation has none |
+| `http_status` | Stored HTTP status; `0` when none was recorded |
+| `latency_ms` | Stored latency in milliseconds; `0` when none was recorded |
+| `confidence` | Classifier confidence label |
+| `detail` | One-line detail sentence; empty when the observation has none |
+
+An incident with no archived probes is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, `The probe archive is not configured on this instance.` when the archive reader is missing, or `Archived probes are temporarily unavailable.` when the archive read fails; the internal error stays in the log.
 
 ### 6.9 `GET /api/v1/targets` — stable
 
