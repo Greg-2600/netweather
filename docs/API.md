@@ -65,6 +65,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | `GET /api/v1/incidents/{id}/attribution` | **implemented** - the incident's stored ranked attribution rows in rank order; same rows as the incident page and attribution CSV (§6.8.6) |
 | `GET /api/v1/incidents/{id}/probes` | **implemented** - the incident's oldest-first archived probes, capped at 40; same rows as the incident page and probes CSV (§6.8.7) |
 | `GET /api/v1/incidents/{id}/corroboration` | **implemented** - the incident's overlapping feed events in reader order, capped at 20; same rows as the incident page and corroboration CSV (§6.8.8) |
+| `GET /api/v1/incidents/{id}/targets` | **implemented** - the incident's affected targets in reader order with the page's labels and last-up timer instant; same rows as the incident page and targets CSV (§6.8.9) |
 | `GET /incidents.atom` | **implemented** - Atom 1.0 feed of the incident timeline the incidents pages show; same session access as `GET /incidents`; newest 50 (§6.7.1) |
 | `GET /incidents.csv` | **implemented** - CSV of the bounded incident log the incidents page shows, including the operator annotation; same session access as `GET /incidents`; newest 100 (§6.7.2) |
 | `GET /incidents/{id}/probes.csv` | **implemented** - RFC 4180 CSV of the incident page's oldest-first archived probes, capped at 40; same session access as `GET /incidents/{id}` (§6.10.18) |
@@ -709,6 +710,29 @@ Auth: bearer. The up-to-20 overlapping external feed events the incident page's 
 | `ended_at` | Event end as RFC 3339 UTC; omitted while the event is ongoing, never the page's `ongoing` word |
 
 An incident with no overlapping event is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, `incident unavailable` when the incident cannot be read, `Feed corroboration is not configured on this instance.` when the corroboration reader is missing, or `Feed corroboration is temporarily unavailable.` when the corroboration read fails; the internal error stays in the log.
+
+### 6.8.9 `GET /api/v1/incidents/{id}/targets` — stable
+
+Auth: bearer. The affected targets the incident page lists and `targets.csv` exports (§6.10.21), read through the same `IncidentByID` call and resolved through the same shared point-lookup builder, in the reader's order. A target is labelled `Name (host)` when its board row can be read; a missing or failed lookup keeps the raw id and omits `last_up`. It does not reorder the list or read another incident. `GET` and `HEAD` only; anything else is `405` with `Allow: GET, HEAD`.
+
+```json
+{
+  "data": [
+    {"id": "t-down", "label": "Airlines, \"Intl\" (air.example)",
+     "last_up": "2026-11-17T11:00:00Z"},
+    {"id": "missing", "label": "missing"}
+  ],
+  "meta": {"request_id": "…", "count": 2}
+}
+```
+
+| Field | Value |
+|---|---|
+| `id` | Target id |
+| `label` | The page's label: `Name (host)` when the target is readable, otherwise the raw id |
+| `last_up` | RFC 3339 UTC instant behind the page's last-seen-up timer; omitted when the page shows no timer (a target that is not down, or a down target with no up observation on record) |
+
+An incident with no affected target is an empty list, not an error. `404` with `no such incident` for an unknown id, a blank id, or an extra path segment. `503` with `incidents are not configured` when no incident reader is configured, or `incident unavailable` when the incident cannot be read; the internal error stays in the log.
 
 ### 6.9 `GET /api/v1/targets` — stable
 

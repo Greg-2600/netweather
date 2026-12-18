@@ -2884,19 +2884,14 @@ type incidentTargetView struct {
 // timers: the ids are still listed.
 func (s *server) incidentTargets(ctx context.Context, ids []string) []incidentTargetView {
 	now := time.Now().UTC()
-	out := make([]incidentTargetView, 0, len(ids))
-	for _, id := range ids {
-		row := incidentTargetView{ID: id, Label: id}
-		// An incident names a handful of targets; read those by id instead of
-		// copying the whole fleet to label a short list. A failed read keeps the
-		// raw id, exactly as the old whole-fleet fallback did.
-		if s.deps.Source != nil {
-			if t, ok, err := s.lookupTarget(ctx, id); err == nil && ok {
-				row.Label = t.Name + " (" + t.Host + ")"
-				row.LastUp = lastUpAge(t, now)
-			}
+	resolved := incidents.AffectedTargets(ctx, s.deps.Source, ids)
+	out := make([]incidentTargetView, 0, len(resolved))
+	for _, row := range resolved {
+		view := incidentTargetView{ID: row.ID, Label: row.Label}
+		if row.ShowTimer {
+			view.LastUp = newAge(row.LastUp, now)
 		}
-		out = append(out, row)
+		out = append(out, view)
 	}
 	return out
 }
