@@ -35,6 +35,15 @@ func (l errorAssetLogos) CachedLogo(context.Context, string) (string, []byte, bo
 	return "", nil, false, l.err
 }
 
+type cachedAssetLogos struct {
+	contentType string
+	data        []byte
+}
+
+func (l cachedAssetLogos) CachedLogo(context.Context, string) (string, []byte, bool, error) {
+	return l.contentType, l.data, true, nil
+}
+
 func assetHandlerTestServer(source board.Source, logger *slog.Logger) *server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -87,6 +96,77 @@ func TestAssetHandlersAllowGetAndHeadAndRefusePost(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAssetHandlersSetInertSVGCSP(t *testing.T) {
+	t.Parallel()
+
+	const wantCSP = "default-src 'none'"
+	target := assetTestTarget()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cachedPNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+
+	cases := []struct {
+		name        string
+		source      board.Source
+		logos       LogoReader
+		path        string
+		serve       func(*server, http.ResponseWriter, *http.Request)
+		wantType    string
+		wantSVGBody bool
+		wantBody    []byte
+	}{
+		{
+			name:        "direct icon",
+			source:      board.NewMemory(target),
+			path:        "/icon/1.svg",
+			serve:       func(s *server, w http.ResponseWriter, r *http.Request) { s.handleIcon(w, r) },
+			wantType:    "image/svg+xml; charset=utf-8",
+			wantSVGBody: true,
+		},
+		{
+			name:        "logo fallback",
+			source:      board.NewMemory(target),
+			path:        "/logo/1",
+			serve:       func(s *server, w http.ResponseWriter, r *http.Request) { s.handleLogo(w, r) },
+			wantType:    "image/svg+xml; charset=utf-8",
+			wantSVGBody: true,
+		},
+		{
+			name:     "cached logo",
+			source:   board.NewMemory(target),
+			logos:    cachedAssetLogos{contentType: "image/png", data: cachedPNG},
+			path:     "/logo/1",
+			serve:    func(s *server, w http.ResponseWriter, r *http.Request) { s.handleLogo(w, r) },
+			wantType: "image/png",
+			wantBody: cachedPNG,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := &server{deps: Deps{Source: tc.source, Logger: logger, Logos: tc.logos}}
+			rec := httptest.NewRecorder()
+			tc.serve(s, rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body=%q", rec.Code, http.StatusOK, rec.Body.String())
+			}
+			if got := rec.Header().Get("Content-Type"); got != tc.wantType {
+				t.Errorf("Content-Type = %q, want %q", got, tc.wantType)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != wantCSP {
+				t.Errorf("CSP = %q, want %q", got, wantCSP)
+			}
+			if tc.wantSVGBody && !strings.Contains(rec.Body.String(), "<svg") {
+				t.Errorf("body is not the generated SVG:\n%s", rec.Body.String())
+			}
+			if tc.wantBody != nil && !bytes.Equal(rec.Body.Bytes(), tc.wantBody) {
+				t.Errorf("body = %v, want %v", rec.Body.Bytes(), tc.wantBody)
+			}
+		})
 	}
 }
 
