@@ -275,7 +275,7 @@ These are the properties the security model reduces to. They are listed as testa
 13. The release image has no shell: `docker run --rm image sh` fails.
 14. `probe.detail` is truncated at 200 bytes and control characters are stripped.
 15. A 10 MB decompression bomb is cut at 32 KB decompressed.
-16. The logo fetcher requests only the target's own origin, rejects a cross-host or private-address redirect, and stores only an image at or below 64 KB whose declared type is an allowed image type and whose bytes sniff as an allowed image format, recording the sniffed format's canonical type. The `/logo/{id}` route is session-protected, validates the id, and falls back to the generated icon instead of proxying.
+16. The logo fetcher requests only the target's own origin, rejects a cross-host or private-address redirect, and stores only an image at or below 64 KB whose declared type is an allowed image type and whose bytes sniff as an allowed image format, recording the sniffed format's canonical type. The `/logo/{id}` route is session-protected, validates the id, and falls back to the generated icon instead of proxying. `GET /icon/{id}.svg` and that fallback send `Content-Security-Policy: default-src 'none'`.
 
 ---
 
