@@ -486,6 +486,9 @@ type boardView struct {
 	// describe the whole fleet, so the summary does not lie about what is
 	// hidden.
 	Focus bool
+	// CSVHref exports the same focus, country, and region selection the board
+	// renders. It is the plain /board.csv path when no filter is active.
+	CSVHref string
 	// Feeds is the staleness strip. A dead feed is visible rather than blank.
 	Feeds       []feedView
 	FeedNote    string
@@ -792,6 +795,27 @@ func (p boardParams) href() string {
 			}
 			href += "&show=" + url.QueryEscape(strings.Join(parts, ","))
 		}
+	}
+	return href
+}
+
+// csvHref is the board snapshot download link for the current selection. Only
+// the selection filters travel; group, density, and show are layout controls
+// that do not change which rows the CSV contains. An unfiltered board keeps the
+// plain /board.csv path with no query string.
+func (p boardParams) csvHref() string {
+	href := "/board.csv"
+	sep := "?"
+	if p.Focus {
+		href += sep + "focus=problems"
+		sep = "&"
+	}
+	if p.Country != "" {
+		href += sep + "country=" + url.QueryEscape(p.Country)
+		sep = "&"
+	}
+	if p.Region != "" {
+		href += sep + "region=" + url.QueryEscape(p.Region)
 	}
 	return href
 }
@@ -1393,6 +1417,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		DensityOptions: densityOptions(params.Density, params),
 		Country:        country,
 		Region:         regionFilter,
+		CSVHref:        params.csvHref(),
 	}
 	if coldStart {
 		view.ColdStartNote = "First probes are still being scheduled across each target's interval, so most of the board is unknown for the first few minutes. Baselines need about 28 weeks of history before anomaly detection runs; until then the health line stays in learning mode."

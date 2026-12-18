@@ -1027,6 +1027,9 @@ changed between two images without it.
 
 ### Fixed
 
+- The board's CSV download link now carries the active `focus`, `country`,
+  and `region` filters, so the downloaded snapshot matches the filtered board
+  view. An unfiltered board still links to plain `/board.csv`.
 - `netweather doctor --json` now writes the documented error envelope when a
   fatal check fails, instead of a success envelope beside exit code 1. The
   human table is unchanged, and a warning still returns the data envelope.
