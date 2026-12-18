@@ -1414,7 +1414,14 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
 		return
 	}
-	openOnly := q.Get("open") == "true"
+	var openOnly bool
+	if rawOpen := q.Get("open"); rawOpen != "" {
+		if rawOpen != "true" && rawOpen != "false" {
+			writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, "open must be true or false")
+			return
+		}
+		openOnly = rawOpen == "true"
+	}
 
 	var before time.Time
 	var beforeID string
