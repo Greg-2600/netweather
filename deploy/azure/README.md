@@ -22,8 +22,9 @@ k3s material below remains the rollback path and the historical design.
 
 The rest of this directory contains a small Terraform module and Kubernetes
 manifests for a two node k3s deployment. Terraform creates a resource group, a
-virtual network, a subnet, a network security group, one public IP address, and
-two Linux VMs. The first VM is the k3s server and the second VM is a k3s agent. Cloud init
+virtual network, a subnet, a network security group, one public IP address, one
+k3s server VM, and one k3s agent VM for each value of `agent_count` (one by
+default). The first VM is the k3s server and the second VM is a k3s agent. Cloud init
 installs k3s on both nodes and the server applies the manifests. There is no
 Azure Kubernetes Service control plane and no managed Kubernetes service.
 
@@ -74,8 +75,13 @@ months under these assumptions:
 
 Check the Azure pricing page for your region before you apply. The auto shutdown
 option stops the VMs on a daily schedule, which can stretch the credit further.
+A stopped VM keeps its disks, and the static public IP stays allocated, so those
+charges continue while the VMs are stopped.
 
 ## Memory note
+
+This note describes the k3s rollback path. The memory budget for the production
+Compose deployment is in `docs/MIGRATION_ARM.md`.
 
 Each node has only 1 GiB of RAM. The default install runs the full 1002 target
 fleet plus one Tor sidecar, which is tight on 1 GiB even with the 2 GB swap file
@@ -111,7 +117,11 @@ empty string to leave the pod free to schedule on any node.
   path on the existing 1 GiB Arm VM `netweather-agent-1`. It runs netweather
   plus Tor with no public IP; the main-VM Caddy edge terminates TLS. This
   module does not create that VM. The k3s deploy is the rollback path until
-  the k3s server is deleted.
+  the k3s server is deleted. The Terraform module in this directory did create
+  `netweather-agent-1` as the default agent VM.
+- `deploy/azure/REVIEW.md`: the review of the Terraform module for issue #10.
+- `.github/workflows/lint.yml`: runs `tflint` and `trivy config` on the
+  Terraform module, in addition to the checks in `azure_k3s.yml`.
 
 The raw manifests in `deploy/k8s` are canonical and are what cloud init applies.
 The Helm chart in `deploy/helm/netweather` is a reference renderer of the same
@@ -134,8 +144,10 @@ The app serves `/healthz` without authentication on the named container port
 ## Prerequisites
 
 - Terraform 1.5 or newer.
-- An Azure for Students subscription. Greg signs in with the Azure CLI himself,
-  using `az login`, before he runs Terraform.
+- An Azure for Students subscription. Signing in to Azure and running
+  `terraform apply` are maintainer steps. Greg signs in with the Azure CLI
+  himself, using `az login`, before he runs Terraform. Contributors can review
+  and check the module without Azure credentials.
 - An SSH key pair. The module takes the public key. Keep the private key on your
   machine and out of this repository.
 - GHCR images built from this repository. The release workflow publishes the
@@ -269,6 +281,44 @@ instead.
 kubectl -n netweather port-forward svc/netweather 2600:80
 ```
 
+## Review outcome
+
+I reviewed every file in `deploy/azure/terraform` for issue #10. The findings
+are in [`REVIEW.md`](REVIEW.md). The review changed only variable validations,
+description text, and documentation. It did not rename a resource, change a
+default, or change anything that replaces a VM, and nothing was applied to
+Azure.
+
+- The new validations reject malformed values, such as a CIDR without a prefix
+  length, a port outside 1 to 65535, or a private key passed as
+  `ssh_public_key`. They accept every default and the example values file.
+- `ssh_allowed_cidr` is still required. `app_allowed_cidr` still defaults to
+  `*`, which keeps ports 80 and 443 open to every source for the public site.
+- Terraform state holds the k3s join token and the cloud init data that contains
+  it. Never commit state, plan files, or a real `terraform.tfvars`. See
+  [`REVIEW.md`](REVIEW.md#state-handling).
+- Items that could change live resources, such as the bootstrap script
+  permissions, the dynamic agent private IP, and a subnet NSG association, are
+  listed in [`REVIEW.md`](REVIEW.md#recommendations-for-the-maintainer) for the
+  maintainer to decide.
+
+Application deploys are a separate path from this module. See
+[`docs/SECRETS.md`](../../docs/SECRETS.md) for how GitHub Actions deploys a
+released image with OIDC and how the UI token is rotated.
+
+### Review checklist
+
+- [ ] `terraform fmt -check -recursive`, `terraform init -backend=false`,
+      and `terraform validate` pass in `deploy/azure/terraform`.
+- [ ] `tflint` and `trivy config` pass, and the three inline trivy
+      suppressions in `main.tf` still match the intended design.
+- [ ] No `.tfstate`, `.tfplan`, real `terraform.tfvars`, or `.terraform/`
+      directory is committed.
+- [ ] No token value appears in logs, outputs, or docs.
+- [ ] `terraform plan` is reviewed by the maintainer before any apply, to
+      confirm that no VM is replaced.
+- [ ] Cloud apply, credential setup, and destroy are run only by the maintainer.
+
 ## Tear down
 
 Run destroy from the Terraform directory, using the same subscription and
@@ -281,7 +331,15 @@ terraform destroy
 
 Terraform removes the VMs, their disks, the public IP address, the network
 security group, the subnet, the virtual network, and the resource group that it
-created. The SSH key pair is not managed here, so delete it yourself if you no
+created. Destroy is a maintainer step.
+
+> **Warning:** production runs on `netweather-agent-1`, which this module
+> creates as the default agent VM. `terraform destroy` deletes that VM and its
+> disk, including the production database under `/opt/netweather/data`. Do not
+> destroy while production runs there unless the maintainer has backed up the
+> data and decided to retire the host.
+
+The SSH key pair is not managed here, so delete it yourself if you no
 longer need it. The GHCR image and any DNS records are also outside this module.
 
 If you configured remote state, keep the storage account until after destroy
