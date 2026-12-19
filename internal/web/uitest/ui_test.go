@@ -218,6 +218,19 @@ func newHarnessWithDeps(t *testing.T, m *board.Memory, configure func(*web.Deps)
 			if strings.Contains(e, "favicon") || strings.Contains(e, "status of 401") {
 				continue
 			}
+			// WebKit bug 329152 (also microsoft/playwright#43120 and #44015):
+			// navigating away from the board or Atlas while its EventSource is
+			// open cancels the same-origin /events request, and WebKit
+			// mislabels that cancellation as an access-control page error. The
+			// stream itself is healthy: TestLiveUpdateArrivesOverSSE asserts the
+			// connection reaches the live state and that a board change is
+			// delivered over it, and the request is seen server-side before the
+			// navigation cancels it. Chromium and Firefox report the cancellation
+			// faithfully and never emit this message, so this narrow skip cannot
+			// mask a regression on those engines.
+			if strings.Contains(e, "/events") && strings.Contains(e, "due to access control checks") {
+				continue
+			}
 			t.Errorf("browser console error: %s", e)
 		}
 	})
