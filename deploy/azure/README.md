@@ -115,10 +115,10 @@ empty string to leave the pod free to schedule on any node.
   minutes with no credentials.
 - `deploy/arm` and `docs/MIGRATION_ARM.md`: the production Docker Compose
   path on the existing 1 GiB Arm VM `netweather-agent-1`. It runs netweather
-  plus Tor with no public IP; the main-VM Caddy edge terminates TLS. This
-  module does not create that VM. The k3s deploy is the rollback path until
-  the k3s server is deleted. The Terraform module in this directory did create
-  `netweather-agent-1` as the default agent VM.
+  plus Tor with no public IP; the main-VM Caddy edge terminates TLS. The
+  `deploy/arm` files do not create that VM. The k3s deploy is the rollback path
+  until the k3s server is deleted. The Terraform module in this directory did
+  create `netweather-agent-1` as the default agent VM.
 - `deploy/azure/REVIEW.md`: the review of the Terraform module for issue #10.
 - `.github/workflows/lint.yml`: runs `tflint` and `trivy config` on the
   Terraform module, in addition to the checks in `azure_k3s.yml`.

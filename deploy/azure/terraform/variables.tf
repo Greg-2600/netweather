@@ -60,18 +60,18 @@ variable "ssh_public_key" {
   type        = string
 
   validation {
-    condition     = can(regex("^(ssh-|ecdsa-)", trimspace(var.ssh_public_key))) && !can(regex("PRIVATE KEY", var.ssh_public_key))
-    error_message = "ssh_public_key must be the contents of an OpenSSH .pub file, not a private key."
+    condition     = can(regex("^(ssh-|ecdsa-|sk-)", trimspace(var.ssh_public_key))) && !can(regex("PRIVATE KEY", var.ssh_public_key))
+    error_message = "ssh_public_key must be the contents of an OpenSSH .pub file (ssh-, ecdsa-, or sk- security key), not a private key."
   }
 }
 
 variable "ssh_allowed_cidr" {
-  description = "CIDR block allowed to reach SSH. Required, with no default. Use your own address, for example 203.0.113.10/32, and do not use * or 0.0.0.0/0."
+  description = "CIDR block allowed to reach SSH. Required, with no default. Use your own address, for example 203.0.113.10/32. Values that open SSH to every source, such as *, 0.0.0.0/0, or ::/0, are rejected."
   type        = string
 
   validation {
-    condition     = var.ssh_allowed_cidr == "*" || can(cidrhost(var.ssh_allowed_cidr, 0))
-    error_message = "ssh_allowed_cidr must be a single CIDR block such as 203.0.113.10/32. Use * only if SSH must be open to every source."
+    condition     = can(cidrhost(var.ssh_allowed_cidr, 0)) && !endswith(var.ssh_allowed_cidr, "/0")
+    error_message = "ssh_allowed_cidr must be a single CIDR block such as 203.0.113.10/32, and must not open SSH to every source (*, 0.0.0.0/0, or ::/0)."
   }
 }
 

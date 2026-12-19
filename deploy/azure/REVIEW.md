@@ -41,8 +41,9 @@ maintainer decision is listed as a recommendation.
 
 - SSH (port 22) is allowed only from `ssh_allowed_cidr` (`main.tf` lines
   54-64). The variable is required and has no default, so an operator must pick
-  a source. It now rejects values that are not a CIDR block, apart from `*`,
-  and its description says not to use `*` or `0.0.0.0/0`.
+  a source. It now rejects values that are not a CIDR block, and also `*`,
+  `0.0.0.0/0`, `::/0`, and any other `/0` range, so SSH cannot be opened to
+  every source.
 - HTTP and HTTPS are allowed from `app_allowed_cidr`, which defaults to `*`
   (`main.tf` lines 66-90). This is intentional for the public site, and the two
   trivy suppressions say so. Anyone who wants to limit access can set a CIDR.
@@ -111,9 +112,9 @@ State is therefore sensitive even though it holds no Azure password. Rules:
 
 | Variable | Default | Check | Outcome |
 | --- | --- | --- | --- |
-| `ssh_allowed_cidr` | required | Must be a CIDR block, or `*` | Validation added |
+| `ssh_allowed_cidr` | required | Must be a CIDR block, and not `*`, `0.0.0.0/0`, `::/0`, or another `/0` range | Validation added |
 | `app_allowed_cidr` | `*` (open) | Must be `*` or a CIDR block | Validation and clearer description added. Default unchanged |
-| `ssh_public_key` | required | Must look like an OpenSSH public key, not a private key | Validation added |
+| `ssh_public_key` | required | Must look like an OpenSSH public key (`ssh-`, `ecdsa-`, or `sk-` security key), not a private key | Validation added |
 | `public_ip_sku` | `Standard` | `Basic` or `Standard` | Description clarified |
 | `server_vm_size`, `agent_vm_size` | free student sizes | None. Azure checks the size | No change |
 | `root_disk_size_gb` | 64 | Whole number above zero | Validation added |
