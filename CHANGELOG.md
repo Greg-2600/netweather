@@ -839,6 +839,13 @@ changed between two images without it.
 
 ### Changed
 
+- The Azure Terraform module now validates variable formats, such as CIDR
+  blocks, ports, the SSH public key, the image tag, and the auto shutdown time,
+  without changing any default. `deploy/azure/REVIEW.md` records the review of
+  the live module for issue #10, and `deploy/azure/README.md` adds the review
+  outcome, a review checklist, a link to `docs/SECRETS.md`, and a warning that
+  `terraform destroy` would delete the production VM `netweather-agent-1`.
+
 - Startup UI configuration errors now name the `NETWEATHER_UI_*` setting that
   was rejected, never echo a token value, and fail early on a malformed
   `NETWEATHER_UI_ALLOW_PUBLIC` boolean or out-of-range listener port. Offline
