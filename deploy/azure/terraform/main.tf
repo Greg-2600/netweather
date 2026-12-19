@@ -64,25 +64,27 @@ resource "azurerm_network_security_group" "netweather" {
   }
 
   security_rule {
-    name                       = "NetweatherHTTP"
-    priority                   = 110
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = tostring(var.app_http_port)
+    name                   = "NetweatherHTTP"
+    priority               = 110
+    direction              = "Inbound"
+    access                 = "Allow"
+    protocol               = "Tcp"
+    source_port_range      = "*"
+    destination_port_range = tostring(var.app_http_port)
+    # trivy:ignore:AVD-AZU-0047: app_allowed_cidr is operator-controlled; the default serves public HTTP/HTTPS.
     source_address_prefix      = var.app_allowed_cidr
     destination_address_prefix = "*"
   }
 
   security_rule {
-    name                       = "NetweatherHTTPS"
-    priority                   = 120
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = tostring(var.app_https_port)
+    name                   = "NetweatherHTTPS"
+    priority               = 120
+    direction              = "Inbound"
+    access                 = "Allow"
+    protocol               = "Tcp"
+    source_port_range      = "*"
+    destination_port_range = tostring(var.app_https_port)
+    # trivy:ignore:AVD-AZU-0047: app_allowed_cidr is operator-controlled; the default serves public HTTP/HTTPS.
     source_address_prefix      = var.app_allowed_cidr
     destination_address_prefix = "*"
   }
@@ -108,7 +110,8 @@ resource "azurerm_network_interface" "server" {
     subnet_id                     = azurerm_subnet.netweather.id
     private_ip_address_allocation = "Static"
     private_ip_address            = var.server_private_ip
-    public_ip_address_id          = azurerm_public_ip.netweather.id
+    # trivy:ignore:AVD-AZU-0076: the server must be reachable on a stable public IP.
+    public_ip_address_id = azurerm_public_ip.netweather.id
   }
 }
 
