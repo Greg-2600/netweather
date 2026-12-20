@@ -423,6 +423,11 @@ func serve(lg *logging.Logger) error {
 		ag.RateStart = rateCeiling
 	}
 	ag.RateRamp = 10 * time.Minute
+	workers, err := workerCountFromEnv()
+	if err != nil {
+		return err
+	}
+	ag.Workers = workers
 	if coldStart, err := st.ColdStartAt(ctx); err == nil && !coldStart.IsZero() {
 		ag.RateSince = coldStart
 	} else {
@@ -1899,6 +1904,19 @@ func rateLimitFromEnv() (float64, error) {
 	n, err := strconv.ParseFloat(raw, 64)
 	if err != nil || n <= 0 || n > 1000 {
 		return 0, fmt.Errorf("NETWEATHER_RATE_LIMIT %q is not a rate between 0 and 1000 req/s", raw)
+	}
+	return n, nil
+}
+
+func workerCountFromEnv() (int, error) {
+	max := runtime.GOMAXPROCS(0)
+	raw := strings.TrimSpace(os.Getenv("NETWEATHER_WORKERS"))
+	if raw == "" {
+		return min(4, max), nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > max {
+		return 0, fmt.Errorf("NETWEATHER_WORKERS %q is not a worker count between 1 and %d", raw, max)
 	}
 	return n, nil
 }

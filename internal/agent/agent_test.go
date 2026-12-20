@@ -53,6 +53,19 @@ func (f *fakeProber) count(url string) int {
 	return f.calls[url]
 }
 
+type gateProber struct {
+	entered chan string
+	release map[string]chan struct{}
+	done    chan string
+}
+
+func (g *gateProber) Run(_ context.Context, t agent.Target) probe.Result {
+	g.entered <- t.ID
+	<-g.release[t.ID]
+	g.done <- t.ID
+	return probe.Result{Status: http.StatusOK}
+}
+
 type fakeSink struct {
 	mu     sync.Mutex
 	probes []store.Probe
@@ -138,6 +151,75 @@ func TestStepRunsDueTargetsAndRecords(t *testing.T) {
 	}
 	if got := byID["t1"].Reason; got == "" {
 		t.Error("empty reason")
+	}
+}
+
+func TestStepRunsDueTargetsInParallelAndRecordsInOrder(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"t1", "t2", "t3", "t4"}
+	targets := make([]agent.Target, 0, len(ids))
+	release := make(map[string]chan struct{}, len(ids))
+	for _, id := range ids {
+		targets = append(targets, target(id, id+".example"))
+		release[id] = make(chan struct{}, 1)
+	}
+	p := &gateProber{
+		entered: make(chan string, len(ids)),
+		release: release,
+		done:    make(chan string, len(ids)),
+	}
+	sink := &fakeSink{}
+	a := agent.New(targets, p, sink)
+	a.Now = at(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+	a.Rand = zeroRand
+	a.Workers = len(ids)
+
+	type outcome struct {
+		ran int
+		err error
+	}
+	finished := make(chan outcome, 1)
+	go func() {
+		ran, err := a.Step(context.Background())
+		finished <- outcome{ran: ran, err: err}
+	}()
+
+	for range ids {
+		select {
+		case <-p.entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("parallel probes did not all start")
+		}
+	}
+	for _, id := range []string{"t4", "t3", "t2", "t1"} {
+		close(p.release[id])
+		select {
+		case <-p.done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("probe %s did not finish", id)
+		}
+	}
+	select {
+	case got := <-finished:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.ran != len(ids) {
+			t.Fatalf("ran = %d, want %d", got.ran, len(ids))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Step did not finish")
+	}
+
+	batch := sink.batch()
+	if len(batch) != len(ids) {
+		t.Fatalf("recorded %d probes, want %d", len(batch), len(ids))
+	}
+	for i, id := range ids {
+		if batch[i].TargetID != id {
+			t.Fatalf("record %d = %q, want %q", i, batch[i].TargetID, id)
+		}
 	}
 }
 
@@ -1275,6 +1357,47 @@ func TestGlobalRateCeilingPacesProbes(t *testing.T) {
 
 	// Three probes at 2 req/s: the first starts immediately, the next two wait
 	// half a second each.
+	if len(waits) != 2 {
+		t.Fatalf("waits = %v, want two gaps", waits)
+	}
+	for _, wait := range waits {
+		if wait != 500*time.Millisecond {
+			t.Fatalf("wait = %v, want 500ms at 2 req/s", wait)
+		}
+	}
+}
+
+func TestGlobalRateCeilingPacesParallelProbes(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	targets := []agent.Target{
+		target("a1", "a.example"),
+		target("a2", "b.example"),
+		target("a3", "c.example"),
+	}
+	p := newProber()
+	for _, tg := range targets {
+		p.set(tg.URL, probe.Result{Status: 200})
+	}
+
+	now := base
+	var waits []time.Duration
+	a := agent.New(targets, p, &fakeSink{})
+	a.Now = func() time.Time { return now }
+	a.Rand = zeroRand
+	a.Workers = len(targets)
+	a.RateCeiling = 2
+	a.RateStart = 2
+	a.RateSince = base
+	a.Sleep = func(d time.Duration) {
+		waits = append(waits, d)
+		now = now.Add(d)
+	}
+
+	if _, err := a.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if len(waits) != 2 {
 		t.Fatalf("waits = %v, want two gaps", waits)
 	}

@@ -1931,6 +1931,35 @@ func TestRateLimitFromEnv(t *testing.T) {
 	}
 }
 
+func TestWorkerCountFromEnv(t *testing.T) {
+	t.Setenv("NETWEATHER_WORKERS", "")
+	got, err := workerCountFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got < 1 || got > 4 {
+		t.Fatalf("default workers = %d, want 1-4", got)
+	}
+
+	t.Setenv("NETWEATHER_WORKERS", "1")
+	got, err = workerCountFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 1 {
+		t.Fatalf("workers = %d, want 1", got)
+	}
+
+	for _, raw := range []string{"0", "-1", "many", "1000000"} {
+		t.Run(raw, func(t *testing.T) {
+			t.Setenv("NETWEATHER_WORKERS", raw)
+			if got, err := workerCountFromEnv(); err == nil {
+				t.Fatalf("%q was accepted as %d", raw, got)
+			}
+		})
+	}
+}
+
 func TestSeedCommandCountryAnchors(t *testing.T) {
 	dir := t.TempDir()
 	zone := `; fixture
