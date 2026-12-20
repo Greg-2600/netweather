@@ -222,6 +222,54 @@ func TestFirstObservationEstablishesTheState(t *testing.T) {
 	}
 }
 
+func TestEmptyCandidateOrEmptyInputsHandling(t *testing.T) {
+	t.Parallel()
+
+	now := base()
+	rule := confirm.RuleFor(confirm.Service)
+
+	// Empty candidate with previous state set (invalid/empty input observation)
+	d := confirm.Decide(confirm.Inputs{
+		Rule: rule, Prev: state.Up, PrevSince: now.Add(-time.Hour), Candidate: state.State(""), Now: now,
+	})
+	if d.State != state.Up || d.Changed || d.Held {
+		t.Fatalf("empty candidate with prev Up = %+v, want unchanged Up", d)
+	}
+
+	// Completely empty inputs struct (zero prev state)
+	dEmpty := confirm.Decide(confirm.Inputs{})
+	if dEmpty.State != "" || dEmpty.Changed || dEmpty.Held {
+		t.Fatalf("empty inputs = %+v, want empty state", dEmpty)
+	}
+}
+
+func TestInvalidOrUnknownCandidateAnswers(t *testing.T) {
+	t.Parallel()
+
+	now := base()
+	rule := confirm.RuleFor(confirm.Service)
+
+	// Unknown/invalid candidate string that isn't in standard switch cases
+	d := confirm.Decide(confirm.Inputs{
+		Rule: rule, Prev: state.Up, PrevSince: now.Add(-time.Hour), Candidate: state.State("SOME_UNKNOWN_STATE"), Now: now,
+	})
+	// Falls through default/unreachable catch-all return d where State equals Prev
+	if d.State != state.Up || d.Changed || d.Held {
+		t.Fatalf("unknown candidate = %+v, want default total fallback (kept Prev)", d)
+	}
+}
+
+func TestDefaultRuleHandling(t *testing.T) {
+	t.Parallel()
+
+	// Test RuleFor with an unhandled/default Class enum value
+	unknownClass := confirm.Class(999)
+	rule := confirm.RuleFor(unknownClass)
+	if rule.Fails != 3 || rule.Passes != 2 || rule.Debounce != 90*time.Second {
+		t.Fatalf("RuleFor(999) = %+v, want default Service rule", rule)
+	}
+}
+
 func TestUnmeasurableIsVisibilityAndNeverPromotedToDown(t *testing.T) {
 	t.Parallel()
 
