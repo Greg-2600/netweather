@@ -519,8 +519,8 @@ The floor is applied **after** jitter, as a final clamp.
 
 ### 6.2 Concurrency and pacing
 
-- A 1-second dispatcher tick calls one deterministic `Step`; probes run one at a time, in due order, with per-host serialization and the global ceiling below
-- **Deliberately not a worker pool.** The earlier sketch had 64 workers and a `probe.workers` setting. The shipped loop is a single step so the scheduler rules are testable with an injected clock and no sleeping, and 1002 targets at their intervals need under seven probes per second, well inside the ceiling; a pool would add nondeterminism without buying throughput the workload needs
+- A 1-second dispatcher tick calls one deterministic `Step`; due probes are admitted in due order, instrument calls may run in a bounded pool, and results are recorded in admission order with per-host serialization and the global ceiling below
+- **Bounded worker pool.** The direct vantage defaults to four instrument workers (`NETWEATHER_WORKERS`, capped by `GOMAXPROCS`) so DNS-heavy steps use more cores without changing what leaves the container. Admission, limiter checks, pacing, and recording stay ordered and testable with an injected clock; Tor vantages keep their serial paced path
 - **Per-host semaphore = 1**, keyed by registrable domain, so `chase.com` and `www.chase.com` share a slot
 - **Global token bucket** ceiling (default 20 req/s) - a bad config cannot melt your connection or look like an attack. **Implemented:** the agent spaces probes by `1/rate`, with the rate from `schedule.RampRate`; `NETWEATHER_RATE_LIMIT` sets the ceiling (fractional values allowed, malformed or non-positive refuses startup), the first probe starts immediately, and a probe slower than the gap simply lowers the effective rate
 - **Single-flight per target** — never two probes of the same target concurrently
@@ -1514,6 +1514,7 @@ Config changes apply without a restart. The path is polled every 30 seconds rath
 |---|---|
 | Minimum interval per host | 30s, not configurable lower |
 | Per-host concurrency | 1 |
+| Instrument workers | 4 direct-vantage default (`NETWEATHER_WORKERS`), capped by `GOMAXPROCS`; changes CPU distribution, not probe rate |
 | Global rate ceiling | 20 req/s default (`NETWEATHER_RATE_LIMIT`), ramped from 2 req/s over ten minutes from the database's first target; **implemented** in the agent's Step pacing |
 | Allowed ports (outbound) | 80, 443, 53 (DNS), 123 (NTP, fixed allowlist), 853 (DoT, implemented). **22 and everything else excluded.** |
 | Inbound port | `2600` only; no other listener. Non-loopback bind requires auth (`NETWORKING.md` §7.1) |

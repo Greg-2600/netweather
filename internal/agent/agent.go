@@ -1,9 +1,9 @@
 // Package agent ties an instrument to the classifier and the store. It is the
 // first end-to-end path: probe -> classify -> record.
 //
-// The loop is deliberately a single deterministic step rather than a goroutine
-// soup, so the scheduler rules can be tested with an injected clock and no
-// sleeping.
+// The loop is a deterministic step whose admission and recording stay ordered,
+// while instrument calls may run in a bounded worker pool. Scheduler rules stay
+// testable with an injected clock and no sleeping.
 package agent
 
 import (
@@ -308,7 +308,8 @@ type Agent struct {
 	// Pace is the minimum gap between two probes in one Step. It is zero for
 	// the direct vantage and non-zero for Tor, where bursty traffic is both
 	// abusive and a fingerprint.
-	Pace time.Duration
+	Pace    time.Duration
+	Workers int
 	// RateCeiling is the global requests-per-second ceiling (DESIGN.md §6.2).
 	// Zero disables pacing. RateStart and RateRamp describe the cold-start
 	// ramp, and RateSince is when that ramp began, so a restart resumes at the
@@ -618,59 +619,21 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 	}
 
 	early := false
-	for _, due := range pending {
-		t := due.target
-		release, ok := a.Limiter.TryAcquire(t.Host)
-		if !ok {
-			// Another probe for the same registrable domain is in flight.
-			continue
-		}
-
-		// The hard budget stop can arrive mid-step when this batch is large
-		// enough to spend the last of the day's allowance. Stop here rather
-		// than let the rest of the pending batch slip past the limit.
-		if a.Suspend != nil && a.Suspend() {
-			release()
-			early = true
-			break
-		}
-
-		// Daily budget pacing: when the next probe would run ahead of the
-		// even-spend line, end this step and let the next tick re-check.
-		// Sleeping here would hold the whole due batch and make a reference
-		// target wait behind hundreds of others.
-		if a.EgressPace != nil && a.EgressPace() > 0 {
-			release()
-			early = true
-			break
-		}
-
-		// Global rate ceiling: wait out the remainder of the gap before this
-		// probe starts. Read the clock here rather than using the step-start
-		// value, so a slow probe is accounted for instead of over-waiting.
-		if wait := a.paceGap(a.now()); wait > 0 {
-			if err := sleepCtx(ctx, wait, a.Sleep); err != nil {
-				release()
-				if ferr := flushDetached(); ferr != nil {
-					return ran, ferr
-				}
-				return ran, err
-			}
-		}
-
-		// Stamp this probe with its own real start time. The step-start time can
-		// be minutes old by the time a large batch reaches this target.
-		t0 := a.now()
-		a.markProbe(t0)
-
-		// The instruments read a context logger for their TRACE stage lines
-		// (LOGGING.md §4). Attaching it here is what gives those lines the
-		// target and vantage a debug scope selects on.
-		probeCtx := logging.WithLogger(ctx, a.logger().With(
-			"target", t.Host, "vantage", t.Vantage))
-		res := a.Runner.Run(probeCtx, t)
-		res = a.robotsFallback(probeCtx, t, res)
-		release()
+	type stepJob struct {
+		index   int
+		target  Target
+		release func()
+	}
+	type stepResult struct {
+		index  int
+		target Target
+		result probe.Result
+		t0     time.Time
+	}
+	process := func(r stepResult) error {
+		t := r.target
+		res := r.result
+		t0 := r.t0
 
 		if a.Pins != nil && t.Instrument == "tls" && res.CertIssuer != "" {
 			changed, advisory, err := a.Pins.ObserveCert(ctx, store.CertObservation{
@@ -735,6 +698,207 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 
 		if len(batch) >= a.flushThreshold() || a.now().Sub(lastFlush) >= a.flushAfter() {
 			if err := flushCurrent(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	workers := a.Workers
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(pending) {
+		workers = len(pending)
+	}
+	var jobs chan stepJob
+	var out chan stepResult
+	var wg sync.WaitGroup
+	workersStopped := false
+	if workers > 1 {
+		jobs = make(chan stepJob)
+		out = make(chan stepResult, workers)
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for job := range jobs {
+					probeCtx := logging.WithLogger(ctx, a.logger().With(
+						"target", job.target.Host, "vantage", job.target.Vantage))
+					res := a.Runner.Run(probeCtx, job.target)
+					res = a.robotsFallback(probeCtx, job.target, res)
+					job.release()
+					out <- stepResult{index: job.index, target: job.target, result: res}
+				}
+			}()
+		}
+	}
+	buffered := make(map[int]stepResult)
+	started := make(map[int]time.Time)
+	nextResult := 0
+	dispatched := 0
+	processReady := func() error {
+		for {
+			ready, ok := buffered[nextResult]
+			if !ok {
+				return nil
+			}
+			delete(buffered, nextResult)
+			nextResult++
+			if err := process(ready); err != nil {
+				return err
+			}
+		}
+	}
+	drain := func(wait bool) error {
+		for nextResult < dispatched {
+			var r stepResult
+			if wait {
+				r = <-out
+			} else {
+				select {
+				case r = <-out:
+				default:
+					return nil
+				}
+			}
+			r.t0 = started[r.index]
+			delete(started, r.index)
+			buffered[r.index] = r
+			if err := processReady(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	discard := func() {
+		for nextResult < dispatched {
+			if _, ok := buffered[nextResult]; ok {
+				delete(buffered, nextResult)
+				nextResult++
+				continue
+			}
+			<-out
+			nextResult++
+		}
+	}
+	abort := func() {
+		if jobs != nil && !workersStopped {
+			close(jobs)
+			workersStopped = true
+		}
+		discard()
+		wg.Wait()
+	}
+	finish := func() error {
+		if jobs != nil && !workersStopped {
+			close(jobs)
+			workersStopped = true
+		}
+		if err := drain(true); err != nil {
+			abort()
+			return err
+		}
+		wg.Wait()
+		return nil
+	}
+
+	for _, due := range pending {
+		t := due.target
+		release, ok := a.Limiter.TryAcquire(t.Host)
+		if !ok {
+			// Another probe for the same registrable domain is in flight.
+			continue
+		}
+
+		// The hard budget stop can arrive mid-step when this batch is large
+		// enough to spend the last of the day's allowance. Stop here rather
+		// than let the rest of the pending batch slip past the limit.
+		if a.Suspend != nil && a.Suspend() {
+			release()
+			early = true
+			break
+		}
+
+		// Daily budget pacing: when the next probe would run ahead of the
+		// even-spend line, end this step and let the next tick re-check.
+		// Sleeping here would hold the whole due batch and make a reference
+		// target wait behind hundreds of others.
+		if a.EgressPace != nil && a.EgressPace() > 0 {
+			release()
+			early = true
+			break
+		}
+
+		// Global rate ceiling: wait out the remainder of the gap before this
+		// probe starts. Read the clock here rather than using the step-start
+		// value, so a slow probe is accounted for instead of over-waiting.
+		if wait := a.paceGap(a.now()); wait > 0 {
+			if err := sleepCtx(ctx, wait, a.Sleep); err != nil {
+				release()
+				if err := finish(); err != nil {
+					return ran, err
+				}
+				if ferr := flushDetached(); ferr != nil {
+					return ran, ferr
+				}
+				return ran, err
+			}
+		}
+
+		if workers > 1 {
+			// Hand the job to a worker that is ready to start it now. The jobs
+			// channel is unbuffered, so a probe never waits in a queue and then
+			// starts in a burst alongside others once workers free up, which
+			// would break the start spacing the global ceiling promises.
+			// Results are collected while waiting so workers blocked on a full
+			// out channel cannot deadlock the handoff.
+			job := stepJob{index: dispatched, target: t, release: release}
+			for sent := false; !sent; {
+				select {
+				case jobs <- job:
+					sent = true
+				default:
+					select {
+					case jobs <- job:
+						sent = true
+					case r := <-out:
+						r.t0 = started[r.index]
+						delete(started, r.index)
+						buffered[r.index] = r
+						if err := processReady(); err != nil {
+							release()
+							abort()
+							return ran, err
+						}
+					}
+				}
+			}
+			// Stamp the probe once a worker has taken it, which is its real
+			// start; the next probe's gap is measured from here.
+			t0 := a.now()
+			started[dispatched] = t0
+			a.markProbe(t0)
+			dispatched++
+			if err := drain(false); err != nil {
+				abort()
+				return ran, err
+			}
+		} else {
+			// Stamp this probe with its own real start time. The step-start time can
+			// be minutes old by the time a large batch reaches this target.
+			t0 := a.now()
+			a.markProbe(t0)
+
+			// The instruments read a context logger for their TRACE stage lines
+			// (LOGGING.md §4). Attaching it here is what gives those lines the
+			// target and vantage a debug scope selects on.
+			probeCtx := logging.WithLogger(ctx, a.logger().With(
+				"target", t.Host, "vantage", t.Vantage))
+			res := a.Runner.Run(probeCtx, t)
+			res = a.robotsFallback(probeCtx, t, res)
+			release()
+			if err := process(stepResult{target: t, result: res, t0: t0}); err != nil {
 				return ran, err
 			}
 		}
@@ -742,6 +906,9 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		if a.Pace > 0 {
 			select {
 			case <-ctx.Done():
+				if err := finish(); err != nil {
+					return ran, err
+				}
 				if ferr := flushDetached(); ferr != nil {
 					return ran, ferr
 				}
@@ -751,6 +918,9 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		}
 	}
 
+	if err := finish(); err != nil {
+		return ran, err
+	}
 	// Always write the remainder. An early break still saves what was measured.
 	if early {
 		if err := flushDetached(); err != nil {
