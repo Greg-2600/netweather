@@ -622,7 +622,6 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 	type stepJob struct {
 		index   int
 		target  Target
-		t0      time.Time
 		release func()
 	}
 	type stepResult struct {
@@ -717,7 +716,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 	var wg sync.WaitGroup
 	workersStopped := false
 	if workers > 1 {
-		jobs = make(chan stepJob, workers)
+		jobs = make(chan stepJob)
 		out = make(chan stepResult, workers)
 		for i := 0; i < workers; i++ {
 			wg.Add(1)
@@ -729,14 +728,28 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 					res := a.Runner.Run(probeCtx, job.target)
 					res = a.robotsFallback(probeCtx, job.target, res)
 					job.release()
-					out <- stepResult{index: job.index, target: job.target, result: res, t0: job.t0}
+					out <- stepResult{index: job.index, target: job.target, result: res}
 				}
 			}()
 		}
 	}
 	buffered := make(map[int]stepResult)
+	started := make(map[int]time.Time)
 	nextResult := 0
 	dispatched := 0
+	processReady := func() error {
+		for {
+			ready, ok := buffered[nextResult]
+			if !ok {
+				return nil
+			}
+			delete(buffered, nextResult)
+			nextResult++
+			if err := process(ready); err != nil {
+				return err
+			}
+		}
+	}
 	drain := func(wait bool) error {
 		for nextResult < dispatched {
 			var r stepResult
@@ -749,17 +762,11 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 					return nil
 				}
 			}
+			r.t0 = started[r.index]
+			delete(started, r.index)
 			buffered[r.index] = r
-			for {
-				ready, ok := buffered[nextResult]
-				if !ok {
-					break
-				}
-				delete(buffered, nextResult)
-				nextResult++
-				if err := process(ready); err != nil {
-					return err
-				}
+			if err := processReady(); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -839,19 +846,50 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 			}
 		}
 
-		// Stamp this probe with its own real start time. The step-start time can
-		// be minutes old by the time a large batch reaches this target.
-		t0 := a.now()
-		a.markProbe(t0)
-
 		if workers > 1 {
-			jobs <- stepJob{index: dispatched, target: t, t0: t0, release: release}
+			// Hand the job to a worker that is ready to start it now. The jobs
+			// channel is unbuffered, so a probe never waits in a queue and then
+			// starts in a burst alongside others once workers free up, which
+			// would break the start spacing the global ceiling promises.
+			// Results are collected while waiting so workers blocked on a full
+			// out channel cannot deadlock the handoff.
+			job := stepJob{index: dispatched, target: t, release: release}
+			for sent := false; !sent; {
+				select {
+				case jobs <- job:
+					sent = true
+				default:
+					select {
+					case jobs <- job:
+						sent = true
+					case r := <-out:
+						r.t0 = started[r.index]
+						delete(started, r.index)
+						buffered[r.index] = r
+						if err := processReady(); err != nil {
+							release()
+							abort()
+							return ran, err
+						}
+					}
+				}
+			}
+			// Stamp the probe once a worker has taken it, which is its real
+			// start; the next probe's gap is measured from here.
+			t0 := a.now()
+			started[dispatched] = t0
+			a.markProbe(t0)
 			dispatched++
 			if err := drain(false); err != nil {
 				abort()
 				return ran, err
 			}
 		} else {
+			// Stamp this probe with its own real start time. The step-start time can
+			// be minutes old by the time a large batch reaches this target.
+			t0 := a.now()
+			a.markProbe(t0)
+
 			// The instruments read a context logger for their TRACE stage lines
 			// (LOGGING.md §4). Attaching it here is what gives those lines the
 			// target and vantage a debug scope selects on.
