@@ -111,6 +111,11 @@ empty string to leave the pod free to schedule on any node.
   and the monitoring checks (kubeconform against the Operator CRD schemas, plus
   promtool rule checks and tests). It never runs apply and uses no Azure
   credentials.
+- `.github/workflows/deploy-azure.yml`, `scripts/deploy_azure_k3s.sh`, and
+  `deploy/arm/deploy.sh`: the deploy workflow and its remote scripts. Rollback
+  behavior, the k3s `--dry-run` and manual verification steps, and the
+  maintainer approval step are documented in
+  [`docs/SECRETS.md`](../../docs/SECRETS.md#rollback).
 - `.github/workflows/uptime.yml`: scheduled public `/healthz` check every 15
   minutes with no credentials.
 - `deploy/arm` and `docs/MIGRATION_ARM.md`: the production Docker Compose

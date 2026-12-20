@@ -64,15 +64,77 @@ After this workflow is merged to `main`, an operator has two entry points:
   with the tag as the version. The deploy job only runs when the release
   workflow conclusion is `success`.
 
-Greg must approve the `azure-production` environment review. The workflow then
-validates the version, signs in with OIDC, and invokes `RunShellScript` on VM
-`netweather` in resource group `netweather-rg`. The remote script updates the
-`netweather` and `tor` images, waits for the rollout, and checks
-`https://netweather.westcountytech.com/healthz`.
+Greg must approve the `azure-production` environment review before any command
+on this path runs. That approval gate stays in front of every deploy, including
+a run that triggers a rollback after a failure.
+
+After approval, the workflow validates the version and signs in with OIDC.
+`DEPLOY_TARGET` then selects the target (default `azure-k3s`):
+
+- `azure-k3s`: invokes `RunShellScript` with `scripts/deploy_azure_k3s.sh` on VM
+  `netweather` in resource group `netweather-rg`. The script updates the
+  `netweather` and `tor` images, waits for the rollout, and checks
+  `https://netweather.westcountytech.com/healthz`.
+- `azure-arm`: resolves pinned digests, then sends `deploy/arm/deploy.sh` to the
+  VM named by `AZURE_ARM_VM_NAME`. That script updates the Compose stack and
+  checks local and public health.
 
 Always deploy a specific version tag. The manifests use
 `imagePullPolicy: IfNotPresent`, so changing `:latest` in place does not make
 the cluster pull a new image.
+
+## Rollback
+
+The workflow has no separate manual rollback trigger; the approved deploy run
+rolls back on failure.
+
+- **k3s path (`scripts/deploy_azure_k3s.sh`):** before changing anything, the
+  script records the current Deployment revision and both container images. If
+  `set image`, the rollout, or the public `/healthz` check fails and the
+  revision changed, it runs `rollout undo` to the recorded revision, waits for
+  `rollout status`, confirms the restored images match the recorded images, and
+  re-checks `/healthz`. The run still fails because the remote output never
+  prints `deploy: OK`. A redeploy of the version already running has no new
+  revision and is not rolled back. If there is no previous revision, or undo,
+  the restored rollout, the image check, or health fails, the script reports
+  that rollback failed and exits non-zero.
+- **Arm path (`deploy/arm/deploy.sh`):** this path already rolled back before
+  this change. If the pull fails, it restores the previous image pins in the
+  host `.env` without restarting anything. If startup, the local `/healthz`, or
+  the public `/healthz` fails, it restores the previous pinned digests,
+  recreates the Compose stack, and waits for the local `/healthz` before
+  reporting the failure. If there is no previous pinned digest, it stops the
+  new release instead.
+- **Approval:** the `azure-production` environment review by the maintainer
+  (Greg) stays in front of every deploy, so no rollback or Azure command runs
+  without it.
+
+### Rollback dry run and verification
+
+The k3s script can be exercised locally without cluster or network access:
+
+```sh
+VERSION=1.0.1 bash scripts/deploy_azure_k3s.sh --dry-run
+```
+
+It prints the planned steps as `DRY:` lines and calls neither `kubectl` nor
+`curl`. Offline Go tests drive the script with fake `sudo` and `curl`
+executables to cover success, rollout and health failures, rollback, and
+rollback failures:
+
+```sh
+go test ./cmd/netweather/ -run TestAzureK3s
+```
+
+A maintainer can check the result of a deploy or rollback on the k3s host with
+these read-only commands:
+
+```sh
+sudo k3s kubectl -n netweather rollout history deployment/netweather
+sudo k3s kubectl -n netweather get deployment netweather \
+  -o jsonpath='{range .spec.template.spec.containers[*]}{.name}={.image}{"\n"}{end}'
+curl -fsS https://netweather.westcountytech.com/healthz
+```
 
 ## UI token: `netweather-auth`
 
@@ -123,3 +185,5 @@ OIDC plus the cluster-resident `netweather-auth` secret already cover the need.
 - `deploy/k8s/deployment.yaml` shows the image fields and the secret reference.
 - `deploy/helm/netweather/README.md` documents the reference Helm chart.
 - `.github/workflows/deploy-azure.yml` is the deploy workflow.
+- `scripts/deploy_azure_k3s.sh` is the k3s remote deploy and rollback script.
+- `deploy/arm/deploy.sh` is the Arm Compose remote deploy and rollback script.

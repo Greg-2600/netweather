@@ -840,6 +840,14 @@ changed between two images without it.
 
 ### Changed
 
+- The Azure k3s deploy path now runs `scripts/deploy_azure_k3s.sh`, which
+  records the current Deployment revision and images and rolls back to that
+  revision if the image update, rollout, or public `/healthz` check fails,
+  confirming the restored images and health before exiting non-zero. The script
+  supports `--dry-run`, and offline Go tests with fake `sudo` and `curl` cover
+  the success, failure, and rollback paths (issue #11). `docs/SECRETS.md`
+  documents rollback for both deploy targets, local verification, and the
+  maintainer approval gate.
 - The Azure Terraform module now validates variable formats, such as CIDR
   blocks, ports, the SSH public key, the image tag, and the auto shutdown time,
   without changing any default. `deploy/azure/REVIEW.md` records the review of
