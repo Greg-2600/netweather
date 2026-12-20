@@ -90,14 +90,18 @@ rolls back on failure.
 
 - **k3s path (`scripts/deploy_azure_k3s.sh`):** before changing anything, the
   script records the current Deployment revision and both container images. If
-  `set image`, the rollout, or the public `/healthz` check fails and the
-  revision changed, it runs `rollout undo` to the recorded revision, waits for
-  `rollout status`, confirms the restored images match the recorded images, and
-  re-checks `/healthz`. The run still fails because the remote output never
-  prints `deploy: OK`. A redeploy of the version already running has no new
-  revision and is not rolled back. If there is no previous revision, or undo,
-  the restored rollout, the image check, or health fails, the script reports
-  that rollback failed and exits non-zero.
+  one of those reads fails, the deploy stops before the Deployment is changed,
+  so a transient API read error fails the deploy. If `set image`, the rollout,
+  or the public `/healthz` check fails and the revision changed, it runs
+  `rollout undo` to the recorded revision, waits for `rollout status`, confirms
+  the restored images match the recorded images, and re-checks `/healthz`. The
+  run still fails because the remote output never prints `deploy: OK`. A
+  redeploy of the version already running has no new revision and is not rolled
+  back. If there is no previous revision, or undo, the restored rollout, or the
+  image check fails, the script reports that rollback failed and exits
+  non-zero. If the previous images are restored but `/healthz` is still not ok,
+  the log says the images were restored and health is still failing, and the
+  script still exits non-zero.
 - **Arm path (`deploy/arm/deploy.sh`):** this path already rolled back before
   this change. If the pull fails, it restores the previous image pins in the
   host `.env` without restarting anything. If startup, the local `/healthz`, or

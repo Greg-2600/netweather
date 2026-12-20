@@ -419,8 +419,9 @@ func TestAzureK3sDeployHealthzBadStatusRollsBack(t *testing.T) {
 	requireOutput(t, res.output, []string{
 		"deploy: public healthz did not report status ok",
 		"deploy: rolling back to revision 1",
-		"deploy: rollback failed: healthz is not ok after restoring revision 1",
-	}, []string{"deploy: OK"})
+		"deploy: rollback restored revision 1 images, but healthz is still not ok",
+		"deploy: the previous revision images were restored, but healthz is still not ok; the deploy failed",
+	}, []string{"deploy: OK", "deploy: rollback failed"})
 	if got := res.readState(t, "netweather"); got != oldNetweatherImage {
 		t.Errorf("netweather image after rollback = %q, want %q", got, oldNetweatherImage)
 	}
@@ -470,8 +471,9 @@ func TestAzureK3sDeployRollbackHealthzFailure(t *testing.T) {
 		t.Fatalf("deploy exit code = 0 when rollback healthz fails\n%s", res.output)
 	}
 	requireOutput(t, res.output, []string{
-		"deploy: rollback failed: healthz is not ok after restoring revision 1",
-	}, []string{"deploy: OK"})
+		"deploy: rollback restored revision 1 images, but healthz is still not ok",
+		"deploy: the previous revision images were restored, but healthz is still not ok; the deploy failed",
+	}, []string{"deploy: OK", "deploy: rollback failed"})
 }
 
 func TestAzureK3sDeploySetImageFailure(t *testing.T) {
@@ -594,6 +596,7 @@ func TestAzureK3sDeployWorkflowUsesRollbackScript(t *testing.T) {
 		"--dry-run",
 		"deploy: rollback failed",
 		"deploy: OK",
+		"https://netweather.westcountytech.com/healthz",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("deploy_azure_k3s.sh lacks %q", want)

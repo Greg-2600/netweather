@@ -72,6 +72,8 @@ if [ "$DRY_RUN" = "1" ]; then
   exit 0
 fi
 
+# Record the revision and both images before changing anything. If one of these
+# reads fails the deploy stops here, before the Deployment is touched.
 if ! previous_revision="$(current_revision)"; then
   echo "deploy: could not read the current deployment revision" >&2
   exit 1
@@ -131,8 +133,8 @@ rollback() {
     return 1
   fi
   if ! health_ok; then
-    echo "deploy: rollback failed: healthz is not ok after restoring revision ${previous_revision}" >&2
-    return 1
+    echo "deploy: rollback restored revision ${previous_revision} images, but healthz is still not ok; health is failing for a reason other than the new images" >&2
+    return 4
   fi
   echo "deploy: rollback restored revision ${previous_revision}"
   echo "deploy: rollback healthz reports status ok"
@@ -149,6 +151,8 @@ handle_failure() {
     status=$?
     if [ "$status" = "3" ]; then
       echo "deploy: no rollback was performed; the deploy failed" >&2
+    elif [ "$status" = "4" ]; then
+      echo "deploy: the previous revision images were restored, but healthz is still not ok; the deploy failed" >&2
     else
       echo "deploy: rollback failed" >&2
     fi
