@@ -1858,6 +1858,7 @@ Auth: bearer. Streams observations for a time range. Nothing is buffered: the st
 
 - `Content-Disposition` is set so a browser downloads rather than renders.
 - A window longer than 31 days is `400`. The CLI has no such cap because an operator can wait; a client cannot.
+- A repeated `format` parameter is `400` rather than taking the first value.
 - CSV columns are stable: `target_id, host, vantage, ts, state, stage, error_class, http_status, latency_ms, confidence, detail`.
 - The JSONL form carries the same fields with those names as object keys, one object per line.
 - If the stream fails mid-way the status is already `200`, so completion is reported in the HTTP trailer `X-Netweather-Export-Status`: `complete` when every row was produced and flushed, or `incomplete` when the exporter, writer, or request fails or is canceled. A reader failure, writer error, or client disconnect stops further row production immediately. The failure is logged with `event=export_failed` and the request's `request_id`. A client must treat `incomplete`, and a missing trailer (a stream cut off before the handler finished), as a truncated file rather than a complete export. The trailer is declared before the body and sent after it, so the export is still streamed without buffering; clients that read to EOF see it in `resp.Trailer`.

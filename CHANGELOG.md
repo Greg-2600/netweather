@@ -1054,6 +1054,11 @@ changed between two images without it.
 
 ### Fixed
 
+- `GET /api/v1/export` now rejects a repeated `format` parameter with `400`
+  instead of silently taking the first value, so an ambiguous `csv`/`jsonl`
+  request cannot produce a misleading file. Boundary contract tests also pin
+  the format allowlist, RFC 3339 parsing, `from < to`, the exact 31-day cap,
+  default bounds, and that invalid requests never call the exporter.
 - Interrupted `GET /api/v1/export` streams no longer look like complete files.
   CSV and JSONL exports stop producing rows on a reader error, writer error, or
   client disconnect, log `event=export_failed` with the request's `request_id`,
