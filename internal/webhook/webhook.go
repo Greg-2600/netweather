@@ -42,9 +42,10 @@ func New(url, secret string, logger *slog.Logger) *Notifier {
 }
 
 type payload struct {
-	Event     string         `json:"event"`
-	Incident  store.Incident `json:"incident"`
-	Timestamp string         `json:"timestamp"`
+	Event            string         `json:"event"`
+	Incident         store.Incident `json:"incident"`
+	Timestamp        string         `json:"timestamp"`
+	UnsubscribeToken string         `json:"unsubscribe_token,omitempty"`
 }
 
 func (n *Notifier) send(ctx context.Context, event string, inc store.Incident) {

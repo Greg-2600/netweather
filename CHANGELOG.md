@@ -10,6 +10,12 @@ changed between two images without it.
 
 ### Added
 
+- Operators can opt a webhook into incident open/close delivery through
+  `POST /api/v1/subscriptions`, list subscribers, and revoke one with its
+  token. Each payload carries the `unsubscribe_token`, and a repeated event is
+  suppressed so a retry does not deliver the same update twice. Migration
+  `0033` adds one small table; no dependency, secret, or outbound call is added
+  beyond the operator-supplied webhook URL.
 - An incident's affected targets can now be read as JSON at
   `GET /api/v1/incidents/{id}/targets`. It returns the same targets behind the
   incident page's Affected targets list and

@@ -352,8 +352,8 @@ record without a separate status-page service or schema migration.
 
 | Item | Status |
 |---|---|
-| Incident subscriptions | **Later:** email or webhook opt-in, unsubscribe tokens, and delivery suppression for duplicate updates |
-| Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email and webhook subscriptions remain **Later** |
+| Incident subscriptions | **Implemented:** webhook opt-in through `POST /api/v1/subscriptions`, token-based unsubscribe, and delivery suppression for a repeated event (migration `0033`) |
+| Incident Atom feed | **Implemented:** `GET /incidents.atom` is an Atom 1.0 feed of the newest 50 incidents on the public timeline, linked from the incidents list and from the Atlas attention panel (the list a browser renders), with the same access as that list. Email subscriptions remain **Later** |
 | Incident log CSV | **Implemented:** `GET /incidents.csv` downloads the same bounded newest-first list the incidents page reads, at most 100 incidents, as RFC 4180 CSV with `id`, `opened_at`, `closed_at`, `verdict`, `scope`, `headline`, and `annotation`. The annotation is in the export and stays out of the Atom feed. The route uses the same session access as the incidents page and is linked from the incidents page; an empty log is the header alone, and a missing or failed reader is `503` |
 | Incident archived-probes CSV | **Implemented:** `GET /incidents/{id}/probes.csv` downloads the same oldest-first archived probes the incident page's Probes around the event table reads, with the same 40-row cap, as RFC 4180 CSV with `time` (RFC 3339 UTC), `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`, linked beside that table. It uses the incident page's session access; an incident with no archived probes is the header alone, an unknown incident is `404`, and a missing or failed incident or archive reader is `503` |
 | Incident archived-probes JSON API | **Implemented:** `GET /api/v1/incidents/{id}/probes` returns the same oldest-first archived probes the incident page and `probes.csv` show, from the same bounded 40-row `IncidentProbes` read, as bearer-authenticated JSON with `time`, `state`, `stage`, `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`. An incident with no archived probes is an empty list, an unknown incident is `404`, and an unconfigured or failed incident or archive reader is `503` |
@@ -411,13 +411,12 @@ record without a separate status-page service or schema migration.
 | Plain language info tooltips ([#161](https://github.com/Greg-2600/netweather/issues/161)) | **Implemented (PR #165):** one 155-term glossary served from `/static/glossary.json` and a CSP-safe tooltip that works on hover, keyboard focus, tap, and screen readers across the Atlas, target, and incident pages |
 | Sector health on group headers | **Implemented:** each board group header and the Atlas group table show the same judged health percentage as the overview line, plus down and blocked counts. Never-up, blocked, unknown, and unmeasurable targets stay out of the percentage, and a group with no judged targets omits it |
 
-OIDC and subscriptions are not present merely because public incident detail
+OIDC is not present merely because public incident detail
 pages exist. Public incident timeline records, the Atom feed, the maintenance
 iCalendar feed, bounded historical uptime (percentages, the 30-day daily strip,
-and its CSV), and operator-declared maintenance windows are implemented. The
-Atlas attention panel shows recently closed incidents and links both feeds,
-because a browser does not stay on `/incidents`. Email and webhook
-subscriptions remain later and need their own delivery boundary.
+and its CSV), operator-declared maintenance windows, and opt-in incident webhook
+subscriptions are implemented. The Atlas attention panel shows recently closed
+incidents and links both feeds, because a browser does not stay on `/incidents`.
 
 ---
 
@@ -432,7 +431,7 @@ the record of the decision and its resolution; no row here is open work.
 | DoT (853) | **Implemented:** `internal/probe/dot.go` (DNS over TLS), port 853 allowlisted |
 | `macvlan` profile | **Implemented:** `compose.macvlan.yaml` override profile |
 | Helm chart / systemd unit | **Implemented:** `deploy/helm/netweather` and `deploy/systemd/netweather.service` |
-| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close |
+| Opt-in alert webhooks | **Implemented:** `internal/webhook`, `NETWEATHER_WEBHOOK_URL`/`SECRET`; best-effort POST on incident open/close. Per-subscriber webhooks with token unsubscribe and duplicate suppression are in §4 |
 | mTLS and signed batches for remote agents | **Implemented:** signed batches (HMAC-SHA256, `NETWEATHER_VANTAGE_SIGNING_SECRET` / `NETWEATHER_AGENT_SIGNING_SECRET`); the agent loads a client certificate pair and the ingest path requires a presented client certificate when `NETWEATHER_VANTAGE_CLIENT_CA` is set and the request arrives over TLS. Offline tests cover both sides (`internal/api/vantage_report_test.go`, `cmd/netweather/agent_test.go`) |
 | Accessibility rules pass | **Implemented:** an offline DOM rules test covers the Atlas, board, login, incidents list, incident detail, target detail, map, hubs, world, corridors, coverage, feeds, IHI, and diagnostics pages; skip links, one h1, scoped headers, labelled controls, and machine-readable times (`docs/QUALITY.md` §5.8) |
 
