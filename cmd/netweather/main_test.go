@@ -2737,3 +2737,67 @@ func TestLoadTargetsDefaultsToTheFullFleet(t *testing.T) {
 		t.Fatalf("sources = %+v, want one builtin:fleet row", sources)
 	}
 }
+
+func TestReloadTargetsIsIdempotentAndRejectsInvalidConfig(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	cfg := filepath.Join(dir, "targets.yaml")
+
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(`version: 1
+targets:
+  - name: A
+    host: a.example
+    port: 443
+    probe: http
+    class: service
+`)
+	t.Setenv("NETWEATHER_CONFIG", cfg)
+	t.Setenv("NETWEATHER_DATA", dataDir)
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dataDir, "netweather.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ag := agent.New(nil, agent.Instruments{}, st)
+	for i := 0; i < 3; i++ {
+		if err := reloadTargets(ctx, st, ag, logger); err != nil {
+			t.Fatalf("reload %d: %v", i+1, err)
+		}
+		if got := ag.TargetIDs(); len(got) != 1 || got[0] != "a-example-http" {
+			t.Fatalf("reload %d agent targets = %v, want [a-example-http]", i+1, got)
+		}
+		rows, err := st.TargetsWithState(ctx, "local")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].ID != "a-example-http" {
+			t.Fatalf("reload %d stored targets = %+v, want one a-example-http row", i+1, rows)
+		}
+	}
+
+	write("version: 1\ntargets:\n  - name: A\n    host: a.example\n    port: 22\n    probe: tcp\n    class: service\n")
+	if err := reloadTargets(ctx, st, ag, logger); err == nil {
+		t.Fatal("invalid config should be rejected")
+	}
+	if got := ag.TargetIDs(); len(got) != 1 || got[0] != "a-example-http" {
+		t.Fatalf("rejected reload changed agent targets: %v", got)
+	}
+	rows, err := st.TargetsWithState(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != "a-example-http" {
+		t.Fatalf("rejected reload changed stored targets: %+v", rows)
+	}
+}

@@ -53,3 +53,25 @@ func TestReloadStateIgnoresNilAndNilError(t *testing.T) {
 		t.Fatal("a nil error was recorded as a failure")
 	}
 }
+
+func TestReloadStateRepeatedFailuresKeepTheLatestFailure(t *testing.T) {
+	t.Parallel()
+
+	var state config.ReloadState
+	firstAt := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	secondAt := firstAt.Add(time.Minute)
+	state.Failed(errors.New("first invalid config"), firstAt)
+	state.Failed(errors.New("second invalid config"), secondAt)
+
+	gotAt, detail, failed := state.LastReloadFailure()
+	if !failed || !gotAt.Equal(secondAt) || detail != "second invalid config" {
+		t.Fatalf("latest failure = (%v, %q, %t), want (%v, %q, true)",
+			gotAt, detail, failed, secondAt, "second invalid config")
+	}
+
+	state.Succeeded()
+	gotAt, detail, failed = state.LastReloadFailure()
+	if failed || !gotAt.IsZero() || detail != "" {
+		t.Fatalf("failure after success = (%v, %q, %t), want zero state", gotAt, detail, failed)
+	}
+}
