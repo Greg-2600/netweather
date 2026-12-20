@@ -143,11 +143,16 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 		`data-testid="treemap"`,
 		`data-testid="atlas-hub-treemap"`,
 		`data-testid="corridor-row"`,
-		`data-testid="atlas-corridor-history"`,
-		`data-testid="atlas-corridor-graph"`,
+		`data-testid="atlas-corridor-spark"`,
+		`collecting baseline`,
+		`Direct from monitor`,
+		`Each row times connections from near the first city to a`,
 		`data-live-count-state="down"`,
 		`data-testid="atlas-coverage"`,
 		`data-testid="atlas-incident"`,
+		`data-testid="incident-feed-link"`,
+		`href="/incidents.atom"`,
+		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
 		`data-testid="atlas-feed"`,
 		`data-testid="atlas-ihi"`,
 		`data-testid="atlas-diagnostics"`,
@@ -168,8 +173,15 @@ func TestAtlasCombinesEveryViewMapFirst(t *testing.T) {
 	if got := strings.Count(page, `data-testid="corridor-row"`); got != 2 {
 		t.Errorf("atlas corridor rows = %d, want 2", got)
 	}
-	if got := strings.Count(page, `data-testid="atlas-corridor-graph"`); got != 1 {
-		t.Errorf("atlas corridor history graphs = %d, want 1", got)
+	if got := strings.Count(page, `data-testid="atlas-corridor-spark"`); got != 1 {
+		t.Errorf("atlas corridor sparklines = %d, want 1", got)
+	}
+	// This fixture has one open incident and no maintenance reader. A resolved
+	// timeline and a calendar link would be invented.
+	if strings.Contains(page, `data-testid="atlas-closed-incident"`) ||
+		strings.Contains(page, `data-testid="maintenance-calendar-link"`) ||
+		strings.Contains(page, `text/calendar`) {
+		t.Fatalf("atlas invented a closed incident or a calendar link:\n%s", page)
 	}
 	// With no health builder, the board omits the IHI chip. The atlas must not
 	// invent one from the /ihi "not configured" note.
@@ -222,7 +234,7 @@ func TestAtlasIHINoScoreChipMatchesBoard(t *testing.T) {
 		t.Fatalf("atlas omitted the IHI chip for a builder with no scoreable components:\n%s", page)
 	}
 	if !strings.Contains(page, `title="No component could be scored yet.`) ||
-		!strings.Contains(page, `>Health index -</a>`) {
+		!strings.Contains(page, `Health index -`) {
 		t.Fatalf("atlas IHI chip does not state the no-score note:\n%s", page)
 	}
 	if !strings.Contains(page, `id="atlas-ihi"`) || !strings.Contains(page, `href="#atlas-ihi"`) {
@@ -289,6 +301,102 @@ func TestAtlasStatesMissingOptionalProviders(t *testing.T) {
 			t.Errorf("atlas missing note %q", want)
 		}
 	}
+	if strings.Contains(page, `data-testid="atlas-incident-feeds"`) ||
+		strings.Contains(page, `incidents.atom`) {
+		t.Fatalf("an unconfigured incident log advertised a feed:\n%s", page)
+	}
+}
+
+func TestAtlasShowsRecentlyClosedIncidentsAndFeeds(t *testing.T) {
+	t.Parallel()
+
+	opened := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	history := &fakeIncidentHistory{items: []store.Incident{
+		{
+			ID: "inc-open", OpenedAt: opened, Scope: "sector", ScopeValue: "airline",
+			Headline: "Airline targets failing", Confidence: "high",
+		},
+		{ID: "c-drop", OpenedAt: opened, ClosedAt: opened.Add(time.Hour), Headline: "Dropped close"},
+		{ID: "c-tie-a", OpenedAt: opened, ClosedAt: opened.Add(4 * time.Hour), Headline: "Tie A"},
+		{
+			ID: "c-new", OpenedAt: opened, ClosedAt: opened.Add(5 * time.Hour),
+			Headline: "Newest close", ClosedReason: "cluster cleared",
+		},
+		{ID: "c-old", OpenedAt: opened, ClosedAt: opened.Add(2 * time.Hour), Headline: "Older close"},
+		{ID: "c-mid", OpenedAt: opened, ClosedAt: opened.Add(3 * time.Hour), Headline: "Middle close"},
+		{ID: "c-tie-b", OpenedAt: opened, ClosedAt: opened.Add(4 * time.Hour), Headline: "Tie B"},
+	}}
+	m := atlasFixture()
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    m,
+		Watcher:   m,
+		Incidents: history,
+		Maintenance: &fakeMaintenanceReader{rows: []store.MaintenanceWindow{{
+			ID: 1, Components: "dns", Reason: "switch upgrade",
+			StartsAt: opened, EndsAt: opened.Add(2 * time.Hour),
+		}}},
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/atlas") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if got := elementAttr(t, page, "atlas-incident", "data-incident"); len(got) != 1 || got[0] != "inc-open" {
+		t.Fatalf("open incidents = %v, want [inc-open]", got)
+	}
+	wantClosed := []string{"c-new", "c-tie-b", "c-tie-a", "c-mid", "c-old"}
+	if got := elementAttr(t, page, "atlas-closed-incident", "data-incident"); strings.Join(got, ",") != strings.Join(wantClosed, ",") {
+		t.Fatalf("closed incidents = %v, want %v", got, wantClosed)
+	}
+	if strings.Contains(page, "Dropped close") {
+		t.Fatal("the sixth closed incident was rendered")
+	}
+	for _, want := range []string{
+		"cluster cleared",
+		"Closed incidents stay on the timeline",
+		"Showing the 5 most recently closed",
+		`data-testid="incident-feed-link"`,
+		`href="/incidents.atom"`,
+		`data-testid="maintenance-calendar-link"`,
+		`href="/maintenance.ics"`,
+		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
+		`<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`,
+		`data-utc="2026-11-17 17:00"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("atlas missing %q", want)
+		}
+	}
+}
+
+func elementAttr(t *testing.T, page, testid, attr string) []string {
+	t.Helper()
+	root, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse page: %v", err)
+	}
+	var got []string
+	eachHTMLNode(root, func(n *html.Node) {
+		if n.Type == html.ElementNode && htmlAttr(n, "data-testid") == testid {
+			got = append(got, htmlAttr(n, attr))
+		}
+	})
+	return got
 }
 
 func TestAtlasIsTheRootAndBrowsersLeaveLegacyPages(t *testing.T) {
@@ -400,8 +508,8 @@ func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
 	if section == nil {
 		t.Fatal("no element has id atlas-ihi, so the health index link goes nowhere")
 	}
-	if len(links) < 3 {
-		t.Fatalf("links to #atlas-ihi = %d, want the header, the summary, and the glance", len(links))
+	if len(links) < 2 {
+		t.Fatalf("links to #atlas-ihi = %d, want the top-bar Index link and the summary chip", len(links))
 	}
 	explainer := ""
 	eachHTMLNode(section, func(n *html.Node) {
@@ -415,6 +523,9 @@ func TestAtlasIHILinkTargetsTheExplanation(t *testing.T) {
 		}
 	}
 	for _, link := range links {
+		if !strings.Contains(nodeText(link), "Health index") {
+			continue // the compact top-bar link says "Index"
+		}
 		title := htmlAttr(link, "title")
 		for _, phrase := range []string{"Higher is healthier", "external outages"} {
 			if !strings.Contains(title, phrase) {
@@ -476,9 +587,10 @@ func TestAtlasInPageAnchorsResolve(t *testing.T) {
 	// Every Atlas section named by the page's own links and labels needs an
 	// anchor, not only the corridor and health index sections.
 	for _, id := range []string{
-		"atlas-projection", "atlas-glance", "atlas-board", "atlas-map",
-		"atlas-world", "atlas-hubs", "atlas-corridors", "atlas-coverage",
-		"atlas-incidents", "atlas-feeds", "atlas-ihi", "atlas-diagnostics",
+		"atlas-summary", "atlas-attention", "atlas-projection", "atlas-board",
+		"atlas-targets", "atlas-world", "atlas-hubs", "atlas-corridors",
+		"atlas-ihi", "atlas-coverage", "atlas-feeds", "atlas-diagnostics",
+		"atlas-incidents",
 	} {
 		if !ids[id] {
 			t.Errorf("Atlas section %q has no id anchor", id)
@@ -550,7 +662,7 @@ func TestGroupSwitchScriptKeepsPlace(t *testing.T) {
 		"preventScroll",
 		"netweather:board-updated",
 		`[data-testid="atlas-board"]`,
-		".atlas-embedded-board",
+		`[data-testid="atlas-targets"]`,
 	} {
 		if !strings.Contains(string(atlasJS), want) {
 			t.Errorf("atlas.js missing %q", want)

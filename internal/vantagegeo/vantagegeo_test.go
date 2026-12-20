@@ -35,3 +35,55 @@ func TestFromVantage(t *testing.T) {
 		}
 	}
 }
+
+func TestFromVantageNormalizesCaseAndSpace(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"TOR-DE":   vantagegeo.Europe,
+		" Tor-Jp ": vantagegeo.Asia,
+		"tor-AU":   vantagegeo.Oceania,
+		"de":       vantagegeo.Europe,
+		"  de  ":   vantagegeo.Europe,
+		"tor-":     vantagegeo.Unknown,
+		"tor-d":    vantagegeo.Unknown,
+		"tor-usa":  vantagegeo.Unknown,
+		"zz":       vantagegeo.Unknown,
+		"   ":      vantagegeo.Unknown,
+		"not-a-cc": vantagegeo.Unknown,
+	}
+	for id, want := range cases {
+		if got := vantagegeo.FromVantage(id); got != want {
+			t.Errorf("FromVantage(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestCountryOnlyReportsVerifiedTorCodes(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"tor-de":   "DE",
+		"TOR-JP":   "JP",
+		" Tor-Au ": "AU",
+		"tor-za":   "ZA",
+		// A bare country code is not a verified vantage label.
+		"de": "",
+		// Malformed suffixes are rejected before the continent lookup.
+		"tor-":    "",
+		"tor-d":   "",
+		"tor-usa": "",
+		"tor-1a":  "",
+		"tor-qq":  "",
+		// Unpinned and blank ids carry no country.
+		"local": "",
+		"tor":   "",
+		"":      "",
+		"   ":   "",
+	}
+	for id, want := range cases {
+		if got := vantagegeo.Country(id); got != want {
+			t.Errorf("Country(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

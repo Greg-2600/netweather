@@ -272,7 +272,7 @@ func transport(t Expected, r Response) Result {
 		// the probe never reached the network. That measures us, not the
 		// target; never let a refused address turn into DOWN (THREAT_MODEL T16).
 		return Result{state.Unmeasurable, High, class + ": destination refused by the outbound policy"}
-	case class == "tcp_timeout", class == "tls_handshake":
+	case class == "tcp_timeout", class == "tls_handshake", class == "tls_timeout":
 		// A large handshake black-holed by a low egress MTU looks exactly like a
 		// dead service. With the self-check saying the MTU is below the floor,
 		// the honest answer is that we cannot see (DESIGN.md §7.5).

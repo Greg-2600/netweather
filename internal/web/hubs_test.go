@@ -114,6 +114,74 @@ func TestHubsGroupsByCityAndState(t *testing.T) {
 	}
 }
 
+// TestAtlasHealthyHubsFoldBehindDetails checks the phone-first hub split: a
+// city with any endpoint not up stays in the open grid, while the healthy tail
+// is rendered inside one disclosure. The disclosure ships open so desktop keeps
+// its flat treemap; atlas.js closes it only under the phone breakpoint.
+func TestAtlasHealthyHubsFoldBehindDetails(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{
+			ID: "up-a", Name: "Atlanta, GA hub — ATL airport", Host: "atl.example",
+			Sector: "us/hub", State: board.StateUp,
+		},
+		board.Target{
+			ID: "down", Name: "Boston, MA hub — city portal", Host: "bos.example",
+			Sector: "us/hub", State: board.StateDown, ErrorClass: "http_timeout",
+		},
+		board.Target{
+			ID: "up-b", Name: "Austin, TX hub — city portal", Host: "aus.example",
+			Sector: "us/hub", State: board.StateUpReachability,
+		},
+		board.Target{
+			ID: "blocked", Name: "Chicago, IL hub — city portal", Host: "chi.example",
+			Sector: "us/hub", State: board.StateBlocked,
+		},
+	)
+
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	details := strings.Index(page, `data-testid="atlas-hub-healthy"`)
+	if details < 0 {
+		t.Fatalf("healthy hub disclosure is missing:\n%s", page)
+	}
+	if !strings.Contains(page[details:], `>Show 2 healthy hubs</summary>`) {
+		t.Error("healthy disclosure does not name the folded city count")
+	}
+	// The server ships it open so a desktop without the helper still shows
+	// every hub.
+	if !strings.Contains(page[details:details+200], ` open>`) {
+		t.Error("healthy disclosure is not open for the desktop default")
+	}
+
+	for _, problem := range []string{"Boston", "Chicago"} {
+		at := strings.Index(page, `data-city="`+problem+`"`)
+		if at < 0 {
+			t.Errorf("problem hub %s is missing", problem)
+		} else if at > details {
+			t.Errorf("problem hub %s was folded behind the healthy disclosure", problem)
+		}
+	}
+	for _, healthy := range []string{"Atlanta", "Austin"} {
+		at := strings.Index(page, `data-city="`+healthy+`"`)
+		if at < details {
+			t.Errorf("healthy hub %s is outside the healthy disclosure", healthy)
+		}
+	}
+}
+
 func TestHubsProjectionUnmappedLabel(t *testing.T) {
 	t.Parallel()
 
@@ -187,5 +255,95 @@ func TestHubsEmptyAndSessionProtected(t *testing.T) {
 	}
 	if strings.Contains(page, `data-testid="hub"`) {
 		t.Error("a non-hub target rendered as a hub tile")
+	}
+}
+
+func TestHubCityScoreLeavesBotWallsOffTheCity(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{
+			ID: "sf-portal", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			Sector: "us/hub", State: board.StateBlocked, HTTPStatus: 202,
+			Detail: "challenge: header:x-amzn-waf-action",
+		},
+		board.Target{
+			ID: "sf-airport", Name: "San Francisco, CA hub — SFO airport", Host: "www.flysfo.com",
+			Sector: "us/hub", State: board.StateUp,
+		},
+		board.Target{
+			ID: "bos-portal", Name: "Boston, MA hub — city portal", Host: "www.boston.gov",
+			Sector: "us/hub", State: board.StateBlocked,
+			ErrorClass: "challenge: header:x-amzn-waf-action",
+		},
+		board.Target{
+			ID: "chi-portal", Name: "Chicago, IL hub — city portal", Host: "www.chicago.gov",
+			Sector: "us/hub", State: board.StateBlocked, Detail: "forbidden (403)", HTTPStatus: 403,
+		},
+		board.Target{
+			ID: "chi-airport", Name: "Chicago, IL hub — ORD airport", Host: "www.flychicago.com",
+			Sector: "us/hub", State: board.StateUp,
+		},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/hubs") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	for _, want := range []string{
+		`aria-label="San Francisco, CA: 2 target(s), worst Up; 1 endpoint left out of the city score: a bot challenge, an unmeasurable path, or a never-up target is not a city outage"`,
+		`data-city="San Francisco"`, `data-state="state-up"`,
+		`href="/targets/sf-portal"`, `href="/targets/sf-airport"`,
+		`aria-label="Boston, MA: 1 target(s), worst Bot challenge; every endpoint is a bot challenge, unmeasurable, or has never been up, so that state is the city score"`,
+		`aria-label="Chicago, IL: 2 target(s), worst Blocked"`,
+		`San Francisco, CA — 2 endpoint(s), worst Up; 1 endpoint left out of the city score`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("hubs page missing %q", want)
+		}
+	}
+	// Chicago's plain block is a measurement, so the exclusion sentence must
+	// not be attached to that city.
+	if strings.Contains(page, `aria-label="Chicago, IL: 2 target(s), worst Blocked;`) {
+		t.Error("a plain BLOCKED endpoint was left out of the Chicago score")
+	}
+
+	// The world projection uses the same score, so the hero marker cannot
+	// disagree with the city block.
+	resp, err = client.Get(ts.URL + "/world") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := body(t, resp)
+	for _, want := range []string{
+		`data-hub="San Francisco, CA"`,
+		`San Francisco, CA hub label anchor — 2 endpoint(s), worst Up; 1 endpoint left out of the city score`,
+		`Boston, MA hub label anchor — 1 endpoint(s), worst Bot challenge; every endpoint is a bot challenge`,
+		`Chicago, IL hub label anchor — 2 endpoint(s), worst Blocked. Approximate`,
+	} {
+		if !strings.Contains(world, want) {
+			t.Errorf("world page missing %q", want)
+		}
+	}
+
+	resp, err = client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	atlas := body(t, resp)
+	if !strings.Contains(atlas, `data-testid="atlas-hub" data-city="San Francisco" data-state="state-up"`) &&
+		!strings.Contains(atlas, `data-city="San Francisco"`) {
+		t.Fatalf("atlas hub section did not keep the scored city:\n%s", atlas)
+	}
+	if !strings.Contains(atlas, `worst Up; 1 endpoint left out of the city score`) {
+		t.Error("atlas hub section did not explain the excluded bot wall")
 	}
 }

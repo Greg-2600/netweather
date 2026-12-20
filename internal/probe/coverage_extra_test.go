@@ -115,9 +115,9 @@ func TestDoHWithoutAClient(t *testing.T) {
 		t.Fatalf("class = %q, want doh_config", got.ErrorClass)
 	}
 
-	// A valid HTTPS URL with no client installed falls back to
-	// http.DefaultClient. Port 1 on loopback refuses the connection, so this
-	// exercises the default-client path without leaving the host.
+	// A valid HTTPS URL with no client installed uses the bounded fallback
+	// client. Port 1 on loopback refuses the connection, so this exercises the
+	// fallback path without leaving the host.
 	got := doh.Do(t.Context(), "https://127.0.0.1:1/dns-query", "example.com")
 	if got.Err == nil || got.ErrorClass == "" {
 		t.Fatalf("client failure = %+v", got)

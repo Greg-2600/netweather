@@ -14,13 +14,511 @@ changed between two images without it.
   `POST /api/v1/subscriptions`, list subscribers, and revoke one with its
   token. Each payload carries the `unsubscribe_token`, and a repeated event is
   suppressed so a retry does not deliver the same update twice. Migration
-  `0032` adds one small table; no dependency, secret, or outbound call is added
+  `0033` adds one small table; no dependency, secret, or outbound call is added
   beyond the operator-supplied webhook URL.
-- An offline accessibility rules pass covers the board, login, and incident
-  detail pages on every change: one heading, a skip link to the main landmark,
-  scoped table headers, labelled controls, and machine-readable timeline times.
-  The pages gained the markup needed to satisfy those rules; no dependency or
-  browser requirement was added.
+- An incident's affected targets can now be read as JSON at
+  `GET /api/v1/incidents/{id}/targets`. It returns the same targets behind the
+  incident page's Affected targets list and
+  `/incidents/{id}/targets.csv` from the same `IncidentByID` read and
+  point-lookup builder, in reader order, with `id`, `label` (the page's
+  `Name (host)` label or raw id fallback), and `last_up` (RFC 3339 UTC,
+  omitted when no last-seen-up timer is shown). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an incident with no
+  affected targets is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident reader is `503`.
+- An incident's overlapping feed events can now be read as JSON at
+  `GET /api/v1/incidents/{id}/corroboration`. It returns the same up-to-20
+  events behind the incident page's Feed corroboration table and
+  `/incidents/{id}/corroboration.csv` from the same `Corroboration` read, in
+  reader order, with the CSV's fields: `feed`, `evidence`, `kind`, `place`,
+  `severity` (the stored numeric value), `started_at` (RFC 3339 UTC), and
+  `ended_at` (RFC 3339 UTC, omitted while ongoing). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an incident with no
+  overlapping event is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident or corroboration reader is `503`.
+- An incident's archived probes can now be read as JSON at
+  `GET /api/v1/incidents/{id}/probes`. It returns the same oldest-first probes
+  behind the incident page's Probes around the event table and
+  `/incidents/{id}/probes.csv` from the same `IncidentProbes` read with the same
+  40-row cap, with the CSV's fields: `time` (RFC 3339 UTC), `state`, `stage`,
+  `error_class`, `http_status`, `latency_ms`, `confidence`, and `detail`. The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; an incident
+  with no archived probes is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident or archive reader is `503`.
+- An incident's stored ranked attribution rows can now be read as JSON at
+  `GET /api/v1/incidents/{id}/attribution`. It returns the same rows behind the
+  incident page and `/incidents/{id}/attribution.csv` from the same
+  `IncidentByID` read, ordered by rank with equal ranks kept in the reader's
+  order, with the CSV's fields: `rank`, `kind`, `value`, `failing`, `total`,
+  `share`, and `score` (the raw stored numbers, not the page labels). The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; an incident
+  with no attribution is an empty list, an unknown incident is `404`, and an
+  unconfigured or failed incident reader is `503`.
+- Feed health can now be read as JSON at `GET /api/v1/feeds/status`. It
+  returns the same feed-health rows behind the feeds page and
+  `/feeds/status.csv` from the same `FeedStates` read, in the same order,
+  without reading the event log, with the CSV's fields: `feed`, `last_ok_at`
+  and `next_poll_at` (RFC 3339 UTC, empty when unrecorded),
+  `consecutive_failures`, `status` (`stale`, `error`, or `ok`), and
+  `last_error` (empty when none). The additive bearer-authenticated endpoint is
+  `GET` and `HEAD` only; a missing feed reader or no state rows is an empty
+  list, and a failed state read is `503`.
+- A corridor's 24-hour sample history can now be read as JSON at
+  `GET /api/v1/corridors/{id}/history`. It returns the same
+  current-series-filtered samples behind the corridor page sparkline and
+  `/corridors/{id}/history.csv` from the same bounded trailing-24-hour read, in
+  oldest-first order, with the CSV's fields: `timestamp` (RFC 3339 UTC),
+  `vantage`, `series`, `rtt_ms`, `loss`, and `ok`. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known corridor with
+  no samples is an empty list, an unknown corridor is `404`, and an
+  unconfigured or failed corridor reader is `503`.
+- A target's vantage comparison can now be read as JSON at
+  `GET /api/v1/targets/{id}/vantages`. It returns the same rows behind the
+  target page's Vantages table and `vantages.csv` from the same `TargetVantages`
+  read, in reader order, with the CSV's fields: `vantage`, `kind`, `role`,
+  `country` (omitted when no pinned country applies), `state`, `measurability`
+  (defaulting to `ok`), `measurability_reason` (omitted when measurable), and
+  `since` (RFC 3339 UTC, omitted when unknown). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no vantage row is an empty list, an unknown target is `404`, and an
+  unconfigured or failed target or vantage reader is `503`.
+- The world view's country summary can now be read as JSON at
+  `GET /api/v1/world`. It returns the same worst-first country rows behind the
+  world page and `/world.csv` from a shared `board.SummarizeCountries` builder:
+  `code`, target count, worst state label, per-state counts, and the optional
+  feed event and bounded level fields (`feed`, `feed_severity`, `level`,
+  `level_source`, `level_raw`, omitted when no evidence applies). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a fleet with no
+  learned country is an empty list, an unconfigured or failed board snapshot is
+  `503`, and a missing or failed optional evidence reader leaves those fields
+  off rather than failing the rows.
+- The placed US hub endpoints behind the hub view and `hubs.csv` can now be
+  read as JSON at `GET /api/v1/hubs`. It returns the same rows from the shared
+  hub builder in city-worst and endpoint-severity order, with `city`, `state`,
+  `site`, `id`, `host`, `state_label`, `stage`, and `error_class`; malformed
+  names and non-`us/hub` targets are omitted. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; no placed endpoint
+  is an empty list, an unconfigured source or failed snapshot is `503`, and
+  the internal error stays in the log.
+- A sector or country group's 30-day daily uptime strip can now be read as
+  JSON at `GET /api/v1/sectors/{id}/history` and
+  `GET /api/v1/countries/{cc}/history`. It returns the same oldest-first 30
+  UTC days the board header strip and `/sectors/{id}/history.csv` /
+  `/countries/{cc}/history.csv` show, summed over the group's judged members
+  from one daily batch read, with `date`, `judged`, `up`, `degraded`, `down`,
+  and `state` (`up`, `degraded`, `down`, or `no data`). Unmeasurable targets
+  stay in the quiet bucket and are excluded, and a sector id may contain
+  slashes while a country code is matched case-insensitively. The additive
+  bearer-authenticated endpoints are `GET` and `HEAD` only; a known group
+  with no rollups is 30 `no data` rows, an unknown or synthetic group is
+  `404`, and an unconfigured or failed source or batch reader is `503`.
+- A target's provenance rows can now be read as JSON at
+  `GET /api/v1/targets/{id}/sources`. It returns the same rows behind the
+  target page's Source table and `sources.csv` from the same `TargetSources`
+  read, in reader order, with the CSV's fields: `source`, `fetched_at`
+  (RFC 3339 UTC, omitted when unknown), and the full stored `sha256`. The
+  additive bearer-authenticated endpoint is `GET` and `HEAD` only; a known
+  target with no recorded source is an empty list, an unknown target is `404`,
+  and an unconfigured or failed target or provenance reader is `503`.
+- A target's Why? log-ring lines can now be read as JSON at
+  `GET /api/v1/targets/{id}/logs`. It returns the same newest-first lines
+  behind the target page's Why? panel and `logs.csv` for the target host
+  (debug or above, up to 50, reversed from the ring's oldest-first query),
+  with the CSV's fields: `time` (RFC 3339 UTC), `level`, `message`, and
+  `attributes` in the page's sorted `key=value` form. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no matching line is an empty list, an unknown target is `404`, and an
+  unconfigured or failed log ring or target reader is `503`.
+- A target's declared provider-status events can now be read as JSON at
+  `GET /api/v1/targets/{id}/provider`. It returns the same up-to-10 events
+  behind the target page's Provider status table and `provider.csv` from the
+  same `ProviderCorroboration` read for the target's declared `status_url` over
+  the same 24-hour lookback and 10-event cap, in reader order, with the CSV's
+  fields: `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric
+  value), `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, omitted
+  while ongoing). The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; a target with no declared status page or no event is an empty
+  list, an unknown target is `404`, and an unconfigured or failed target or
+  provider reader is `503`.
+- A target's matching feed corroboration can now be read as JSON at
+  `GET /api/v1/targets/{id}/corroboration`. It returns the same up-to-10
+  external events behind the target page's Feed corroboration table and
+  `corroboration.csv` from the same `ScopeCorroboration` read over the same
+  24-hour lookback and 10-event cap, in reader order, with the CSV's fields:
+  `feed`, `evidence`, `kind`, `place`, `severity` (the stored numeric value),
+  `started_at` (RFC 3339 UTC), and `ended_at` (RFC 3339 UTC, omitted while
+  ongoing). The additive bearer-authenticated endpoint is `GET` and `HEAD`
+  only; a target with no learned country or ASN, or no matching event, is an
+  empty list, an unknown target is `404`, and an unconfigured or failed target
+  or corroboration reader is `503`.
+- A target's matching active maintenance windows can now be read as JSON at
+  `GET /api/v1/targets/{id}/maintenance`. It returns the same windows behind
+  the target page's Planned maintenance section and `maintenance.csv` in reader
+  order from one bounded 50-row `MaintenanceWindows` read, using the same
+  active and component-token matching rules, with the CSV's fields: id,
+  components, reason, starts_at and ends_at (RFC 3339 UTC), completed_at
+  (omitted for active windows), and state (`active`). The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; a known target with
+  no matching active window is an empty list, an unknown target is `404`, and
+  an unconfigured or failed target or maintenance reader is `503`.
+- A target's confirmed state transitions can now be read as JSON at
+  `GET /api/v1/targets/{id}/changes`. It returns the same newest-first
+  transitions behind the target page's State changes table and `changes.csv`
+  for the configured vantage, with the same 20-row cap, from one bounded
+  `StateChanges` read, with the CSV's fields: changed_at (RFC 3339 UTC), from,
+  to, and reason. The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; an unknown target is `404`, a known target with no transitions
+  is an empty list, and an unconfigured or failed reader is `503`.
+- A target's 24-hour hourly rollup buckets can now be read as JSON at
+  `GET /api/v1/targets/{id}/hourly`. It returns the same oldest-first `1h`
+  buckets behind the target page's Last 24 hours strip and `hourly.csv`, from
+  one bounded trailing-24h series read, with the CSV's fields: time (RFC 3339
+  UTC bucket start), observations, up, degraded, down, blocked, unknown,
+  healthy (up + degraded), ewma_50_ms, and ewma_95_ms. The additive
+  bearer-authenticated endpoint is `GET` and `HEAD` only; an unknown target is
+  `404`, a known target with no rollups is an empty list, and an unconfigured
+  or failed reader is `503`.
+- An incident's public timeline can now be read as JSON at
+  `GET /api/v1/incidents/{id}/timeline`. It returns the same opened, closed,
+  and operator-annotation milestones the incident page renders and
+  `timeline.csv` exports, in page order, using one shared builder. The
+  annotation's text stays on the incident object rather than being copied into
+  a milestone sentence. The additive bearer-authenticated endpoint is `GET` and
+  `HEAD` only; an unknown id is `404`, and an unconfigured or failed incident
+  reader is `503`.
+- The board, world, incidents, and feeds pages now link their existing CSV
+  exports beside the relevant tables: `/board.csv`, `/world.csv`,
+  `/incidents.csv`, and `/feeds.csv`, each with a stable `data-testid`. The
+  feeds page keeps its existing feed-status link and adds the event-log link.
+  No route or schema change; offline page tests pin each href and label.
+- A target's matching active maintenance windows can be downloaded at
+  `GET /targets/{id}/maintenance.csv`. It reads the same bounded 50-row window
+  list as the target page and selects the same active, uncompleted windows that
+  name the target in reader order, as RFC 4180 CSV with CRLF records and the
+  columns id, components, reason, starts_at, ends_at, completed_at, and the
+  derived state. The route uses the target page's session access and is linked
+  beside the Planned maintenance section; no match is the header alone, an
+  unknown target is `404`, and an unconfigured or failed maintenance reader is
+  `503`.
+- A target's 24-hour hourly history can be downloaded at
+  `GET /targets/{id}/hourly.csv`. It reads the same oldest-first `1h` rollup
+  buckets behind the target page's Last 24 hours strip from one bounded
+  trailing-24h series call, as RFC 4180 CSV with CRLF records and the columns
+  time (RFC 3339 UTC bucket start), observations, up, degraded, down, blocked,
+  unknown, healthy (up + degraded), ewma_50_ms, and ewma_95_ms. The route uses
+  the target page's session access and is linked beside the strip; no rollup is
+  the header alone, an unknown target is `404`, and an unconfigured or failed
+  series reader is `503`.
+- An incident's timeline can be downloaded at `GET /incidents/{id}/timeline.csv`.
+  It reads the incident row through the same `IncidentByID` lookup and renders
+  the same opened, closed, and operator-annotation milestones the incident page
+  shows, in page order. The RFC 4180 CSV has CRLF records and the columns time
+  (RFC 3339 UTC), state, and text. The route uses the incident page's session
+  access and is linked beside the Timeline; an empty timeline is the header
+  alone, an unknown incident is `404`, and an unconfigured or failed incident
+  reader is `503`.
+- A target's Why? log lines can be downloaded at `GET /targets/{id}/logs.csv`.
+  It reads the same newest-first log-ring lines the target page reads for the
+  target host (debug or above, up to 50), with time (RFC 3339 UTC), level,
+  message, and attributes in the page's sorted `key=value` form, quoted as RFC
+  4180 CSV with CRLF records. The route uses the target page's session access
+  and is linked beside the Why? table; no line is the header alone, an unknown
+  target is `404`, and an unconfigured log ring or failed read is `503`.
+- A target's declared provider-status events can be downloaded at
+  `GET /targets/{id}/provider.csv`. It reads the same up-to-10 events the
+  target page reads from `ProviderCorroboration` for the target's declared
+  status page over the same 24-hour window, in the page's order, as RFC 4180
+  CSV with CRLF records and the columns feed, evidence, kind, place, severity,
+  started_at (RFC 3339 UTC), and ended_at (RFC 3339 UTC, empty while ongoing).
+  The route uses the target page's session access and is linked beside the
+  Provider status table; a target with no declared page or no event is the
+  header alone, an unknown target is `404`, and an unconfigured or failed
+  provider reader is `503`.
+- A target's vantage comparison can be downloaded at `GET /targets/{id}/vantages.csv`.
+  It reads the same rows the target page reads from `TargetVantages`, in reader
+  order, as RFC 4180 CSV with CRLF records and the columns vantage, kind, role,
+  country, state, measurability, measurability_reason, and since (RFC 3339
+  UTC). The route uses the target page's session access and is linked beside
+  the Vantages table; no vantage is the header alone, an unknown target is
+  `404`, and an unconfigured or failed vantage reader is `503`.
+- A target's provenance can be downloaded at `GET /targets/{id}/sources.csv`.
+  It reads the same rows the target page reads from `TargetSources`, in reader
+  order, as RFC 4180 CSV with CRLF records and the columns source, fetched_at
+  (RFC 3339 UTC, empty when unknown), and sha256 (the full stored payload
+  hash). The route uses the target page's session access and is linked beside
+  the Source table; no source is the header alone, an unknown target is `404`,
+  and an unconfigured or failed provenance reader is `503`.
+- A target's country- or ASN-matched feed corroboration can be downloaded at
+  `GET /targets/{id}/corroboration.csv`. It reads the same up-to-10 feed events
+  the target page reads from `ScopeCorroboration` over the same 24-hour window,
+  in the page's order, as RFC 4180 CSV with CRLF records and the columns feed,
+  evidence, kind, place, severity, started_at (RFC 3339 UTC), and ended_at
+  (RFC 3339 UTC, empty while ongoing). The route uses the target page's session
+  access and is linked beside the Feed corroboration table; no event is the
+  header alone, an unknown target is `404`, and an unconfigured or failed
+  corroboration reader is `503`.
+- An incident's affected targets can be downloaded at
+  `GET /incidents/{id}/targets.csv`. It reads the same target list the incident
+  page gets from `IncidentByID`, in the reader's order, and labels each target
+  through the same point lookup (falling back to the raw id when the board row
+  cannot be read). The RFC 4180 CSV has CRLF records and the columns id, label,
+  and last_up (RFC 3339 UTC, empty when the page shows no last-seen-up timer).
+  The route uses the incident page's session access and is linked beside the
+  Affected targets list; no targets is the header alone, an unknown incident is
+  `404`, and an unconfigured or failed incident reader is `503`.
+- An incident's overlapping feed corroboration can be downloaded at
+  `GET /incidents/{id}/corroboration.csv`. It reads the same up-to-20 feed
+  events the incident page reads from `Corroboration`, in the page's order, as
+  RFC 4180 CSV with CRLF records and the columns feed, evidence, kind, place,
+  severity, started_at (RFC 3339 UTC), and ended_at (RFC 3339 UTC, empty while
+  ongoing). The route uses the incident page's session access and is linked
+  beside the Feed corroboration table; no overlapping event is the header
+  alone, an unknown incident is `404`, and an unconfigured or failed incident
+  or corroboration reader is `503`.
+- An incident's ranked attribution candidates can be downloaded at
+  `GET /incidents/{id}/attribution.csv`. It reads the same stored attribution
+  rows the incident page's Attribution table shows, in rank order, as RFC 4180
+  CSV with CRLF records and the columns rank, kind, value, failing, total,
+  share (the stored ratio), and score. The route uses the incident page's
+  session access and is linked beside the table; no attribution is the header
+  alone, an unknown incident is `404`, and a missing or failed incident reader
+  is `503`.
+- An incident's archived probes can be downloaded at
+  `GET /incidents/{id}/probes.csv`. It reads the same oldest-first probes the
+  incident page's "Probes around the event" table shows, with the same 40-row
+  cap, as RFC 4180 CSV with CRLF records and the columns time (RFC 3339 UTC),
+  state, stage, error_class, http_status, latency_ms, confidence, and detail.
+  The route uses the incident page's session access and is linked beside the
+  table; no archived probes is the header alone, an unknown incident is `404`,
+  and a missing or failed incident or archive reader is `503`.
+- The diagnostics page's active debug scopes can be downloaded at
+  `GET /diagnostics/scopes.csv`. It writes the same time-boxed scopes the page
+  reads from `ActiveScopes`, in the page's order, with id, selectors (the
+  page's comma-joined key=value list), level, and expires (RFC 3339 UTC),
+  quoted as RFC 4180 CSV with CRLF records. The route uses the diagnostics
+  page's session access and is linked from the Active debug scopes section; no
+  active scopes is the header alone, and an unconfigured log ring is `503`.
+- A target's recent probes can be downloaded at
+  `GET /targets/{id}/probes.csv`. It reads the same newest-first observations
+  the target page shows for the configured vantage with the same 20-row cap,
+  with time (RFC 3339 UTC), state, stage, error_class, http_status, latency_ms,
+  confidence, and detail, quoted as RFC 4180 CSV with CRLF records. The route
+  uses the target page's session access and is linked beside the Recent probes
+  table; no probes is the header alone, an unknown target is `404`, and a
+  missing reader or failed read is `503`.
+- The coverage page's stale-target list can be downloaded at
+  `GET /coverage/stale-targets.csv`. It reads the coverage panel once and
+  writes the same rows the page renders in the page's order, with id, host,
+  state, last_probe (RFC 3339 UTC), and age_seconds, quoted as RFC 4180 CSV
+  with CRLF records. A never-probed target leaves last_probe and age_seconds
+  empty. The route uses the coverage page's session access; no stale targets
+  is the header alone, and a missing or failed reader is `503`. The coverage
+  page links the export beside the Stale targets section.
+- The diagnostics log ring can be downloaded at `GET /diagnostics/logs.csv`.
+  It writes the same newest-first records the diagnostics page reads (debug or
+  above, up to 100), with time (RFC 3339 UTC), level, message, and attributes
+  in the page's sorted `key=value` form, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the diagnostics page's session access and is linked
+  from that page; an empty ring is the header alone, and an unconfigured ring
+  is `503`.
+- A target's confirmed state changes can be downloaded at
+  `GET /targets/{id}/changes.csv`. It reads the same newest-first transitions
+  the target page shows for the configured vantage with the same 20-row cap,
+  with changed_at (RFC 3339 UTC), from, to, and reason, quoted as RFC 4180 CSV
+  with CRLF records. The route uses the target page's session access and is
+  linked beside the State changes table; no transitions is the header alone,
+  an unknown target is `404`, and a missing reader or failed read is `503`.
+- The Internet Health Index components can be downloaded at `GET /ihi.csv`.
+  It writes the components from one index build, scored first in the page's
+  order and then the dropped components in the page's order, with index_score,
+  component, outcome, score, weight, evidence_at, and reason, quoted as RFC 4180
+  CSV with CRLF records. The route uses the IHI page's session access and is
+  linked from that page; an index with no components is the header alone, and
+  an unconfigured health index is `503`.
+- The coverage sector table can be downloaded at `GET /coverage/sectors.csv`.
+  It reads the coverage panel once and writes the same sector rows the page
+  renders in the page's order, with sector, total, measurable, unmeasurable,
+  and coverage, quoted as RFC 4180 CSV with CRLF records. The route uses the
+  coverage page's session access; no sector with a target is the header alone,
+  and a missing or failed reader is `503`. The coverage page links the export
+  beside its sector table.
+- The feed-health table can be downloaded at `GET /feeds/status.csv`. It writes
+  the same rows the feeds page renders, in the same order, with feed, last OK
+  time, next poll time, consecutive failures, the `stale`, `error`, or `ok`
+  status label, and the last error, quoted as RFC 4180 CSV with CRLF records.
+  The route uses the feeds page's session access and is linked from that page;
+  no configured feed is the header alone, and a failed state read is `503`.
+- The corridor table can be downloaded at `GET /corridors.csv`. It writes one
+  row per configured corridor in the corridor page's order, with id, readable
+  name, vantage, path, RTT, baseline, loss, sampled_at, state, event kind,
+  since, and detail, quoted as RFC 4180 CSV with CRLF records. The route uses
+  the corridors page's session access and is linked from that page; no
+  configured corridor is the header alone, and a missing reader or failed
+  corridor read is `503`.
+- The placed US hub endpoints can be downloaded at `GET /hubs.csv`. It writes
+  one row per `us/hub` endpoint in the hub view's city-worst and
+  endpoint-severity order, with city, state, site, id, host, the tile's state
+  label, stage, and error class, quoted as RFC 4180 CSV with CRLF records.
+  Malformed hub names stay unplaced instead of being guessed into a city/state.
+  The route uses the hubs page's session access and is linked from that page; a
+  fleet with no placed hub endpoint is the header alone, and a failed snapshot
+  is `503`.
+- The world view's country summary can be downloaded at `GET /world.csv`. It
+  writes the same country rows the world view renders, in the same worst-first
+  order, with code, target count, worst state, the per-state counts, and the
+  optional feed event and bounded level fields, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the world page's session access; a fleet with no
+  learned country is the header alone, and a failed snapshot is `503`.
+- The current coverage blind spots can be downloaded at
+  `GET /coverage/blind-spots.csv`. It reads the same blind-spot panel once and
+  writes the page's buckets in the page's order, with kind, value, total,
+  measurable, unmeasurable, and coverage, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the coverage page's session access; no blind spots is
+  the header alone, and a missing or failed reader is `503`. The coverage page
+  links the export beside its blind-spot table.
+- Feed events can be downloaded at `GET /feeds.csv`. It writes the same bounded
+  newest-first external events the feeds page reads, honouring the page's
+  `limit` (default 50, cap 200), with feed, kind, severity, country, ASN,
+  external id, started, observed, and ended times, quoted as RFC 4180 CSV with
+  CRLF records. The route uses the feeds page's session access; an empty event
+  list is the header alone, and a failed read is `503`.
+- The declared maintenance windows can be downloaded at `GET /maintenance.csv`.
+  It is the same bounded selection as `GET /maintenance.ics` (upcoming and
+  active, plus those completed in the last 30 days, at most 100), with id,
+  components, reason, starts and ends times, completion time, and a derived
+  `planned`, `active`, or `completed` state, quoted as RFC 4180 CSV with CRLF
+  records. The route uses the incidents page's session access; an empty
+  selection is the header alone, and a missing or failed reader is `503`.
+- The board snapshot can be downloaded at `GET /board.csv`. It writes the same
+  targets the board renders, in source order, after the same `focus`, `country`,
+  and `region` selection; `group` and `density` are layout only and do not
+  change the rows or their order. The columns are id, name, host, class,
+  country, sector, state label, stage, error class, and the newest detail
+  sentence, quoted as RFC 4180 CSV with CRLF records. The route uses the board's
+  session access; an empty filtered fleet is the header alone, and a failed
+  snapshot is `503`.
+- The incident log can be downloaded at `GET /incidents.csv`. It is the same
+  bounded newest-first list the incidents page reads (at most 100), with id,
+  opened and closed times, verdict, scope, headline, and the operator
+  annotation, quoted as RFC 4180 CSV with CRLF records. The route uses the
+  incidents page's session access; an empty log is the header alone, and a
+  missing or failed reader is `503`. The annotation is in the export and still
+  stays out of the Atom feed.
+- The coverage page's daily trend can be downloaded at
+  `GET /coverage/history.csv?scope=…&value=…&days=…`. It applies the same
+  scope, value, and 1–365 day validation as `GET /api/v1/coverage/history` and
+  reads the same bounded daily snapshots, writing date, scope, value, total,
+  measurable, blocked, unmeasurable, and coverage as RFC 4180 CSV with CRLF
+  records. The coverage trend links the global 14-day file.
+- A corridor's 24-hour samples can be downloaded at
+  `GET /corridors/{id}/history.csv`. The file is the same bounded read and the
+  same current-series filter behind the corridor sparkline: timestamp, vantage,
+  series, RTT, loss, and ok, quoted as RFC 4180 CSV with CRLF records. A known
+  corridor with no samples is the header alone, an unknown corridor is `404`,
+  and a missing or failed reader is `503`. The corridor row links the export
+  beside the 24-hour shape.
+- Sector and country group headers on the board and in the Atlas group table
+  now show a compact 30-day daily strip beside the current health percentage.
+  Each day is summed over the group's judged members from one daily batch read
+  for the page, using the same up/degraded/down rule and the same "no data"
+  cell as the target strip. `GET /sectors/{id}/history.csv` and
+  `GET /countries/{cc}/history.csv` download those days in the target CSV shape;
+  a group with no judged targets is 30 `no data` rows, and unmeasurable targets
+  stay out of the group history. Synthetic `other` and unknown-country buckets
+  have no export.
+- A target's 30-day daily uptime strip is now available as JSON at
+  `GET /api/v1/targets/{id}/history`. It returns the same 30 UTC days as the
+  target page and its CSV export, oldest first, from one daily rollup read:
+  date, judged observations, up, degraded, down, and the cell state. A known
+  target with no history is 30 `no data` rows, an unknown target is `404`, and
+  `/api/v1/meta` advertises `target_history` when the reader is wired.
+- `/metrics` now exports feed freshness as
+  `netweather_feed_last_success_timestamp_seconds{feed}` and
+  `netweather_feed_consecutive_failures{feed}`, from the same feed-state read
+  that backs `/feeds` and the API. A feed that has only ever failed reports a
+  last-success timestamp of `0`, so Prometheus can alert on a silent feed
+  without opening the page. The labels carry the feed name only, never an event
+  payload.
+- A bot challenge now names the wall's provider when the classifier's
+  signature identifies one (for example `Bot challenge (AWS WAF)`), and the
+  target page repeats the plain-language explanation and the first blocked
+  date below the state. The stored state stays `BLOCKED`; an unrecognised
+  challenge keeps the generic label, and a plain blocked result is unchanged.
+- The Atlas page, which is what a browser shows in place of `/incidents`,
+  lists the five most recently closed incidents next to the open ones and
+  links the incident Atom feed. When maintenance windows are configured it
+  also links the maintenance calendar. A resolved outage stays on the
+  timeline instead of disappearing from the only page a browser renders.
+  The incidents list shows the same links in the page.
+- A target's 30-day daily uptime strip can be downloaded at
+  `GET /targets/{id}/history.csv`. The file is the same daily rollup the strip
+  draws: date, judged observations, up, degraded, and down counts, and the
+  cell state, with a day that has no judged observations marked `no data`.
+  It uses the target page's session, is linked beside the strip, and is quoted
+  as CSV (RFC 4180) with `Content-Disposition: attachment`. The read is the
+  strip's single 30-day daily query.
+- The target page now draws a 30-day daily uptime strip next to the existing
+  24h, 7d, and 30d percentages. Each cell is one UTC day from the same daily
+  rollups. A day is up when every judged observation was up or degraded,
+  degraded when some were down but at least half were up or degraded, and down
+  when fewer than half were. Unknown, blocked, and missing observations stay
+  out of the percentage. A day with no judged observations, or outside the
+  one-year daily retention, is no data and is never shown as up. The three
+  percentages are unchanged.
+- The incidents list now has an Atom 1.0 feed at `GET /incidents.atom` for the
+  newest 50 incidents. Each entry links to the incident page and summarizes
+  the open or closed state and the affected component names. The feed uses the
+  same session access as the incidents page. It does not include annotation
+  text, target addresses, probe detail, or vantage data. Email and webhook
+  subscriptions remain later.
+- A sector or country group says `learning n/28` on the board header and in the
+  Atlas group table when that group's own hour-of-week baseline is still below
+  21 of 28 samples. The health percentage stays the current judged share. A
+  mature group omits the note, so a new sector does not look as settled as the
+  rest of the fleet. CDN, state, region, stage, and ASN lenses are not given a
+  count: the first four are not baselines, and ASN rows are not sampled.
+- An active maintenance window is now listed on the board, not only on the
+  incidents page. A target page lists it when a component token equals that
+  target's id, host, sector, class, or CDN, either as a bare token or as
+  `field=value`. Future and completed windows stay on the incidents page. A
+  window remains context: it does not change a verdict or suppress detection.
+- Board group headers and the Atlas group table now show each group's judged
+  health percentage, using the same definition as the overview line, plus the
+  down and blocked counts. A target that has never been up is left out of both
+  the percentage and the down count. A group with no judged targets omits the
+  percentage instead of showing 0% or 100%.
+- A US hub city's marker and block colour now follow the worst endpoint that
+  is a real measurement. A bot challenge, an unmeasurable path, or a target
+  that has never been up keeps its own tile and does not paint the city while
+  another endpoint can be judged. When every endpoint is in that set, the city
+  keeps that state and says so. A plain blocked result that is not a bot
+  challenge still counts. The stored state and the target list are unchanged.
+- A board tile for a bot challenge now shows the date the block started, not
+  only in the hover title. It is still stored as `BLOCKED` and is still not an
+  outage; the date simply says how long this vantage has been challenged. A
+  plain blocked tile is unchanged.
+- Corridors now measure the path they name. The field-trial endpoints are RIPE
+  Atlas anchors physically in each city (near first, far second), not CDN
+  fronted websites, and an optional `via: tor:CC` times the pair through a Tor
+  exit near the from city so the shared circuit overhead cancels. The sample is
+  the median far connect minus the median near connect; loss counts only failed
+  far attempts and a dead near vantage records nothing, so a Tor circuit failure
+  cannot open a loss step. Samples carry `vantage` and a `series` key
+  (`vantage|near,far`), and the page, API, and detector read only the current
+  series, so an endpoint or vantage change starts a fresh baseline. Migration
+  `0032` adds the four columns additively. `/api/v1/corridors` gains `vantage`,
+  `near`, `far`, `near_ms`, and `far_ms`, and the Atlas table gains a Vantage
+  column, a plain-language sentence, and `collecting baseline` for a series with
+  fewer than eight samples.
+- The default Tor rotation list is now `US,DE,NL,JP,SG,AU,ZA`. Brazil had zero
+  running Tor exits on 2026-12-07 and produced zero probes for three days; South
+  Africa had ten running exits. The total Tor volume is unchanged because the
+  country count is the same, and `NETWEATHER_TOR_DAILY_MB` is untouched.
+- Corridor samples through Tor share that vantage's existing daily byte budget.
+  A pinned sidecar samples its corridors every five minutes; in rotation mode
+  the rotor samples a country's corridors after verification and before the
+  agent steps, bounded by 90 seconds, so one sample lands about every 35 minutes
+  and two consecutive samples about every 70 minutes.
 - The raw Kubernetes manifest now sets `NETWEATHER_METRICS=true`, and
   `deploy/k8s/monitoring` adds a ServiceMonitor that scrapes `/metrics` with the
   existing `netweather-auth` token by Secret reference, plus a PrometheusRule
@@ -347,6 +845,68 @@ changed between two images without it.
 
 ### Changed
 
+- The Azure Terraform module now validates variable formats, such as CIDR
+  blocks, ports, the SSH public key, the image tag, and the auto shutdown time,
+  without changing any default. `deploy/azure/REVIEW.md` records the review of
+  the live module for issue #10, and `deploy/azure/README.md` adds the review
+  outcome, a review checklist, a link to `docs/SECRETS.md`, and a warning that
+  `terraform destroy` would delete the production VM `netweather-agent-1`.
+
+- Startup UI configuration errors now name the `NETWEATHER_UI_*` setting that
+  was rejected, never echo a token value, and fail early on a malformed
+  `NETWEATHER_UI_ALLOW_PUBLIC` boolean or out-of-range listener port. Offline
+  table-driven tests pin the messages and offline helper tests check the Tor
+  limit errors name their settings.
+- API endpoints with recognized query parameters now reject repeated values
+  (`limit`, `cursor`, `open`, `format`, `from`, `to`, `days`, `value`, and the
+  other documented filters and selectors) with `400 invalid_argument` before a
+  reader or exporter runs, instead of `url.Values.Get` quietly picking the first
+  value. Unknown query parameters are still ignored, including when repeated.
+  Offline table-driven tests cover every recognized endpoint parameter and pin
+  unknown-parameter compatibility.
+- The UI event stream's watcher-less heartbeat interval is injectable and still
+  defaults to 15 seconds, so a deployment that leaves it unset keeps the same
+  proxy keepalive. With no board watcher, `GET /events` sends `retry: 3000`
+  and then only `: heartbeat` comments, with no state or data frames, and
+  returns when the request is cancelled. An offline test drives that path
+  with a short ticker. Streams that have a watcher, including their incident
+  and log frames, are unchanged.
+- Embedded static CSS, JavaScript, JSON, and SVG assets now carry a weak
+  `ETag` computed from the embedded bytes and a
+  `Cache-Control: public, max-age=0, must-revalidate` policy. A repeat page
+  load revalidates with `If-None-Match` and gets `304 Not Modified` instead of
+  downloading the asset again; an upgrade changes the tag. HTML, API
+  responses, feeds, icons, and logos keep their existing cache rules.
+- The field-trial fleet replaces 27 targets that Tor exits or datacenter IPs
+  could not reach with equivalents verified both directly and over Tor:
+  `svc-akasa`→`svc-allianceair`, `svc-npm`→`svc-npmregistry`,
+  `svc-oxford`→`svc-edinburgh`, `svc-unimelb`→`svc-uwa`,
+  `svc-acer`→`svc-uwaterloo`, `svc-govza`→`svc-gcis`, `svc-oecd`→`svc-wto`,
+  `svc-ecosia`→`svc-qwant`, `svc-a1austria`→`svc-magenta`,
+  `svc-a1bulgaria`→`svc-a1group`, `svc-vodafone`→`svc-o2uk`,
+  `svc-vodafoneau`→`svc-amaysim`, `svc-airtelin`→`svc-free`,
+  `svc-americamovil`→`svc-claro`, `svc-att`→`svc-iinet`,
+  `svc-ally`→`svc-halifax`, `svc-amex`→`svc-rbc`,
+  `svc-bbva`→`svc-virginmoney`, `svc-barclays`→`svc-natwest`,
+  `svc-atlassian`→`svc-postman`, `svc-aldi`→`svc-otto`,
+  `svc-asus`→`svc-unc`, `svc-anthropic`→`svc-uchicagomed`,
+  `svc-ap`→`svc-sfmta`, `svc-adidas`→`svc-epb`, `svc-akamai`→`svc-mdmta`,
+  and `svc-anz`→`svc-soundtransit`. The total stays at 1002, and the
+  US-hub names keep the `City, ST hub — site` form the UI parses. Microsoft,
+  Airbnb, and Amazon now probe `/robots.txt`, which answers where the root is
+  challenged, and `cctld-tn` uses `ns2.nic.fr` instead of the lame
+  `ns-tn.afrinic.net`.
+- Serve startup now disables targets that are absent from the loaded config,
+  matching the reload path, so a renamed target cannot keep an enabled row and
+  a frozen state. History is retained.
+- Board and Atlas tiles now carry only the fields their templates read. The
+  per-tile view no longer copies certificate issuer, expiry, pin and chain
+  details, DNS divergence, ASN, prefix, CDN, probe, port, tier, or interval;
+  the target drawer already reads those from the full target row. The tile
+  shrinks from 640 to 336 bytes, so on the 1,000-target hermetic Atlas
+  benchmark one render falls from 3.72 MB to 3.37 MB per op (about 9% less) and
+  grouping the same fleet falls from 1.09 MB to 0.75 MB per op (about 32%
+  less), with allocation count unchanged and no response shape change.
 - The board render now orders and partitions the fleet through index slices
   instead of copying every `board.Target` twice. The one Atlas snapshot is
   shared and never mutated, and only the small int slice moves during the
@@ -499,6 +1059,56 @@ changed between two images without it.
 
 ### Fixed
 
+- Interrupted `GET /api/v1/export` streams no longer look like complete files.
+  CSV and JSONL exports stop producing rows on a reader error, writer error, or
+  client disconnect, log `event=export_failed` with the request's `request_id`,
+  and end with the HTTP trailer `X-Netweather-Export-Status` set to `complete`
+  or `incomplete`; a missing trailer also means the stream was cut off. The
+  trailer is declared before the body and sent after it, so the export is still
+  streamed without buffering. Offline tests cover failures before and after the
+  first row, client disconnects, writer errors, and the trailer on the wire.
+- On-demand traceroute no longer spends one of the instance's ten hourly runs
+  when the request fails before a walk starts. A bad target id, a missing
+  target, a target-lookup error, or a host that does not resolve leaves the
+  shared budget untouched on both the API and the dashboard, so ten real walks
+  are still available afterwards. The API still answers those preflight
+  failures with the existing 404 or 503, and the eleventh real run is still
+  `429` with `Retry-After`. The dashboard still states an unresolvable host
+  and an exhausted budget on the trace page. Method, authentication, and CSRF
+  checks are unchanged. Offline tests cover both surfaces.
+- Generated target icons now send `Content-Security-Policy: default-src 'none'`.
+  `GET /icon/{id}.svg` and a `/logo/{id}` response that falls back to the
+  generated SVG use the same inert policy as a cached logo, so opening the
+  image directly cannot load script or other network resources. The SVG markup
+  is unchanged. Offline handler tests assert the header on the direct icon,
+  the logo fallback, and a cached logo.
+- Incident annotation, maintenance-window create, and debug-scope create now
+  accept only the media type `application/json`. A parameter such as
+  `charset=utf-8` is still accepted. A missing type, another type, or a
+  prefix such as `application/jsonp` is `415 invalid_argument` before the
+  body is read. Vantage reports use the same check.
+- `POST /api/v1/vantages/{id}/reports` now accepts only one JSON object and
+  requires `Content-Type: application/json` (a charset parameter is still
+  accepted). A missing or other media type is `415`; unknown fields or
+  trailing data are `400`. Both are rejected before any probe is recorded.
+  HMAC-SHA256 still covers the raw body bytes, and `netweather agent` already
+  sends `application/json`.
+- The board's CSV download link now carries the active `focus`, `country`,
+  and `region` filters, so the downloaded snapshot matches the filtered board
+  view. An unfiltered board still links to plain `/board.csv`.
+- `netweather doctor --json` now writes the documented error envelope when a
+  fatal check fails, instead of a success envelope beside exit code 1. The
+  human table is unchanged, and a warning still returns the data envelope.
+- A long probe step no longer reads as `STALE` while it is still running. Probes
+  are now written to the store in small batches (25 probes or 5 seconds) with
+  each probe's real timestamp, so `last_probe_at`, the board's "last cycle"
+  line and the live stream advance throughout the step. Reference targets are
+  probed first, and a cancelled or budget-stopped step still saves the probes
+  it already measured.
+- `scripts/gen_fieldtrial_targets.py` now emits the same 408 service targets
+  and `GET /robots.txt` paths as `config/fieldtrial-targets.yaml`, so
+  regenerating the field-trial fleet no longer restores the Tor-hostile
+  targets retired in #199 or the `www.sf.gov` hub target from #115.
 - Tapping an info tip label on a phone no longer closes the tip about 0.2 s
   after it opens. The compatibility mouse events that follow a touch are
   ignored for a short window, while a real mouse hover still opens and closes

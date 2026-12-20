@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,35 @@ func newServer(t *testing.T, token string, m *board.Memory) *httptest.Server {
 	return ts
 }
 
+// countingStateSource distinguishes the narrow StateSource read from the full
+// board snapshot, so the event stream test can pin which one it used.
+type countingStateSource struct {
+	inner      *board.Memory
+	snapshots  atomic.Int64
+	stateCalls atomic.Int64
+}
+
+func (s *countingStateSource) Snapshot(ctx context.Context) ([]board.Target, error) {
+	s.snapshots.Add(1)
+	return s.inner.Snapshot(ctx)
+}
+
+func (s *countingStateSource) StateSnapshot(ctx context.Context) ([]board.StateTarget, error) {
+	s.stateCalls.Add(1)
+	targets, err := s.inner.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]board.StateTarget, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, board.StateTarget{
+			ID: t.ID, Host: t.Host, Name: t.Name, State: t.State,
+			Since: t.Since, LastUp: t.LastUp, Probed: t.Stage != "",
+		})
+	}
+	return out, nil
+}
+
 type fakeHistory struct {
 	rows []store.ProbeRow
 	err  error
@@ -82,6 +112,28 @@ func (f *fakeSeries) Series(_ context.Context, _, _, resolution string, _, _ tim
 		return points, nil
 	}
 	return f.points, nil
+}
+
+// countingSeries records how many series reads a page makes, so a per-day
+// loop cannot hide behind a rendered strip.
+type countingSeries struct {
+	byResolution map[string][]store.Rollup
+	err          error
+	mu           sync.Mutex
+	calls        map[string]int
+}
+
+func (f *countingSeries) Series(_ context.Context, _, _, resolution string, _, _ time.Time) ([]store.Rollup, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+	f.calls[resolution]++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.byResolution[resolution], nil
 }
 
 type fakeChanges struct {
@@ -510,6 +562,103 @@ func TestTargetDetailUptimeWithoutJudgedObservations(t *testing.T) {
 	}
 }
 
+func TestTargetDetailDailyUptimeStrip(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	end := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	upDay := end.AddDate(0, 0, -1)
+	downDay := end.AddDate(0, 0, -2)
+	halfDay := end.AddDate(0, 0, -3)
+	excludedDay := end.AddDate(0, 0, -4)
+
+	series := &countingSeries{byResolution: map[string][]store.Rollup{
+		"1h": {{
+			Bucket: now.Add(-2 * time.Hour),
+			N:      18, Up: 8, Degraded: 1, Down: 1, Unknown: 5, Blocked: 3,
+		}},
+		"1d": {
+			{Bucket: upDay, N: 4, Up: 4},
+			{Bucket: downDay, N: 3, Up: 1, Down: 2},
+			{Bucket: halfDay, N: 2, Up: 1, Down: 1},
+			{Bucket: excludedDay, N: 6, Unknown: 4, Blocked: 2},
+		},
+	}}
+
+	ts := newServerWithSeries(t, testToken, fixture(), series)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	if got := strings.Count(page, `data-testid="uptime-day"`); got != 30 {
+		t.Fatalf("uptime day cells = %d, want 30\n%s", got, page)
+	}
+	// 24h and 7d still use the hourly point: (8+1)/(8+1+1) = 90%. The 30-day
+	// percentage sums the daily points the same way: healthy 4+1+1 = 6 of
+	// judged 4+3+2 = 9, which is 66.7%. The excluded day adds nothing.
+	for _, want := range []string{
+		`data-window="24h" data-uptime="90.0%"`,
+		`data-window="7d" data-uptime="90.0%"`,
+		`data-window="30d" data-uptime="66.7%"`,
+		`data-testid="uptime-days"`,
+		`aria-label="Daily uptime for the last 30 UTC days"`,
+		upDay.Format("2006-01-02") + " UTC, up, 100.0%",
+		downDay.Format("2006-01-02") + " UTC, down, 33.3%",
+		halfDay.Format("2006-01-02") + " UTC, degraded, 50.0%",
+		excludedDay.Format("2006-01-02") + " UTC, no data",
+		"fewer than half",
+		"never shown as up",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("strip missing %q", want)
+		}
+	}
+	if strings.Contains(page, `uptime-day" style`) || strings.Contains(page, `uptime-days" style`) {
+		t.Error("the strip used an inline style")
+	}
+	series.mu.Lock()
+	dayCalls := series.calls["1d"]
+	series.mu.Unlock()
+	if dayCalls != 1 {
+		t.Fatalf("daily series reads = %d, want 1 for the whole 30-day window", dayCalls)
+	}
+
+	empty := newServerWithSeries(t, testToken, fixture(), &fakeSeries{})
+	emptyClient, _ := newClient(t)
+	login(t, empty, emptyClient, testToken)
+	resp, err = emptyClient.Get(empty.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if got := strings.Count(page, `data-state="nodata"`); got != 30 {
+		t.Fatalf("empty rollups produced %d no-data cells, want 30", got)
+	}
+	if strings.Contains(page, `data-state="up"`) {
+		t.Error("a day with no rollup was shown as up")
+	}
+
+	failed := newServerWithSeries(t, testToken, fixture(), &fakeSeries{err: errors.New("db down")})
+	failedClient, _ := newClient(t)
+	login(t, failed, failedClient, testToken)
+	resp, err = failedClient.Get(failed.URL + "/targets/2") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page = body(t, resp)
+	if strings.Contains(page, `data-testid="uptime-days"`) {
+		t.Error("a failed daily read still rendered the strip")
+	}
+}
+
 func TestTargetDetailShowsProbeHistory(t *testing.T) {
 	t.Parallel()
 
@@ -800,7 +949,7 @@ func TestBoardQuarantinesNeverUpTargets(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -852,7 +1001,7 @@ func TestBoardFocusHidesHealthyTargets(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?focus=problems") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1030,7 +1179,7 @@ func TestBoardShowsFeedHealthAndStaleness(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1072,7 +1221,7 @@ func TestBoardFeedHealthStatesAreExplicit(t *testing.T) {
 			client, _ := newClient(t)
 			login(t, ts, client, testToken)
 
-			resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+			resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1085,6 +1234,93 @@ func TestBoardFeedHealthStatesAreExplicit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBoardGroupHeaderShowsSectorHealth(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	m := board.NewMemory(
+		board.Target{ID: "a", Name: "A Up", Host: "a.example", Sector: "airline", State: board.StateUp},
+		board.Target{ID: "b", Name: "B Reach", Host: "b.example", Sector: "airline", State: board.StateUpReachability},
+		board.Target{ID: "c", Name: "C Slow", Host: "c.example", Sector: "airline", State: board.StateDegraded},
+		board.Target{ID: "d", Name: "D Down", Host: "d.example", Sector: "airline", State: board.StateDown, Stage: "http", LastUp: now},
+		board.Target{ID: "e", Name: "E Never", Host: "e.example", Sector: "airline", State: board.StateDown, Stage: "http"},
+		board.Target{ID: "f", Name: "F Wall", Host: "f.example", Sector: "airline", State: board.StateBlocked},
+		board.Target{ID: "g", Name: "G New", Host: "g.example", Sector: "dns", State: board.StateUnknown},
+		board.Target{ID: "h", Name: "H Blind", Host: "h.example", Sector: "cloud", State: board.StateBlocked, Measurability: "unmeasurable"},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	// 3 healthy of 4 judged is 75%. The never-up target is not a fifth down,
+	// and the blocked target stays out of the percentage.
+	airline := sectionAfter(page, `data-sector="airline"`)
+	for _, want := range []string{
+		`data-testid="sector-health" title="Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded." data-health="75.0%"`,
+		`data-testid="sector-down">1 down`,
+		`data-testid="sector-blocked">1 blocked`,
+	} {
+		if !strings.Contains(airline, want) {
+			t.Errorf("airline header missing %q\n%s", want, airline)
+		}
+	}
+	if strings.Contains(airline, ">2 down<") {
+		t.Error("the never-up target was counted as down")
+	}
+
+	dns := sectionAfter(page, `data-sector="dns"`)
+	if strings.Contains(dns, `data-testid="sector-health"`) || strings.Contains(dns, `data-health=`) {
+		t.Errorf("a group with no judged targets invented a percentage:\n%s", dns)
+	}
+
+	quiet := sectionAfter(page, `data-sector="unmeasurable"`)
+	if strings.Contains(quiet, `data-testid="sector-health"`) {
+		t.Errorf("the unmeasurable group invented a percentage:\n%s", quiet)
+	}
+	if !strings.Contains(quiet, `data-testid="sector-blocked">1 blocked`) {
+		t.Errorf("unmeasurable group missing its blocked count:\n%s", quiet)
+	}
+
+	row := sectionAfter(page, `data-atlas-sector="airline"`)
+	if !strings.Contains(row, `data-testid="group-health" data-health="75.0%"`) ||
+		!strings.Contains(row, `data-testid="group-down">1<`) ||
+		!strings.Contains(row, `data-testid="group-blocked">1<`) {
+		t.Errorf("atlas group row missing the health columns:\n%s", row)
+	}
+
+	resp, err = client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := body(t, resp)
+	if !strings.Contains(sectionAfter(legacy, `data-sector="airline"`), `data-health="75.0%"`) {
+		t.Fatal("the legacy board header omitted the sector health")
+	}
+}
+
+// sectionAfter returns the page from marker up to the next element that
+// repeats the marker's attribute name, so one group's header can be checked
+// without the next group's numbers.
+func sectionAfter(page, marker string) string {
+	start := strings.Index(page, marker)
+	if start < 0 {
+		return ""
+	}
+	attr := marker[:strings.Index(marker, "=")]
+	rest := page[start+len(marker):]
+	next := strings.Index(rest, attr+"=")
+	if next < 0 {
+		return page[start:]
+	}
+	return page[start : start+len(marker)+next]
 }
 
 func TestBoardHealthySectorsStartCollapsed(t *testing.T) {
@@ -1301,7 +1537,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// The toggle is always present, and sector is the default lens.
-	page := get("/")
+	page := get("/board")
 	if !strings.Contains(page, `data-testid="group-toggle"`) {
 		t.Fatalf("grouping toggle missing:\n%s", page)
 	}
@@ -1320,7 +1556,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 
 	// Grouping by CDN merges the two Akamai targets into one bucket and keeps
 	// the Cloudflare one separate.
-	page = get("/?group=cdn")
+	page = get("/board?group=cdn")
 	if got := strings.Count(page, `data-testid="sector"`); got != 2 {
 		t.Fatalf("cdn groups = %d, want 2", got)
 	}
@@ -1332,18 +1568,18 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// ASN buckets are labelled with their number.
-	page = get("/?group=asn")
+	page = get("/board?group=asn")
 	if !strings.Contains(page, `data-sector="20940"`) || !strings.Contains(page, ">AS20940<") {
 		t.Error("ASN group missing its number or label")
 	}
 
 	// Country and stage buckets are explicit about a missing value instead of
 	// folding it into a real one.
-	page = get("/?group=country")
+	page = get("/board?group=country")
 	if !strings.Contains(page, `data-sector="DE"`) {
 		t.Error("country group missing DE")
 	}
-	page = get("/?group=stage")
+	page = get("/board?group=stage")
 	if !strings.Contains(page, `data-sector="dns"`) {
 		t.Error("stage group missing dns")
 	}
@@ -1354,7 +1590,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	// Region grouping derives a continent from the existing country code. The
 	// two US targets and the German one must land in separate buckets, and a
 	// target with no country gets an explicit unknown bucket.
-	page = get("/?group=region")
+	page = get("/board?group=region")
 	if !strings.Contains(page, `data-sector="north-america"`) || !strings.Contains(page, ">North America<") {
 		t.Error("region group missing North America")
 	}
@@ -1366,7 +1602,7 @@ func TestBoardGroupingToggle(t *testing.T) {
 	}
 
 	// State grouping uses the state text as its label.
-	page = get("/?group=state")
+	page = get("/board?group=state")
 	if !strings.Contains(page, `data-sector="down"`) || !strings.Contains(page, ">Down<") {
 		t.Error("state group missing its bucket or label")
 	}
@@ -1404,7 +1640,7 @@ func TestBoardGroupingPreservesFocusMode(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?group=cdn&focus=problems") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?group=cdn&focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1549,7 +1785,7 @@ func TestBoardCountryFilter(t *testing.T) {
 	login(t, ts, client, testToken)
 
 	// Lowercase is normalised: a link that happens to be lowercase still works.
-	resp, err := client.Get(ts.URL + "/?country=us") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?country=us") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1569,7 +1805,7 @@ func TestBoardCountryFilter(t *testing.T) {
 	}
 
 	// The clear link keeps the grouping lens and focus state.
-	resp, err = client.Get(ts.URL + "/?country=us&group=cdn&focus=problems") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?country=us&group=cdn&focus=problems") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1586,7 +1822,7 @@ func TestBoardCountryFilterWithNoMatches(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/?country=ZZ") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?country=ZZ") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1616,7 +1852,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	login(t, ts, client, testToken)
 
 	// The compact URL form is normalised to the canonical continent name.
-	resp, err := client.Get(ts.URL + "/?region=north-america") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board?region=north-america") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1635,7 +1871,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	}
 
 	// Unknown is a filterable bucket, not a silent drop of unplaced targets.
-	resp, err = client.Get(ts.URL + "/?region=unknown") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=unknown") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1646,7 +1882,7 @@ func TestBoardRegionFilter(t *testing.T) {
 
 	// Clearing only the region keeps the grouping lens, focus mode and the
 	// country filter intact.
-	resp, err = client.Get(ts.URL + "/?region=europe&group=cdn&focus=problems&country=DE") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=europe&group=cdn&focus=problems&country=DE") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1656,7 +1892,7 @@ func TestBoardRegionFilter(t *testing.T) {
 	}
 
 	// An invalid region is ignored rather than becoming a different filter.
-	resp, err = client.Get(ts.URL + "/?region=mars") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(ts.URL + "/board?region=mars") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1673,7 +1909,7 @@ func TestLoginAndBoardRender(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1863,6 +2099,66 @@ func TestSSEDeliversStateDelta(t *testing.T) {
 	m.Set("2", board.StateUp)
 
 	waitForLine(t, lines, `"state":"up"`, 5*time.Second)
+}
+
+// TestSSEUsesStateSource pins the live-delta read. An agent batch wakes every
+// connected stream, and before this path each one ran the full board query for
+// the whole fleet. A narrow StateSource keeps that fan-out cheap.
+func TestSSEUsesStateSource(t *testing.T) {
+	t.Parallel()
+
+	m := fixture()
+	src := &countingStateSource{inner: m}
+	h, err := web.New(web.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Source:    src,
+		Watcher:   m,
+		Token:     testToken,
+		Version:   "test",
+		StartedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+	// Login renders the Atlas and reads the full board once; measure only the
+	// stream from here.
+	src.snapshots.Store(0)
+	src.stateCalls.Store(0)
+
+	streamClient := &http.Client{Jar: client.Jar} // no timeout: the stream stays open
+	resp, err := streamClient.Get(ts.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+
+	waitForLine(t, lines, "retry:", 5*time.Second)
+	m.Set("2", board.StateUp)
+	// The fixture snapshot already contains an UP target, so match the delta on
+	// the target that changed rather than the state alone.
+	waitForLine(t, lines, `"target":"united.com","name":"United","state":"up"`, 5*time.Second)
+
+	if got := src.snapshots.Load(); got != 0 {
+		t.Errorf("event stream ran the full board snapshot %d times, want only the state read", got)
+	}
+	// One baseline at connect and one after the change.
+	if got := src.stateCalls.Load(); got < 2 {
+		t.Errorf("state reads = %d, want at least 2 (connect plus delta)", got)
+	}
 }
 
 func newServerWithIncidentWatcher(t *testing.T, token string, m *board.Memory, incidents board.Watcher) *httptest.Server {
@@ -2371,7 +2667,7 @@ func TestPausedBannerStillShowsWhenTheAPIPaused(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2429,10 +2725,19 @@ func TestIncidentsPage(t *testing.T) {
 		"open",
 		"closed",
 		"cluster cleared",
+		`<link rel="alternate" type="application/atom+xml" title="Incidents" href="/incidents.atom">`,
+		`<link rel="alternate" type="text/calendar" title="Maintenance" href="/maintenance.ics">`,
+		`data-testid="incident-feed-link"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page missing %q", want)
 		}
+	}
+	// The head still names the calendar for autodiscovery. The visible link
+	// waits until a maintenance reader is configured, so this page does not
+	// advertise a feed that returns 503.
+	if strings.Contains(page, `data-testid="maintenance-calendar-link"`) {
+		t.Fatal("visible calendar link without a maintenance reader")
 	}
 }
 
@@ -3163,7 +3468,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// Compact is the default and is stated on the page.
-	page := get("/")
+	page := get("/board")
 	if !strings.Contains(page, `data-density="compact"`) {
 		t.Fatalf("default density missing:\n%s", page)
 	}
@@ -3175,7 +3480,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// Comfortable is a real lens, marked active, and stated on the board.
-	page = get("/?density=comfortable")
+	page = get("/board?density=comfortable")
 	if !strings.Contains(page, `data-density="comfortable"`) {
 		t.Fatal("comfortable density not applied")
 	}
@@ -3185,7 +3490,7 @@ func TestBoardDensityToggle(t *testing.T) {
 
 	// Switching density keeps the other view state, and switching group keeps
 	// density: the controls must not silently reset each other.
-	page = get("/?group=cdn&focus=problems&country=US&density=comfortable")
+	page = get("/board?group=cdn&focus=problems&country=US&density=comfortable")
 	for _, want := range []string{
 		`href="/?group=state&amp;focus=problems&amp;country=US&amp;density=comfortable"`,
 		`href="/?group=cdn&amp;focus=problems&amp;country=US"`,
@@ -3196,7 +3501,7 @@ func TestBoardDensityToggle(t *testing.T) {
 	}
 
 	// A typo falls back to the default rather than breaking the page.
-	page = get("/?density=huge")
+	page = get("/board?density=huge")
 	if !strings.Contains(page, `data-density="compact"`) {
 		t.Fatal("an unknown density did not fall back to compact")
 	}
@@ -3210,11 +3515,11 @@ type fakeCorridorStatus struct {
 	seriesErr error
 }
 
-func (f *fakeCorridorStatus) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeCorridorStatus) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.statuses, f.err
 }
 
-func (f *fakeCorridorStatus) CorridorSeries(context.Context, time.Time) (map[string][]store.CorridorSample, error) {
+func (f *fakeCorridorStatus) CorridorSeries(context.Context, time.Time, ...map[string]string) (map[string][]store.CorridorSample, error) {
 	return f.series, f.seriesErr
 }
 
@@ -3297,7 +3602,8 @@ func TestCorridorPage(t *testing.T) {
 	for _, want := range []string{
 		"nyc-lon", "NYC → LON", "www.nytimes.com → www.bbc.co.uk", "83 ms", "0%",
 		`title="Configured corridor id nyc-lon. Path labels: NYC → LON. Endpoints: www.nytimes.com:443 and www.bbc.co.uk:443."`,
-		`title="Configured endpoints: www.nytimes.com:443 → www.bbc.co.uk:443. NYC and LON are operator path labels, not measured locations; CDNs anycast."`,
+		`title="Configured endpoints (near www.nytimes.com:443, far www.bbc.co.uk:443). Endpoint order is meaningful: the first is the near anchor in the From city and the second is the far anchor in the To city."`,
+		"Direct from monitor",
 		"step change", "rtt_step", "rtt 190ms against 82ms",
 		"waiting for a sample", "LON → SIN",
 		// The baseline is the median of the window, not the latest sample.
@@ -3792,7 +4098,7 @@ func TestBoardShowsCollapsedDNSObservations(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3826,7 +4132,7 @@ func TestBoardDNSObservationFailureIsStated(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4319,6 +4625,47 @@ func TestSpentBudgetReplacesTheStaleBadge(t *testing.T) {
 	}
 }
 
+func TestBotChallengeTileShowsTheFirstBlockedDate(t *testing.T) {
+	t.Parallel()
+
+	m := board.NewMemory(
+		board.Target{
+			ID: "sf", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			State: board.StateBlocked, HTTPStatus: 202,
+			Detail: "challenge: header:x-amzn-waf-action",
+			Since:  time.Date(2026, 12, 1, 23, 12, 32, 0, time.UTC),
+		},
+		board.Target{
+			ID: "plain", Name: "Plain wall", Host: "wall.example",
+			State: board.StateBlocked, HTTPStatus: 403, Detail: "forbidden (403)",
+			Since: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
+		},
+		board.Target{ID: "up", Name: "Up", Host: "up.example", State: board.StateUp},
+	)
+	ts := newServer(t, testToken, m)
+	client, _ := newClient(t)
+	login(t, ts, client, testToken)
+
+	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+
+	if got := strings.Count(page, `data-testid="tile-first-blocked"`); got != 1 {
+		t.Fatalf("visible first-blocked dates = %d, want 1 (only the bot challenge)", got)
+	}
+	if !strings.Contains(page, `data-testid="tile-first-blocked">since 2026-12-01 23:12 UTC`) {
+		t.Fatal("the bot challenge tile did not show when the block started")
+	}
+	if strings.Contains(page, `data-testid="tile-first-blocked">since 2026-12-02`) {
+		t.Fatal("a plain blocked tile showed a first-blocked date")
+	}
+	if !strings.Contains(page, ">Bot challenge</span>") {
+		t.Fatal("the bot challenge label was lost")
+	}
+}
+
 func TestBoardWithoutSpentBudgetHasNoBanner(t *testing.T) {
 	t.Parallel()
 
@@ -4496,8 +4843,9 @@ func TestBoardShowsIHIChip(t *testing.T) {
 	}
 	page := body(t, resp)
 
-	if !strings.Contains(page, `data-testid="ihi-chip"`) || !strings.Contains(page, "Health index 82") {
-		t.Fatalf("board chip missing:\n%s", page)
+	if !strings.Contains(page, `data-testid="atlas-ihi-chip"`) || !strings.Contains(page, `data-score="82"`) ||
+		!strings.Contains(page, "Health index") {
+		t.Fatalf("atlas summary chip missing:\n%s", page)
 	}
 	if strings.Contains(page, ">IHI ") || strings.Contains(page, ">IHI -</a>") {
 		t.Error("the chip label is still the bare IHI acronym")
@@ -4623,7 +4971,7 @@ func TestStaleVerdictRaisesAProminentBanner(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4695,7 +5043,7 @@ func TestBoardShowsTheCoverageAdvisory(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5081,7 +5429,7 @@ func TestBoardShowsTheFleetHealthLine(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5112,7 +5460,7 @@ func TestBoardFleetLineSaysLearningInteraction(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5133,7 +5481,7 @@ func TestBoardFleetLineAbsentOrEmpty(t *testing.T) {
 	ts := newServer(t, testToken, fixture())
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5146,7 +5494,7 @@ func TestBoardFleetLineAbsentOrEmpty(t *testing.T) {
 	empty := newServerWithFleet(t, testToken, fixture(), &fakeFleet{})
 	client2, _ := newClient(t)
 	login(t, empty, client2, testToken)
-	resp, err = client2.Get(empty.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client2.Get(empty.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5224,7 +5572,7 @@ func TestBoardShowsTheTorBudget(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5249,7 +5597,7 @@ func TestBoardShowsASpentTorBudget(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5331,7 +5679,7 @@ func TestBoardCollapsesTargetsMarkedUnmeasurable(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5422,7 +5770,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	client, _ := newClient(t)
 	login(t, ts, client, testToken)
 
-	resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5440,7 +5788,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	empty := newServerWithIncidents(t, testToken, fixture(), &fakeIncidentHistory{})
 	client2, _ := newClient(t)
 	login(t, empty, client2, testToken)
-	resp, err = client2.Get(empty.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client2.Get(empty.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5454,7 +5802,7 @@ func TestBoardShowsWhatsHappening(t *testing.T) {
 	bare := newServer(t, testToken, fixture())
 	client3, _ := newClient(t)
 	login(t, bare, client3, testToken)
-	resp, err = client3.Get(bare.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client3.Get(bare.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5683,7 +6031,7 @@ func TestBoardSaysWhenTheEgressMoved(t *testing.T) {
 			ts := newServerWithVantageChanges(t, tc.reader)
 			client, _ := newClient(t)
 			login(t, ts, client, testToken)
-			resp, err := client.Get(ts.URL + "/") //nolint:bodyclose // body() closes it
+			resp, err := client.Get(ts.URL + "/board") //nolint:bodyclose // body() closes it
 			if err != nil {
 				t.Fatal(err)
 			}

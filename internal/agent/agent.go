@@ -299,6 +299,10 @@ type Agent struct {
 	Now     func() time.Time
 	Rand    func() float64
 	Logger  *slog.Logger
+	// Flushed, when set, is called after every successful incremental record
+	// with the number of probes written. probeLoop uses it to refresh the board
+	// while a long step is still running. Nil is a no-op.
+	Flushed func(n int)
 	// Pins learns certificate issuers and flags a change once. Nil disables it.
 	Pins Pins
 	// Pace is the minimum gap between two probes in one Step. It is zero for
@@ -354,6 +358,10 @@ type Agent struct {
 	mu      sync.RWMutex
 	targets []Target
 	next    map[string]time.Time
+	// nextDue is the earliest scheduled time across the fleet, or zero when
+	// there is nothing to wait for. It lets the once-a-second tick skip the
+	// whole-fleet scan when no target can be due.
+	nextDue time.Time
 	primed  bool
 	// lastProbe is the start time of the most recent probe, for the global rate
 	// ceiling. It is zero before the first probe of the process.
@@ -364,6 +372,10 @@ type Agent struct {
 	blockedStreak map[string]int
 	downSince     map[string]time.Time
 	paused        atomic.Bool
+	// flushEvery and flushAge override the incremental record thresholds in
+	// tests. Zero uses defaultFlushEvery and defaultFlushAge.
+	flushEvery int
+	flushAge   time.Duration
 }
 
 // New builds an agent. Now and Rand default to the real clock and math/rand;
@@ -413,6 +425,26 @@ func (a *Agent) SetTargets(targets []Target) {
 		}
 		a.next[t.ID] = now.Add(schedule.FirstRun(t.Interval, a.Rand))
 	}
+	a.refreshNextDueLocked()
+}
+
+// refreshNextDueLocked recomputes the earliest scheduled run from the current
+// target set. It is called only on the rare scheduling changes (prime, reload,
+// removal), so the once-a-second tick can stay O(1) in the steady state.
+func (a *Agent) refreshNextDueLocked() {
+	var earliest time.Time
+	for _, t := range a.targets {
+		at := a.next[t.ID]
+		if at.IsZero() {
+			// No schedule yet: Step must look at the fleet rather than skip it.
+			a.nextDue = time.Time{}
+			return
+		}
+		if earliest.IsZero() || at.Before(earliest) {
+			earliest = at
+		}
+	}
+	a.nextDue = earliest
 }
 
 // RemoveTarget stops probing one target without touching the others. The row
@@ -438,6 +470,7 @@ func (a *Agent) RemoveTarget(id string) bool {
 	delete(a.next, id)
 	delete(a.blockedStreak, id)
 	delete(a.downSince, id)
+	a.refreshNextDueLocked()
 	return true
 }
 
@@ -459,8 +492,33 @@ func (a *Agent) TargetIDs() []string {
 	return out
 }
 
-// Step probes every target that is due now and records one batch. It returns how
-// many targets ran. A paused agent does nothing and schedules nothing.
+// A Step can hold hundreds of due targets and run for minutes. Writing once at
+// the end leaves target_state.last_probe_at and the board minutes behind the
+// probes that are actually running, which reads as STALE. Write in small
+// batches instead: whichever comes first, this many probes or this much time.
+const (
+	defaultFlushEvery = 25
+	defaultFlushAge   = 5 * time.Second
+	flushTimeout      = 5 * time.Second
+)
+
+func (a *Agent) flushThreshold() int {
+	if a.flushEvery > 0 {
+		return a.flushEvery
+	}
+	return defaultFlushEvery
+}
+
+func (a *Agent) flushAfter() time.Duration {
+	if a.flushAge > 0 {
+		return a.flushAge
+	}
+	return defaultFlushAge
+}
+
+// Step probes every target that is due now and records its results incrementally.
+// It returns how many targets ran. A paused agent does nothing and schedules
+// nothing.
 func (a *Agent) Step(ctx context.Context) (int, error) {
 	if a.paused.Load() {
 		return 0, nil
@@ -480,23 +538,44 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		a.primeLocked(now)
 		a.primed = true
 	}
+	// The tick runs once a second, but the fleet runs on intervals measured in
+	// minutes. When no target can be due yet, return after one comparison
+	// instead of walking (and locking) the whole target set.
+	if !a.nextDue.IsZero() && now.Before(a.nextDue) {
+		a.mu.Unlock()
+		return 0, nil
+	}
 	// Grow only with the work that is actually due. probeLoop calls Step every
 	// second even when no target is due; preallocating the whole fleet made
 	// each idle tick allocate and zero a slice as large as the target list.
 	var pending []dueTarget
+	var earliest time.Time
 	for _, t := range a.targets {
 		at := a.next[t.ID]
+		if at.IsZero() {
+			if earliest.IsZero() || now.Before(earliest) {
+				earliest = now
+			}
+		} else if earliest.IsZero() || at.Before(earliest) {
+			earliest = at
+		}
 		if !at.IsZero() && now.Before(at) {
 			continue
 		}
 		pending = append(pending, dueTarget{target: t, at: at})
 	}
+	a.nextDue = earliest
 	a.mu.Unlock()
 
-	// Oldest due target first. When the daily budget requires a reduced rate,
-	// this keeps the scheduler fair instead of retrying the head of the list
-	// while later targets starve.
+	// Reference targets come first, then the existing fairness rule (oldest due
+	// target first, ties by ID). A reference target is the "is it me?" set and
+	// must keep its 30s cadence even when a large lower-tier batch is due.
 	sort.Slice(pending, func(i, j int) bool {
+		refI := pending[i].target.Tier == schedule.TierReference
+		refJ := pending[j].target.Tier == schedule.TierReference
+		if refI != refJ {
+			return refI
+		}
 		if pending[i].at.Equal(pending[j].at) {
 			return pending[i].target.ID < pending[j].target.ID
 		}
@@ -505,7 +584,40 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 
 	batch := make([]store.Probe, 0, len(pending))
 	ran := 0
+	lastFlush := now
 
+	// flush writes the pending probes and resets the batch. A successful flush
+	// is what advances last_probe_at, so notify the caller before the next probe.
+	flush := func(fctx context.Context) error {
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := a.Sink.Record(fctx, batch); err != nil {
+			return fmt.Errorf("agent: record: %w", err)
+		}
+		n := len(batch)
+		batch = batch[:0]
+		lastFlush = a.now()
+		if a.Flushed != nil {
+			a.Flushed(n)
+		}
+		return nil
+	}
+	// A cancelled step must still save the probes it already measured. The
+	// detached context keeps the write alive after the caller has gone away.
+	flushDetached := func() error {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flushTimeout)
+		defer cancel()
+		return flush(fctx)
+	}
+	flushCurrent := func() error {
+		if ctx.Err() != nil {
+			return flushDetached()
+		}
+		return flush(ctx)
+	}
+
+	early := false
 	for _, due := range pending {
 		t := due.target
 		release, ok := a.Limiter.TryAcquire(t.Host)
@@ -519,6 +631,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		// than let the rest of the pending batch slip past the limit.
 		if a.Suspend != nil && a.Suspend() {
 			release()
+			early = true
 			break
 		}
 
@@ -528,20 +641,27 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		// target wait behind hundreds of others.
 		if a.EgressPace != nil && a.EgressPace() > 0 {
 			release()
+			early = true
 			break
 		}
 
 		// Global rate ceiling: wait out the remainder of the gap before this
-		// probe starts, then record the start. A slow probe only lowers the
-		// effective rate, never raises it.
-		if wait := a.paceGap(now); wait > 0 {
+		// probe starts. Read the clock here rather than using the step-start
+		// value, so a slow probe is accounted for instead of over-waiting.
+		if wait := a.paceGap(a.now()); wait > 0 {
 			if err := sleepCtx(ctx, wait, a.Sleep); err != nil {
 				release()
+				if ferr := flushDetached(); ferr != nil {
+					return ran, ferr
+				}
 				return ran, err
 			}
-			now = a.now()
 		}
-		a.markProbe(now)
+
+		// Stamp this probe with its own real start time. The step-start time can
+		// be minutes old by the time a large batch reaches this target.
+		t0 := a.now()
+		a.markProbe(t0)
 
 		// The instruments read a context logger for their TRACE stage lines
 		// (LOGGING.md §4). Attaching it here is what gives those lines the
@@ -556,7 +676,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 			changed, advisory, err := a.Pins.ObserveCert(ctx, store.CertObservation{
 				TargetID: t.ID, Issuer: res.CertIssuer,
 				ChainLength: res.CertChainLength, IntermediateSPKI: res.CertIntermediateSPKI,
-			}, now)
+			}, t0)
 			switch {
 			case err != nil:
 				a.logger().Debug("certificate pin check failed",
@@ -578,7 +698,7 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		}
 
 		if a.Pins != nil && t.Instrument == "tls" && res.CertLeafFingerprint != "" {
-			leafChanged, err := a.Pins.ObserveLeaf(ctx, t.ID, res.CertLeafFingerprint, now)
+			leafChanged, err := a.Pins.ObserveLeaf(ctx, t.ID, res.CertLeafFingerprint, t0)
 			switch {
 			case err != nil:
 				a.logger().Debug("leaf fingerprint check failed",
@@ -594,14 +714,14 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 		}
 
 		if t.Instrument == "dns" && len(t.Resolvers) > 1 && a.DNSQuery != nil && a.Divergence != nil {
-			res = a.divergeDNS(ctx, t, res, now)
+			res = a.divergeDNS(ctx, t, res, t0)
 		}
 
-		p := a.toProbe(t, res, now)
+		p := a.toProbe(t, res, t0)
 		a.logProbe(t, p)
 		batch = append(batch, p)
 
-		next, reason := a.nextScheduled(t, p.State, res, now)
+		next, reason := a.nextScheduled(t, p.State, res, t0)
 		a.mu.Lock()
 		a.next[t.ID] = next
 		a.mu.Unlock()
@@ -609,24 +729,37 @@ func (a *Agent) Step(ctx context.Context) (int, error) {
 			a.logger().Info("probe interval adjusted",
 				"event", "interval_adjusted", "component", "agent",
 				"target", t.Host, "state", string(p.State),
-				"reason", reason, "next_in", next.Sub(now).String())
+				"reason", reason, "next_in", next.Sub(t0).String())
 		}
 		ran++
+
+		if len(batch) >= a.flushThreshold() || a.now().Sub(lastFlush) >= a.flushAfter() {
+			if err := flushCurrent(); err != nil {
+				return ran, err
+			}
+		}
 
 		if a.Pace > 0 {
 			select {
 			case <-ctx.Done():
+				if ferr := flushDetached(); ferr != nil {
+					return ran, ferr
+				}
 				return ran, ctx.Err()
 			case <-time.After(a.Pace):
 			}
 		}
 	}
 
-	if len(batch) == 0 {
-		return 0, nil
+	// Always write the remainder. An early break still saves what was measured.
+	if early {
+		if err := flushDetached(); err != nil {
+			return ran, err
+		}
+		return ran, nil
 	}
-	if err := a.Sink.Record(ctx, batch); err != nil {
-		return ran, fmt.Errorf("agent: record: %w", err)
+	if err := flushCurrent(); err != nil {
+		return ran, err
 	}
 	return ran, nil
 }
@@ -996,6 +1129,7 @@ func (a *Agent) primeLocked(now time.Time) {
 		// fleet does not fire in the same second (DESIGN.md §6.5).
 		a.next[t.ID] = now.Add(schedule.FirstRun(t.Interval, a.Rand))
 	}
+	a.refreshNextDueLocked()
 }
 
 func (a *Agent) toProbe(t Target, res probe.Result, now time.Time) store.Probe {

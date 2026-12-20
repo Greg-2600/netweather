@@ -19,8 +19,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
+	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
+	"github.com/Greg-2600/netweather/internal/incidents"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/netx"
 	"github.com/Greg-2600/netweather/internal/region"
@@ -46,6 +50,7 @@ var (
 	errCoverageNotConfigured    = errors.New("coverage is not configured")
 	errFeedStatesFailed         = errors.New("feed states failed")
 	errFeedEventsFailed         = errors.New("external events failed")
+	errMaintenanceNotConfigured = errors.New("maintenance windows are not configured")
 )
 
 // New builds the browser-facing handler: login, board, target detail, and the
@@ -80,7 +85,7 @@ func New(deps Deps) (http.Handler, error) {
 	})
 	mux.HandleFunc("/login", s.handleLogin)
 	mux.HandleFunc("/logout", s.requireSession(http.HandlerFunc(s.handleLogout)).ServeHTTP)
-	mux.Handle("/static/", http.FileServer(http.FS(staticFS)))
+	mux.Handle("/static/", noDirListing(withStaticETag(http.FileServer(http.FS(staticFS)))))
 	mux.Handle("/events", s.requireSession(http.HandlerFunc(s.handleEvents)))
 	legacyPage := func(next http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -94,8 +99,78 @@ func New(deps Deps) (http.Handler, error) {
 		}
 	}
 	mux.HandleFunc("/targets/", s.requireSession(http.HandlerFunc(s.handleTarget)).ServeHTTP)
+	// Sector and country group history exports. The HTML group strip lives on
+	// the board and Atlas group headers; only the CSV is a route of its own.
+	mux.HandleFunc("/sectors/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
+	mux.HandleFunc("/countries/", s.requireSession(http.HandlerFunc(s.handleGroupHistory)).ServeHTTP)
+	// The corridor summary CSV is the same table the corridor page renders, in
+	// the page's order. It keeps that page's session gate and is not a legacy
+	// HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/corridors.csv", s.requireSession(http.HandlerFunc(s.handleCorridorsCSV)).ServeHTTP)
+	// The corridor history export is a CSV under the corridor page's own
+	// subtree. The HTML page stays at exactly /corridors, so a browser Accept
+	// still redirects to the Atlas rather than reaching this handler.
+	mux.HandleFunc("/corridors/", s.requireSession(http.HandlerFunc(s.handleCorridorHistory)).ServeHTTP)
 	mux.HandleFunc("/incidents", legacyPage(s.requireSession(http.HandlerFunc(s.handleIncidents))))
 	mux.HandleFunc("/incidents/", s.requireSession(http.HandlerFunc(s.handleIncident)).ServeHTTP)
+	// The Atom feed is the same list, not a legacy HTML page. A browser Accept
+	// must still receive the document, and the session gate is the one the
+	// incidents list already uses.
+	mux.HandleFunc("/incidents.atom", s.requireSession(http.HandlerFunc(s.handleIncidentFeed)).ServeHTTP)
+	// The board snapshot CSV is the same filtered fleet the board renders, in
+	// source order. It uses the board's session gate and is not redirected by
+	// the browser Accept rule, because a browser may download it directly.
+	mux.HandleFunc("/board.csv", s.requireSession(http.HandlerFunc(s.handleBoardCSV)).ServeHTTP)
+	// The world country summary CSV is the same worst-first country rows the
+	// world view renders. It keeps the world page's session gate and is not a
+	// legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/world.csv", s.requireSession(http.HandlerFunc(s.handleWorldCSV)).ServeHTTP)
+	// The hub endpoint CSV is the same city-worst, endpoint-severity order the
+	// hub view renders. It keeps the hubs page's session gate and is not a
+	// legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/hubs.csv", s.requireSession(http.HandlerFunc(s.handleHubsCSV)).ServeHTTP)
+	// The incident log CSV is the same bounded list the incidents page reads,
+	// not a legacy HTML page. It keeps that page's session gate and is not
+	// redirected by the browser Accept rule.
+	mux.HandleFunc("/incidents.csv", s.requireSession(http.HandlerFunc(s.handleIncidentsCSV)).ServeHTTP)
+	// The maintenance calendar is the same list of declared windows, not a
+	// legacy HTML page. A browser Accept still receives the document, and the
+	// session gate is the one the incidents list and the Atom feed already use.
+	mux.HandleFunc("/maintenance.ics", s.requireSession(http.HandlerFunc(s.handleMaintenanceFeed)).ServeHTTP)
+	// The maintenance CSV is the same bounded selection as the calendar, as a
+	// plain table. It is not a legacy HTML page, so a browser Accept downloads
+	// the file directly, and it keeps the incidents-page session gate.
+	mux.HandleFunc("/maintenance.csv", s.requireSession(http.HandlerFunc(s.handleMaintenanceCSV)).ServeHTTP)
+	// The feed event CSV is the same bounded newest-first event list the feeds
+	// page reads, with the same limit handling. It is not a legacy HTML page,
+	// so a browser Accept downloads the file directly, behind the feeds gate.
+	mux.HandleFunc("/feeds.csv", s.requireSession(http.HandlerFunc(s.handleFeedsCSV)).ServeHTTP)
+	// The feed status CSV is the same feed-health table the feeds page renders,
+	// from the same state read. It is not a legacy HTML page, so a browser
+	// Accept downloads the file directly, behind the feeds gate.
+	mux.HandleFunc("/feeds/status.csv", s.requireSession(http.HandlerFunc(s.handleFeedsStatusCSV)).ServeHTTP)
+	// The coverage trend export lives under the coverage page's exact route,
+	// so a browser Accept for /coverage still redirects to the Atlas while the
+	// CSV inherits the same session gate as that page.
+	mux.HandleFunc("/coverage/history.csv", s.requireSession(http.HandlerFunc(s.handleCoverageHistoryCSV)).ServeHTTP)
+	// The blind-spot export shares the coverage page's session gate and is not
+	// a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/blind-spots.csv", s.requireSession(http.HandlerFunc(s.handleCoverageBlindSpotsCSV)).ServeHTTP)
+	// The sector table export shares the same coverage gate and is not a legacy
+	// HTML page either, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/sectors.csv", s.requireSession(http.HandlerFunc(s.handleCoverageSectorsCSV)).ServeHTTP)
+	// The stale-target export shares the same coverage gate and is not a legacy
+	// HTML page either, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/coverage/stale-targets.csv", s.requireSession(http.HandlerFunc(s.handleCoverageStaleTargetsCSV)).ServeHTTP)
+	// The IHI component export shares the health-index page's session gate and
+	// is not a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/ihi.csv", s.requireSession(http.HandlerFunc(s.handleIHICSV)).ServeHTTP)
+	// The diagnostics log-ring export shares the diagnostics page's session gate
+	// and is not a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/diagnostics/logs.csv", s.requireSession(http.HandlerFunc(s.handleDiagnosticsLogsCSV)).ServeHTTP)
+	// The active debug-scopes export shares the diagnostics page's session gate
+	// and is not a legacy HTML page, so a browser Accept downloads the file directly.
+	mux.HandleFunc("/diagnostics/scopes.csv", s.requireSession(http.HandlerFunc(s.handleDiagnosticsScopesCSV)).ServeHTTP)
 	legacy := map[string]http.HandlerFunc{
 		"/coverage":    s.requireSession(http.HandlerFunc(s.handleCoverage)).ServeHTTP,
 		"/world":       s.requireSession(http.HandlerFunc(s.handleWorld)).ServeHTTP,
@@ -124,7 +199,28 @@ func New(deps Deps) (http.Handler, error) {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(rejectUnsafeLogoPath(root)))), nil
+	// Compression is inside the security-header middleware so CSP, nosniff and
+	// the rest are already set when the body decision is made. It is safe to
+	// mount around the whole browser surface because the shared middleware
+	// never compresses HTML: every application page and the login form carry a
+	// CSRF token (login also carries the access token), and gzipping a body
+	// that mixes the request with a secret is the BREACH attack. Static text
+	// assets (glossary.json, CSS, JS, SVG) and secret-free plain text still
+	// compress. SSE is excluded by its content type and by Flush.
+	return withRequestID(withAccessLog(deps.Logger, withSecurityHeaders(httpzip.WithCompression(rejectUnsafeLogoPath(root))))), nil
+}
+
+// noDirListing hides the embedded asset tree. http.FileServer renders an HTML
+// index for any directory path, so a trailing slash returns 404 instead while
+// every file under /static/ is still served unchanged.
+func noDirListing(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/static/" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // --- login -----------------------------------------------------------------
@@ -193,17 +289,48 @@ type errorView struct {
 // renderError writes the generic page. It is deliberately not the API's JSON
 // envelope: a browser asked for HTML.
 func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int, headline string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = s.tmpl.ExecuteTemplate(w, "error.html", errorView{
+	var rendered bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&rendered, "error.html", errorView{
 		Insecure:  s.insecure(r),
 		NoAuth:    s.auth.disabled(),
 		Status:    status,
 		Headline:  headline,
 		RequestID: requestIDFrom(r),
-	})
+	}); err != nil {
+		s.logTemplateFailure(r, "error.html", err)
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_, _ = w.Write(rendered.Bytes())
+}
+
+// logTemplateFailure records a render error with the template and request id
+// so an operator can correlate the generic 500 page with the log line.
+func (s *server) logTemplateFailure(r *http.Request, name string, err error) {
+	s.deps.Logger.Error("page template failed",
+		"event", "template_failed", "component", "http",
+		"template", name, "request_id", requestIDFrom(r), "error", err)
+}
+
+// renderPage executes a full-page template into a buffer before writing any
+// bytes. A template error cannot ship a partial 200 response: it logs the
+// failure and returns the generic 500 page instead.
+func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, name string, view any) {
+	var rendered bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&rendered, name, view); err != nil {
+		s.logTemplateFailure(r, name, err)
+		s.renderError(w, r, http.StatusInternalServerError,
+			"The page could not be rendered. The server log has the details for this request.")
+		return
+	}
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	_, _ = w.Write(rendered.Bytes())
 }
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -278,8 +405,7 @@ func (s *server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 	view.Token = s.auth.token
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = s.tmpl.ExecuteTemplate(w, "login.html", view)
+	s.renderPage(w, r, status, "login.html", view)
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -288,6 +414,10 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// A logout form is a few hundred bytes. Cap the body so the same 8 KiB
+	// ceiling as the other browser POSTs applies before ParseForm reads it
+	// (THREAT_MODEL.md T10).
+	r.Body = http.MaxBytesReader(w, r.Body, maxActionBody)
 	if err := r.ParseForm(); err != nil || !s.auth.csrfMatches(r, r.PostFormValue("csrf")) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -298,16 +428,20 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // --- board -----------------------------------------------------------------
 
+// tileView is the per-target tile. It carries only the fields the board and
+// target templates read: the drawer's certificate, DNS, ASN, prefix, probe,
+// port and interval details come from the board.Target on the target page, so
+// keeping copies here made every 1,000-target render allocate about 300 KB
+// that no template ever read.
 type tileView struct {
-	ID     string
-	Name   string
-	Host   string
-	Sector string
-	State  string
-	Text   string
-	Glyph  string
-	Class  string
-	Since  string
+	ID    string
+	Name  string
+	Host  string
+	State string
+	Text  string
+	Glyph string
+	Class string
+	Since string
 	// LastUp is the "last seen up" timer, set only for a down target.
 	LastUp ageView
 	Aria   string
@@ -319,33 +453,19 @@ type tileView struct {
 	Country string
 	// StateTitle explains a label that is more specific than the stored state,
 	// such as a bot challenge that is still stored as blocked.
-	StateTitle           string
-	Badge                string
-	BadgeTitle           string
-	Quarantined          bool
-	Icon                 string
-	Port                 int
-	Probe                string
-	Tier                 int
-	IntervalS            int
-	ASN                  int
-	Prefix               string
-	CDN                  string
-	ASCountry            string
-	ASName               string
-	IXNames              string
-	Measurability        string
-	CertIssuer           string
-	CertNotAfter         string
-	CertPinned           bool
-	CertChainLen         int
-	CertIntermediateSPKI string
-	CertLeafFingerprint  string
-	// DNS divergence is the newest advisory verdict. It never changes State.
-	DNSVerdict    string
-	DNSConfidence string
-	DNSDetail     string
-	DNSAt         string
+	StateTitle string
+	// ChallengeSince is the visible "blocked since" date for a bot-challenge
+	// tile. A challenge stays BLOCKED in the store, so the first blocked date is
+	// the state's own start time. Empty means the tile is not a bot challenge.
+	ChallengeSince string
+	Badge          string
+	BadgeTitle     string
+	Quarantined    bool
+	// Measurability is the calibration verdict ("unmeasurable"). The live count
+	// script needs it to keep the summary chip in step with the server, which
+	// counts such a target as unmeasurable even when its stored state is blocked.
+	Measurability string
+	Icon          string
 	// Spark is the 24-hour healthy-share shape, rendered only in comfortable
 	// density. Empty means "no history", which the tile shows as nothing rather
 	// than a fabricated line.
@@ -396,6 +516,9 @@ type boardView struct {
 	// describe the whole fleet, so the summary does not lie about what is
 	// hidden.
 	Focus bool
+	// CSVHref exports the same focus, country, and region selection the board
+	// renders. It is the plain /board.csv path when no filter is active.
+	CSVHref string
 	// Feeds is the staleness strip. A dead feed is visible rather than blank.
 	Feeds       []feedView
 	FeedNote    string
@@ -446,6 +569,11 @@ type boardView struct {
 	// list is empty when the reader is missing or the query failed.
 	Incidents     []happeningView
 	HappeningNote string
+	// Maintenance lists declared windows that cover the current time and have
+	// not been completed. Future and completed windows stay on the incidents
+	// page. The list is context: it never changes a verdict.
+	Maintenance     []maintenanceRow
+	MaintenanceNote string
 }
 
 // happeningView is one open incident on the board summary. It is deliberately
@@ -598,6 +726,28 @@ type groupView struct {
 	// LongestDown is the longest down duration among the group's members, for
 	// the header. It is the zero value when nothing is down.
 	LongestDown ageView
+	// Health is the judged share from DESIGN.md §10.1: up and degraded over
+	// up, degraded, and down. Empty means the group has no judged targets, so
+	// the header does not invent 0% or 100%. Down and Blocked are the counts
+	// beside that percentage. Never-up targets are left out of both.
+	Health      string
+	HealthTitle string
+	// Learning is set when this group is a sampled sector or country whose
+	// own hour-of-week history is still below the usable baseline. Empty
+	// means the group is mature, not a sampled scope, or the count could
+	// not be read. It does not replace Health: the percentage is the current
+	// judged share, and this note says that share is not a learned normal
+	// (DESIGN.md §6.5).
+	Learning      string
+	LearningTitle string
+	// History is the group's 30-day daily strip, summed over its members from
+	// one daily read. Empty means this lens is not a sector or country, the
+	// group is synthetic, or the read is not configured/failed. HistoryHref is
+	// the matching CSV export.
+	History     []uptimeDayView
+	HistoryHref string
+	Down        int
+	Blocked     int
 	// Hidden is how many of the group's tiles are behind a page link. Zero
 	// means everything is rendered. MoreHref and AllHref are the paging links.
 	Hidden   int
@@ -677,6 +827,83 @@ func (p boardParams) href() string {
 		}
 	}
 	return href
+}
+
+// csvHref is the board snapshot download link for the current selection. Only
+// the selection filters travel; group, density, and show are layout controls
+// that do not change which rows the CSV contains. An unfiltered board keeps the
+// plain /board.csv path with no query string.
+func (p boardParams) csvHref() string {
+	href := "/board.csv"
+	sep := "?"
+	if p.Focus {
+		href += sep + "focus=problems"
+		sep = "&"
+	}
+	if p.Country != "" {
+		href += sep + "country=" + url.QueryEscape(p.Country)
+		sep = "&"
+	}
+	if p.Region != "" {
+		href += sep + "region=" + url.QueryEscape(p.Region)
+	}
+	return href
+}
+
+// boardParamsFrom reads the board view controls shared by /, /board, and the
+// snapshot CSV. Keeping one parser means the export cannot honour a filter the
+// page ignores (or vice versa). group and density are layout only: the CSV uses
+// them for neither its row set nor its order.
+func boardParamsFrom(r *http.Request) boardParams {
+	q := r.URL.Query()
+	focus := false
+	switch q.Get("focus") {
+	case "problems", "problem":
+		focus = true
+	}
+	return boardParams{
+		Group:   normaliseGroupMode(q.Get("group")),
+		Focus:   focus,
+		Country: strings.ToUpper(strings.TrimSpace(q.Get("country"))),
+		Region:  region.Normalise(q.Get("region")),
+		Density: normaliseDensity(q.Get("density")),
+		Show:    parseShow(q.Get("show")),
+	}
+}
+
+// filterBoardTargets applies the board's focus, country, and region lenses in
+// the order the board applies them. Source order is preserved: ordering and
+// grouping happen after filtering because they are layout, not selection. The
+// input slice is never mutated; an unfiltered view returns it unchanged.
+func filterBoardTargets(targets []board.Target, params boardParams) []board.Target {
+	if params.Focus {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if t.State == board.StateDown || t.State == board.StateDegraded {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	if params.Country != "" {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if strings.EqualFold(t.Country, params.Country) {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	if params.Region != "" {
+		filtered := make([]board.Target, 0, len(targets))
+		for _, t := range targets {
+			if region.ForCountry(t.Country) == params.Region {
+				filtered = append(filtered, t)
+			}
+		}
+		targets = filtered
+	}
+	return targets
 }
 
 // parseShow reads the per-group page sizes. A malformed entry is ignored: the
@@ -798,6 +1025,111 @@ func isUpState(st board.State) bool {
 	return st == board.StateUp || st == board.StateUpReachability
 }
 
+// groupHealth is the sector line from DESIGN.md §10.1. The percentage is the
+// same judged share the fleet overview uses: up and degraded over up,
+// degraded, and down. Blocked, unknown, unmeasurable, and never-up targets are
+// excluded from that share, because none of them is evidence of availability,
+// and a group with no judged targets returns an empty percentage rather than
+// a fabricated 0% or 100%.
+func groupHealth(targets []board.Target, members []int) (pct, title string, down, blocked int) {
+	var up, degraded int
+	for _, i := range members {
+		t := targets[i]
+		switch {
+		case neverUp(t):
+			continue
+		case isUpState(t.State):
+			up++
+		case t.State == board.StateDegraded:
+			degraded++
+		case t.State == board.StateDown:
+			down++
+		case t.State == board.StateBlocked:
+			blocked++
+		}
+	}
+	judged := up + degraded + down
+	if judged == 0 {
+		return "", "", down, blocked
+	}
+	pct = fmt.Sprintf("%.1f%%", float64(up+degraded)/float64(judged)*100)
+	title = "Share of judged targets that are up or degraded. Down counts against it. Blocked, unknown, unmeasurable, and never-up targets are excluded."
+	return pct, title, down, blocked
+}
+
+// scopeLearningTitle explains a short per-group baseline. It is the same fact
+// on every young group, so the header does not invent a different reason per
+// sector.
+const scopeLearningTitle = "This group's own hour-of-week baseline is still short, so its health percentage is not a learned normal. Anomaly detection stays on the absolute floor until 21 of 28 weekly samples."
+
+// baselineScope is a grouping lens that has its own hour-of-week sample series.
+// ASN is a detector scope in the API, but SampleScopes does not write ASN rows,
+// so an ASN group is not labelled learning 0/28 forever. CDN, state, region,
+// and stage are presentation lenses, not baselines.
+func baselineScope(mode string) (string, bool) {
+	mode = normaliseGroupMode(mode)
+	switch mode {
+	case "sector", "country":
+		return mode, true
+	default:
+		return "", false
+	}
+}
+
+// scopeMember is the stored scope_value for a group, or false when the group
+// is a synthetic bucket the sampler never writes ("other", "none").
+func scopeMember(mode, name string) (string, bool) {
+	switch normaliseGroupMode(mode) {
+	case "sector":
+		if name == "" || name == "other" {
+			return "", false
+		}
+	case "country":
+		if name == "" || name == "none" {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	return name, true
+}
+
+// annotateScopeLearning marks sector and country groups whose own baseline is
+// still below 21 of 28 samples. A usable baseline, a failed read, and a
+// missing reader each leave the note empty: absence is not a claim that the
+// group is mature, and a failed read is not evidence the group is young
+// (DESIGN.md §6.5).
+func (s *server) annotateScopeLearning(ctx context.Context, groups []groupView, mode string) {
+	scope, ok := baselineScope(mode)
+	if !ok || s.deps.ScopeBaselines == nil {
+		return
+	}
+	counts, err := s.deps.ScopeBaselines.ScopeBaselineCounts(ctx, scope, s.now())
+	if err != nil {
+		s.deps.Logger.Warn("scope baseline counts failed",
+			"event", "scope_learning_failed", "component", "http", "scope", scope, "error", err)
+		return
+	}
+	for i := range groups {
+		if groups[i].Muted {
+			continue
+		}
+		value, ok := scopeMember(mode, groups[i].Name)
+		if !ok {
+			continue
+		}
+		n := counts[value]
+		if n < 0 {
+			n = 0
+		}
+		if n >= baseline.MinSamples {
+			continue
+		}
+		groups[i].Learning = fmt.Sprintf("learning %d/%d", n, baseline.Window)
+		groups[i].LearningTitle = scopeLearningTitle
+	}
+}
+
 // AttentionTargets are the tiles that stay visible. For a group that does not
 // collapse its up tiles it is every tile.
 func (g groupView) AttentionTargets() []tileView {
@@ -884,6 +1216,7 @@ func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupV
 			}
 		}
 
+		health, healthTitle, down, blocked := groupHealth(targets, members)
 		group := groupView{
 			Name:        name,
 			Label:       labels[name],
@@ -894,6 +1227,10 @@ func groupByIndexes(targets []board.Target, indexes []int, mode string) []groupV
 			Healthy:     healthy,
 			Targets:     make([]tileView, 0, len(members)),
 			LongestDown: longestDown(targets, members, time.Now().UTC()),
+			Health:      health,
+			HealthTitle: healthTitle,
+			Down:        down,
+			Blocked:     blocked,
 		}
 		if mode == "country" && name != "none" {
 			group.Country = strings.ToUpper(name)
@@ -934,11 +1271,16 @@ func unmeasurableGroup(targets []board.Target, indexes []int, vantage string) gr
 	members := append([]int(nil), indexes...)
 	board.OrderIndexes(targets, members)
 	state := board.StateUnmeasurable
+	health, healthTitle, down, blocked := groupHealth(targets, members)
 	group := groupView{
 		Name: "unmeasurable", Label: "Unmeasurable on " + vantage, Count: len(members),
 		Worst: state.Text(), WorstCls: state.CSSClass(), Glyph: state.Glyph(),
 		Healthy: true, Muted: true,
-		Targets: make([]tileView, 0, len(members)),
+		Targets:     make([]tileView, 0, len(members)),
+		Health:      health,
+		HealthTitle: healthTitle,
+		Down:        down,
+		Blocked:     blocked,
 	}
 	for _, i := range members {
 		group.Targets = append(group.Targets, toTile(targets[i]))
@@ -1056,43 +1398,13 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	unknownTargets := counts[board.StateUnknown]
 	coldStart := totalTargets > 0 && unknownTargets*2 >= totalTargets
 
+	// The focus, country, and region lenses are the same selection the CSV
+	// export uses. They are applied after the counts so the summary still
+	// describes the whole fleet.
 	focus := params.Focus
-	if focus {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if t.State == board.StateDown || t.State == board.StateDegraded {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
-
-	// A country filter is what a world-view tile links to. It is applied after
-	// the counts so the summary still describes the whole fleet.
 	country := params.Country
-	if country != "" {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if strings.EqualFold(t.Country, country) {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
-
-	// Region is a second, coarser lens. It is derived from the same country
-	// code, and an unknown code has its own filter value rather than being
-	// folded into a real continent. An invalid value is ignored, not guessed.
 	regionFilter := params.Region
-	if regionFilter != "" {
-		filtered := make([]board.Target, 0, len(targets))
-		for _, t := range targets {
-			if region.ForCountry(t.Country) == regionFilter {
-				filtered = append(filtered, t)
-			}
-		}
-		targets = filtered
-	}
+	targets = filterBoardTargets(targets, params)
 
 	// Unmeasurable targets are a visibility fact, not a failure: give them their
 	// own quiet section at the bottom instead of letting them sit among a
@@ -1116,6 +1428,8 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 	if len(unmeasurable) > 0 {
 		groups = append(groups, unmeasurableGroup(targets, unmeasurable, vantage))
 	}
+	s.annotateScopeLearning(ctx, groups, params.Group)
+	s.annotateGroupHistory(ctx, groups, params.Group)
 
 	// Comfortable tiles are large, so each group shows one page at a time
 	// (DESIGN.md §10.2). The paging links carry every other view control.
@@ -1133,6 +1447,7 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		DensityOptions: densityOptions(params.Density, params),
 		Country:        country,
 		Region:         regionFilter,
+		CSVHref:        params.csvHref(),
 	}
 	if coldStart {
 		view.ColdStartNote = "First probes are still being scheduled across each target's interval, so most of the board is unknown for the first few minutes. Baselines need about 28 weeks of history before anomaly detection runs; until then the health line stays in learning mode."
@@ -1381,6 +1696,31 @@ func (s *server) buildBoardView(ctx context.Context, params boardParams) (boardV
 		}
 	}
 
+	// Active maintenance is the same context the incidents page lists, limited
+	// to windows that cover now. A missing reader omits the section. A failed
+	// read is stated, and it does not replace the incident summary.
+	if s.deps.Maintenance != nil {
+		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 50)
+		if err != nil {
+			s.deps.Logger.Warn("board maintenance failed",
+				"event", "board_maintenance_failed", "component", "http", "error", err)
+			view.MaintenanceNote = "Maintenance windows are temporarily unavailable."
+		} else {
+			now := s.now().UTC()
+			for _, w := range windows {
+				if !maintenanceActive(w, now) {
+					continue
+				}
+				view.Maintenance = append(view.Maintenance, maintenanceRow{
+					Window:     maintenanceWindowText(w),
+					Components: w.Components,
+					Reason:     w.Reason,
+					State:      "planned",
+				})
+			}
+		}
+	}
+
 	// LOCAL suppresses per-target red (DESIGN.md §3.3): the targets keep their
 	// confirmed DOWN state, but a red grid while the monitor's own path is the
 	// problem is the false alarm this rule exists to prevent. The mute is
@@ -1433,20 +1773,7 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
-	focus := false
-	switch q.Get("focus") {
-	case "problems", "problem":
-		focus = true
-	}
-	params := boardParams{
-		Group:   normaliseGroupMode(q.Get("group")),
-		Focus:   focus,
-		Country: strings.ToUpper(strings.TrimSpace(q.Get("country"))),
-		Region:  region.Normalise(q.Get("region")),
-		Density: normaliseDensity(q.Get("density")),
-		Show:    parseShow(q.Get("show")),
-	}
+	params := boardParamsFrom(r)
 	view, err := s.buildBoardView(r.Context(), params)
 	if err != nil {
 		s.deps.Logger.Error("board snapshot failed",
@@ -1463,7 +1790,7 @@ func (s *server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "board.html", view)
+	s.renderPage(w, r, http.StatusOK, "board.html", view)
 }
 
 func tileIcon(t board.Target) string {
@@ -1493,36 +1820,88 @@ func isBotChallenge(detail string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(detail)), "challenge:")
 }
 
+// botChallengeTarget reports a BLOCKED result whose classifier detail is a
+// challenge signature. The stored state stays BLOCKED; only the label and the
+// explanation change.
+func botChallengeTarget(t board.Target) bool {
+	return t.State == board.StateBlocked &&
+		(isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass))
+}
+
+// challengeProviders maps the classifier's challenge signatures to the product
+// that issued the wall. It is presentation only: an unknown signature keeps the
+// generic label, and the stored state is unchanged. The order is fixed so two
+// signatures in one detail still produce the same label.
+var challengeProviders = []struct {
+	name    string
+	markers []string
+}{
+	{"AWS WAF", []string{"x-amzn-waf-action", "awswafintegration", "aws-waf"}},
+	{"Cloudflare", []string{"cf-mitigated", "cf-error-details", "cf_chl", "cdn-cgi/challenge-platform"}},
+	{"Akamai", []string{"akamai-403", "akamai-reference"}},
+	{"DataDome", []string{"x-datadome", "captcha-delivery.com", "/ddm/"}},
+	{"Imperva", []string{"x-iinfo", "incapsula"}},
+	{"PerimeterX", []string{"x-px", "px-captcha", "/px/"}},
+	{"Sucuri", []string{"x-sucuri-block"}},
+	{"Kasada", []string{"x-kpsdk"}},
+	{"Vercel", []string{"x-vercel-mitigated"}},
+	{"Radware", []string{"radware"}},
+}
+
+// challengeProvider names the wall when a known signature is present. A
+// challenge with no recognised signature is still a challenge, just unnamed.
+func challengeProvider(t board.Target) string {
+	haystack := strings.ToLower(strings.TrimSpace(t.Detail + " " + t.ErrorClass))
+	for _, provider := range challengeProviders {
+		for _, marker := range provider.markers {
+			if strings.Contains(haystack, marker) {
+				return provider.name
+			}
+		}
+	}
+	return ""
+}
+
 // displayState is the tile label. A bot challenge is not shown as a bare
 // "Blocked", and every other state keeps its usual text.
 func displayState(t board.Target) string {
-	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+	if botChallengeTarget(t) {
 		return "Bot challenge"
 	}
 	return t.State.Text()
 }
 
-// stateTitle is the tooltip for a bot-challenge label. Other states have no
-// extra title; the badge title already names their stage.
+// stateTitle is the tooltip and target-page note for a bot-challenge label. It
+// names the provider when the signature identifies one, so an AWS WAF 202 is
+// not left as the raw header name. Other states have no extra title; the badge
+// title already names their stage.
 func stateTitle(t board.Target) string {
-	if !isBotChallenge(t.Detail) && !isBotChallenge(t.ErrorClass) {
+	if !botChallengeTarget(t) {
 		return ""
 	}
 	detail := strings.TrimSpace(t.Detail)
 	if detail == "" {
 		detail = strings.TrimSpace(t.ErrorClass)
 	}
+	label := "Bot challenge"
+	if provider := challengeProvider(t); provider != "" {
+		label += " (" + provider + ")"
+	}
 	when := ""
 	if !t.Since.IsZero() {
 		when = " since " + t.Since.UTC().Format("2006-01-02 15:04 MST")
 	}
-	return "Bot challenge" + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
+	return label + when + ": " + detail + ". The host answered, but this vantage got a bot check; this is not an outage."
 }
 
 func toTile(t board.Target) tileView {
 	now := time.Now().UTC()
 	since := formatSince(t.Since, now)
 	label := displayState(t)
+	challengeSince := ""
+	if t.State == board.StateBlocked && (isBotChallenge(t.Detail) || isBotChallenge(t.ErrorClass)) {
+		challengeSince = since
+	}
 
 	aria := fmt.Sprintf("%s (%s): %s", t.Name, t.Host, label)
 	if since != "" {
@@ -1552,23 +1931,12 @@ func toTile(t board.Target) tileView {
 	}
 
 	return tileView{
-		ID: t.ID, Name: t.Name, Host: t.Host, Sector: t.Sector,
+		ID: t.ID, Name: t.Name, Host: t.Host,
 		State: string(t.State), Text: label, StateTitle: stateTitle(t), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, LastUp: lastUp, Aria: aria,
+		Class: t.State.CSSClass(), Since: since, ChallengeSince: challengeSince, LastUp: lastUp, Aria: aria,
 		Flag: displayFlag(t), Country: country,
 		Badge: badge, BadgeTitle: badgeTitle, Quarantined: neverUp(t), Icon: tileIcon(t),
-		Port: t.Port, Probe: t.Probe, Tier: t.Tier, IntervalS: t.IntervalS,
-		ASN: t.ASN, Prefix: t.Prefix, CDN: t.CDN, Measurability: t.Measurability,
-		ASCountry: t.ASCountry, ASName: t.ASName, IXNames: t.IXNames,
-		CertIssuer: t.CertIssuer, CertNotAfter: formatCertExpiry(t.CertNotAfter),
-		CertPinned:           t.CertPinned,
-		CertChainLen:         t.CertChainLen,
-		CertIntermediateSPKI: t.CertIntermediateSPKI,
-		CertLeafFingerprint:  t.CertLeafFingerprint,
-		DNSVerdict:           t.DNSVerdict,
-		DNSConfidence:        t.DNSConfidence,
-		DNSDetail:            t.DNSDetail,
-		DNSAt:                formatTimestamp(t.DNSAt),
+		Measurability: t.Measurability,
 	}
 }
 
@@ -1698,16 +2066,21 @@ func badgeFor(t board.Target) (string, string) {
 	return "", ""
 }
 
+// stripHealthy is the healthy observation count behind the 24-hour strip's
+// bar and its CSV export. The rollup's "up" column already folds in
+// up_reachability (store.counters), so only DEGRADED needs adding: it is not
+// healthy, but it is not an outage either.
+func stripHealthy(p store.Rollup) int {
+	return p.Up + p.Degraded
+}
+
 // toStrip turns hourly buckets into a 24-hour strip. The bar conveys the share
 // of healthy observations; the title carries the exact numbers and the EWMA
 // latency, because an EWMA is not a percentile and the UI must not imply it is.
 func toStrip(points []store.Rollup) []stripCell {
 	out := make([]stripCell, 0, len(points))
 	for _, p := range points {
-		// The rollup's "up" column already folds in up_reachability
-		// (store.counters), so only DEGRADED needs adding: it is not healthy,
-		// but it is not an outage either.
-		healthy := p.Up + p.Degraded
+		healthy := stripHealthy(p)
 
 		share := 0.0
 		if p.N > 0 {
@@ -1763,10 +2136,11 @@ func uptimeWindow(label string, points []store.Rollup) uptimeWindowView {
 
 // buildTargetUptime reads the three bounded windows the drawer can defend from
 // the retention policy: hourly rollups for 24 hours and 7 days, daily rollups
-// for 30 days. A failed read is a missing panel, not a missing target.
-func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, string) {
+// for 30 days. The daily read is also the 30-cell strip, so a day is not
+// queried on its own. A failed read is a missing panel, not a missing target.
+func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string, now time.Time) ([]uptimeWindowView, []uptimeDayView, string) {
 	if s.deps.Series == nil {
-		return nil, "Historical uptime is not configured on this instance."
+		return nil, nil, uptimeNotConfiguredNote
 	}
 	windows := []struct {
 		label      string
@@ -1775,20 +2149,24 @@ func (s *server) buildTargetUptime(ctx context.Context, targetID, vantage string
 	}{
 		{"24h", "1h", 24 * time.Hour},
 		{"7d", "1h", 7 * 24 * time.Hour},
-		{"30d", "1d", 30 * 24 * time.Hour},
+		{"30d", "1d", dailyUptimeWindow()},
 	}
 	out := make([]uptimeWindowView, 0, len(windows))
+	var days []uptimeDayView
 	for _, w := range windows {
 		points, err := s.deps.Series.Series(ctx, targetID, vantage, w.resolution, now.Add(-w.span), now)
 		if err != nil {
 			s.deps.Logger.Warn("uptime series failed",
 				"event", "uptime_series_failed", "component", "http",
 				"target_id", targetID, "window", w.label, "error", err)
-			return nil, "Historical uptime is temporarily unavailable."
+			return nil, nil, uptimeUnavailableNote
 		}
 		out = append(out, uptimeWindow(w.label, points))
+		if w.resolution == "1d" {
+			days = uptimeDays(now, points)
+		}
 	}
-	return out, ""
+	return out, days, ""
 }
 
 type metaRow struct {
@@ -1880,8 +2258,10 @@ type targetView struct {
 	StripNote string
 	// Uptime is the bounded 24h/7d/30d history from retained rollups. Unknown,
 	// blocked, and missing observations are excluded from the denominator
-	// because they are not availability signals.
+	// because they are not availability signals. UptimeDays is one cell per
+	// UTC day in that same 30-day read.
 	Uptime     []uptimeWindowView
+	UptimeDays []uptimeDayView
 	UptimeNote string
 	Meta       []metaRow
 	Changes    []changeRow
@@ -1903,8 +2283,9 @@ type targetView struct {
 	// Why is the drawer's "Why?" panel: the newest log lines that name this
 	// target (LOGGING.md §9). The state-change reasons above are the other half
 	// of that answer.
-	Why     []diagnosticsRecord
-	WhyNote string
+	Why           []diagnosticsRecord
+	WhyNote       string
+	WhyConfigured bool
 	// Vantages is every vantage's confirmed state for this target. A
 	// disagreement is what makes REGIONAL distinct from a service outage
 	// (DESIGN.md §7.1); RegionalNote names it in words.
@@ -1925,6 +2306,10 @@ type targetView struct {
 	// empty means the panel is omitted.
 	Sources     []sourceView
 	SourcesNote string
+	// Maintenance lists active windows whose component tokens name this
+	// target. It is context beside the verdict, not a change to it.
+	Maintenance     []maintenanceRow
+	MaintenanceNote string
 }
 
 // sourceView is one provenance row in the drawer.
@@ -1986,14 +2371,7 @@ func toCorroborationRows(events []store.ExternalEvent) []targetCorroborationView
 			Feed: e.Feed, Evidence: feedEvidenceLabel(e.Feed), Kind: e.Kind,
 			Severity:  fmt.Sprintf("%.2f", e.Severity),
 			StartedAt: e.StartedAt.UTC().Format("2006-01-02 15:04"),
-		}
-		switch {
-		case e.Country != "":
-			row.Place = e.Country
-		case e.ASN > 0:
-			row.Place = fmt.Sprintf("AS%d", e.ASN)
-		default:
-			row.Place = "-"
+			Place:     corroborationPlace(e.Country, e.ASN),
 		}
 		if !e.EndedAt.IsZero() {
 			row.EndedAt = e.EndedAt.UTC().Format("2006-01-02 15:04")
@@ -2001,6 +2379,19 @@ func toCorroborationRows(events []store.ExternalEvent) []targetCorroborationView
 		out = append(out, row)
 	}
 	return out
+}
+
+// corroborationPlace is the country or ASN an external event names, or a dash
+// when it names neither. It never guesses a place from another field.
+func corroborationPlace(country string, asn int) string {
+	switch {
+	case country != "":
+		return country
+	case asn > 0:
+		return fmt.Sprintf("AS%d", asn)
+	default:
+		return "-"
+	}
 }
 
 // stripCell is one hour of the 24-hour strip. The bar is characters because the
@@ -2057,15 +2448,63 @@ func toProbeView(row store.ProbeRow) probeView {
 }
 
 func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
-	// The trace and disable actions are POSTs under the same subtree. They
-	// have their own method and CSRF checks, so they must be dispatched before
-	// the page's GET guard.
+	// The trace and disable actions are POSTs under the same subtree. The
+	// daily history CSV, state-change CSV, and recent-probes CSV are GETs on
+	// that same subtree. Each has its own method check, so they are dispatched
+	// before the page's GET guard. All of them are mounted on /targets/ and
+	// inherit that route's session gate.
 	if strings.HasSuffix(r.URL.Path, "/trace") {
 		s.handleTraceAction(w, r)
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/disable") {
 		s.handleTargetDisable(w, r)
+		return
+	}
+	// CutSuffix keeps a target whose id is the bare filename on the page.
+	// Only /targets/{id}/history.csv, /targets/{id}/hourly.csv,
+	// /targets/{id}/changes.csv, /targets/{id}/probes.csv,
+	// /targets/{id}/corroboration.csv, /targets/{id}/provider.csv,
+	// /targets/{id}/sources.csv, /targets/{id}/vantages.csv,
+	// /targets/{id}/maintenance.csv, and /targets/{id}/logs.csv are exports.
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetLogsCSVSuffix); ok {
+		s.handleTargetLogsCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetMaintenanceCSVSuffix); ok {
+		s.handleTargetMaintenanceCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHourlyCSVSuffix); ok {
+		s.handleTargetHourlyCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetHistoryCSVSuffix); ok {
+		s.handleTargetHistoryCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetStateChangesCSVSuffix); ok {
+		s.handleTargetStateChangesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetRecentProbesCSVSuffix); ok {
+		s.handleTargetRecentProbesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetCorroborationCSVSuffix); ok {
+		s.handleTargetCorroborationCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetProviderCSVSuffix); ok {
+		s.handleTargetProviderCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetSourcesCSVSuffix); ok {
+		s.handleTargetSourcesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/targets/"), targetVantagesCSVSuffix); ok {
+		s.handleTargetVantagesCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2075,280 +2514,303 @@ func (s *server) handleTarget(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.URL.Path[len("/targets/"):]
-	targets, err := s.deps.Source.Snapshot(r.Context())
+
+	// A detail page needs one target. Ask a point reader for it instead of
+	// copying the whole fleet (up to the 2000-target cap) on every visit; older
+	// sources still fall back to Snapshot inside lookupTarget.
+	t, found, err := s.lookupTarget(r.Context(), id)
 	if err != nil {
-		s.deps.Logger.Error("target snapshot failed",
-			"event", "target_snapshot_failed", "component", "http",
+		s.deps.Logger.Error("target lookup failed",
+			"event", "target_lookup_failed", "component", "http",
 			"target_id", id, "request_id", requestIDFrom(r), "error", err)
 		s.renderError(w, r, http.StatusServiceUnavailable,
 			"The target could not be read. The server log has the details for this request.")
 		return
 	}
-	for _, t := range targets {
-		if t.ID != id {
-			continue
-		}
+	if !found {
+		http.Error(w, "no such target", http.StatusNotFound)
+		return
+	}
+	view := targetView{Tile: toTile(t), Insecure: s.insecure(r)}
+	view.CSRF, _ = s.auth.csrfFrom(r)
+	view.DisableEnabled = s.deps.TargetControl != nil
+	view.TraceEnabled = s.deps.TraceEnabled && s.deps.Tracer != nil &&
+		s.deps.Resolver != nil && s.deps.TraceBudget != nil
+	vantage := s.deps.Vantage
+	if vantage == "" {
+		vantage = "local"
+	}
 
-		view := targetView{Tile: toTile(t), Insecure: s.insecure(r)}
-		view.CSRF, _ = s.auth.csrfFrom(r)
-		view.DisableEnabled = s.deps.TargetControl != nil
-		view.TraceEnabled = s.deps.TraceEnabled && s.deps.Tracer != nil &&
-			s.deps.Resolver != nil && s.deps.TraceBudget != nil
-		vantage := s.deps.Vantage
-		if vantage == "" {
-			vantage = "local"
-		}
-
-		// Every vantage's answer, so a disagreement is shown rather than called
-		// global (DESIGN.md §7.1). A failed read is a missing panel, not a
-		// missing target.
-		if s.deps.Vantages == nil {
-			view.RegionalNote = "Vantage comparison is not configured on this instance."
-		} else {
-			rows, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("vantage comparison failed",
-					"event", "vantage_comparison_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.RegionalNote = "Vantage comparison is temporarily unavailable."
-			case len(rows) == 0:
-				view.RegionalNote = "No vantage has probed this target yet."
-			default:
-				primaryDown, otherUp := false, false
-				for _, row := range rows {
-					st := state.State(row.State)
-					measurability := row.Measurability
-					if measurability == "" {
-						measurability = "ok"
-					}
-					view.Vantages = append(view.Vantages, vantageStateView{
-						ID: row.ID, Kind: row.Kind, Role: row.Role,
-						Country:   vantagegeo.Country(row.ID),
-						Continent: vantagegeo.FromVantage(row.ID),
-						State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
-						Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
-						Measurability:       measurability,
-						MeasurabilityReason: row.MeasurabilityReason,
-					})
-					if row.Role == "primary" && st == state.Down {
-						primaryDown = true
-					}
-					if row.Role != "primary" && (st == state.Up || st == state.UpReachability) {
-						otherUp = true
-					}
-				}
-				if primaryDown && otherUp {
-					view.RegionalNote = "The primary vantage cannot reach this target but another vantage can: this is a regional path problem, not a service outage."
-				}
-			}
-		}
-
-		// Where the row came from (THREAT_MODEL.md T35). The drawer shows the
-		// source and the payload hash so a poisoned list can be traced back to
-		// the input that produced it. An unwired reader omits the panel; a
-		// failed or empty read states its case rather than leaving it blank.
-		if s.deps.Provenance != nil {
-			sources, err := s.deps.Provenance.TargetSources(r.Context(), t.ID)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("target provenance failed",
-					"event", "target_provenance_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.SourcesNote = "Provenance is temporarily unavailable."
-			case len(sources) == 0:
-				view.SourcesNote = "No provenance recorded for this target; it may predate the provenance table."
-			default:
-				for _, src := range sources {
-					short := src.SHA256
-					if len(short) > 12 {
-						short = short[:12]
-					}
-					view.Sources = append(view.Sources, sourceView{
-						Source:    src.Source,
-						FetchedAt: formatTimestamp(src.FetchedAt),
-						SHA256:    src.SHA256,
-						Short:     short,
-					})
-				}
-			}
-		}
-
-		now := time.Now().UTC()
-		if s.deps.Series == nil {
-			view.StripNote = "24-hour history is not configured on this instance."
-		} else {
-			points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, "1h",
-				now.Add(-24*time.Hour), now)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("series failed",
-					"event", "series_failed", "component", "http", "target", t.Host, "error", err)
-				view.StripNote = "24-hour history is temporarily unavailable."
-			case len(points) == 0:
-				view.StripNote = "No hourly rollups yet; the fold runs every ten minutes."
-			default:
-				view.Strip = toStrip(points)
-			}
-		}
-		view.Uptime, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
-
-		view.Meta = []metaRow{
-			{"Class", displayOr(t.Class, "unknown")},
-			{"Sector", displayOr(t.Sector, "unclassified")},
-			{"Country", displayOr(t.Country, "unknown")},
-			{"Probe", displayOr(t.Probe, "http")},
-			{"Port", strconv.Itoa(t.Port)},
-			{"Tier", strconv.Itoa(t.Tier)},
-			{"Interval", fmt.Sprintf("%ds", t.IntervalS)},
-			{"ASN", asnLabel(t.ASN)},
-			{"AS name", displayOr(t.ASName, "not learned yet")},
-			{"AS country", displayOr(t.ASCountry, "not learned yet")},
-			{"Internet exchanges", displayOr(t.IXNames, "not learned yet")},
-			{"Prefix", displayOr(t.Prefix, "not learned yet")},
-			{"CDN", displayOr(t.CDN, "not learned yet")},
-			{"Certificate issuer", displayOr(t.CertIssuer, "not a TLS probe")},
-			{"Certificate expires", displayOr(formatCertExpiry(t.CertNotAfter), "not a TLS probe")},
-			{"Certificate pin", pinLabel(t.CertPinned)},
-			{"Certificate chain", chainLabel(t.CertChainLen, t.CertIntermediateSPKI)},
-			{"Leaf certificate", leafLabel(t.CertLeafFingerprint)},
-			{"DNS divergence", dnsLabel(t.DNSVerdict, t.DNSConfidence, t.DNSDetail, formatTimestamp(t.DNSAt))},
-			{"Measurability", displayOr(t.Measurability, "ok")},
-		}
-
-		// Why: the newest log lines that name this target. The state-change
-		// reasons below are the other half of the answer, and a report without
-		// both usually starts with "it went down and I do not know why".
-		if s.deps.Logs == nil {
-			view.WhyNote = "The log ring is not wired on this instance."
-		} else {
-			records := s.deps.Logs.LogRecords(slog.LevelDebug, t.Host, 50)
-			if len(records) == 0 {
-				view.WhyNote = "No recent log line names this target."
-			}
-			for i := len(records) - 1; i >= 0; i-- {
-				view.Why = append(view.Why, toDiagnosticsRecord(records[i]))
-			}
-		}
-
-		if s.deps.TargetCorroboration == nil {
-			view.CorroborationNote = "Feed corroboration is not configured on this instance."
-		} else if t.Country == "" && t.ASN == 0 {
-			view.CorroborationNote = "No country or ASN is learned yet, so there is no scope to match."
-		} else {
-			events, err := s.deps.TargetCorroboration.ScopeCorroboration(
-				r.Context(), t.Country, t.ASN, time.Now().UTC().Add(-24*time.Hour), 10)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("target corroboration failed",
-					"event", "target_corroboration_failed", "component", "http",
-					"target", t.Host, "error", err)
-				view.CorroborationNote = "Feed corroboration is temporarily unavailable."
-			case len(events) == 0:
-				view.CorroborationNote = "No feed event in this target's country or ASN in the last 24 hours."
-			default:
-				view.Corroboration = toCorroborationRows(events)
-			}
-		}
-
-		// Provider status: only when the operator declared a page. A target
-		// with no declared provider has no provider claim, so the panel is
-		// omitted rather than guessed (DESIGN.md §10.5).
-		view.StatusURL = t.StatusURL
-		providerOperational := false
-		if t.StatusURL != "" {
-			if s.deps.Provider == nil {
-				view.ProviderNote = "Provider status is not configured on this instance."
-			} else {
-				events, err := s.deps.Provider.ProviderCorroboration(
-					r.Context(), t.StatusURL, time.Now().UTC().Add(-24*time.Hour), 10)
-				switch {
-				case err != nil:
-					s.deps.Logger.Warn("provider corroboration failed",
-						"event", "provider_corroboration_failed", "component", "http",
-						"target", t.Host, "error", err)
-					view.ProviderNote = "Provider status is temporarily unavailable."
-				case len(events) == 0:
-					view.ProviderNote = "The provider's status page reports no incident in the last 24 hours."
-					providerOperational = true
-				default:
-					view.Provider = toCorroborationRows(events)
-				}
-			}
-		}
-
-		// The most interesting sentence in the product (DESIGN.md §8.4): the
-		// monitor cannot reach the target while the operator's declared status
-		// page says there is nothing wrong. That asymmetry points at the local
-		// path, a region, or a bot-wall rather than the service.
-		failing := t.State == board.StateDown || t.State == board.StateDegraded ||
-			t.State == board.StateBlocked
-		if failing && providerOperational {
-			view.Compare = fmt.Sprintf(
-				"You: %s - official status: operational -> likely you, your region, or a bot-wall.",
-				t.State.Text())
-		}
-
-		if s.deps.Changes == nil {
-			view.ChangeNote = "State history is not configured on this instance."
-		} else {
-			changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, 20)
-			switch {
-			case err != nil:
-				s.deps.Logger.Warn("state changes failed",
-					"event", "state_changes_failed", "component", "http", "target", t.Host, "error", err)
-				view.ChangeNote = "State history is temporarily unavailable."
-			case len(changes) == 0:
-				view.ChangeNote = "No state changes recorded yet."
-			default:
-				for _, c := range changes {
-					view.Changes = append(view.Changes, changeRow{
-						TS:     c.TS.UTC().Format("2006-01-02 15:04:05"),
-						From:   c.From.Text(),
-						To:     c.To.Text(),
-						Reason: c.Reason,
-					})
-				}
-			}
-		}
-
-		if s.deps.History != nil {
-			view.History = true
-
-			rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, 20)
-			if err != nil {
-				s.deps.Logger.Warn("probe history failed",
-					"event", "history_failed", "component", "http", "target", t.Host, "error", err)
-			}
+	// Every vantage's answer, so a disagreement is shown rather than called
+	// global (DESIGN.md §7.1). A failed read is a missing panel, not a
+	// missing target.
+	if s.deps.Vantages == nil {
+		view.RegionalNote = targetVantagesNotConfiguredNote
+	} else {
+		rows, err := s.deps.Vantages.TargetVantages(r.Context(), t.ID)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("vantage comparison failed",
+				"event", "vantage_comparison_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.RegionalNote = targetVantagesUnavailableNote
+		case len(rows) == 0:
+			view.RegionalNote = "No vantage has probed this target yet."
+		default:
+			primaryDown, otherUp := false, false
 			for _, row := range rows {
-				latency := "—"
-				if row.LatencyMS > 0 {
-					latency = fmt.Sprintf("%d ms", row.LatencyMS)
+				st := state.State(row.State)
+				measurability := row.Measurability
+				if measurability == "" {
+					measurability = "ok"
 				}
-				view.Probes = append(view.Probes, probeView{
-					TS:         row.TS.UTC().Format("15:04:05"),
-					State:      string(row.State),
-					Text:       row.State.Text(),
-					Glyph:      row.State.Glyph(),
-					Stage:      row.Stage,
-					ErrorClass: row.ErrorClass,
-					HTTPStatus: row.HTTPStatus,
-					Latency:    latency,
-					Confidence: row.Confidence,
-					Detail:     row.Detail,
+				view.Vantages = append(view.Vantages, vantageStateView{
+					ID: row.ID, Kind: row.Kind, Role: row.Role,
+					Country:   vantagegeo.Country(row.ID),
+					Continent: vantagegeo.FromVantage(row.ID),
+					State:     row.State, Text: st.Text(), Glyph: st.Glyph(),
+					Since: formatTimestamp(row.Since), Primary: row.Role == "primary",
+					Measurability:       measurability,
+					MeasurabilityReason: row.MeasurabilityReason,
+				})
+				if row.Role == "primary" && st == state.Down {
+					primaryDown = true
+				}
+				if row.Role != "primary" && (st == state.Up || st == state.UpReachability) {
+					otherUp = true
+				}
+			}
+			if primaryDown && otherUp {
+				view.RegionalNote = "The primary vantage cannot reach this target but another vantage can: this is a regional path problem, not a service outage."
+			}
+		}
+	}
+
+	// Where the row came from (THREAT_MODEL.md T35). The drawer shows the
+	// source and the payload hash so a poisoned list can be traced back to
+	// the input that produced it. An unwired reader omits the panel; a
+	// failed or empty read states its case rather than leaving it blank.
+	if s.deps.Provenance != nil {
+		sources, err := s.deps.Provenance.TargetSources(r.Context(), t.ID)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("target provenance failed",
+				"event", "target_provenance_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.SourcesNote = targetSourcesUnavailableNote
+		case len(sources) == 0:
+			view.SourcesNote = "No provenance recorded for this target; it may predate the provenance table."
+		default:
+			for _, src := range sources {
+				short := src.SHA256
+				if len(short) > 12 {
+					short = short[:12]
+				}
+				view.Sources = append(view.Sources, sourceView{
+					Source:    src.Source,
+					FetchedAt: formatTimestamp(src.FetchedAt),
+					SHA256:    src.SHA256,
+					Short:     short,
 				})
 			}
 		}
-
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		view.Insecure = s.insecure(r)
-		view.NoAuth = s.auth.disabled()
-		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-		_ = s.tmpl.ExecuteTemplate(w, "target.html", view)
-		return
 	}
-	http.Error(w, "no such target", http.StatusNotFound)
+
+	now := targetPageNow()
+	if s.deps.Series == nil {
+		view.StripNote = targetStripNotConfiguredNote
+	} else {
+		points, err := s.deps.Series.Series(r.Context(), t.ID, vantage, targetStripResolution,
+			now.Add(-targetStripWindow), now)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("series failed",
+				"event", "series_failed", "component", "http", "target", t.Host, "error", err)
+			view.StripNote = targetStripUnavailableNote
+		case len(points) == 0:
+			view.StripNote = targetStripEmptyNote
+		default:
+			view.Strip = toStrip(points)
+		}
+	}
+	view.Uptime, view.UptimeDays, view.UptimeNote = s.buildTargetUptime(r.Context(), t.ID, vantage, now)
+
+	// An active window is shown only when a component token names this
+	// target. A failed read is stated; a window that does not match is
+	// omitted rather than printed on every target.
+	if s.deps.Maintenance != nil {
+		windows, err := s.deps.Maintenance.MaintenanceWindows(r.Context(), targetMaintenanceLimit)
+		if err != nil {
+			s.deps.Logger.Warn("target maintenance failed",
+				"event", "target_maintenance_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.MaintenanceNote = targetMaintenanceUnavailableNote
+		} else {
+			for _, w := range targetMaintenanceWindows(windows, t, s.now()) {
+				view.Maintenance = append(view.Maintenance, maintenanceRow{
+					Window:     maintenanceWindowText(w),
+					Components: w.Components,
+					Reason:     w.Reason,
+					State:      "planned",
+				})
+			}
+		}
+	}
+
+	view.Meta = []metaRow{
+		{"Class", displayOr(t.Class, "unknown")},
+		{"Sector", displayOr(t.Sector, "unclassified")},
+		{"Country", displayOr(t.Country, "unknown")},
+		{"Probe", displayOr(t.Probe, "http")},
+		{"Port", strconv.Itoa(t.Port)},
+		{"Tier", strconv.Itoa(t.Tier)},
+		{"Interval", fmt.Sprintf("%ds", t.IntervalS)},
+		{"ASN", asnLabel(t.ASN)},
+		{"AS name", displayOr(t.ASName, "not learned yet")},
+		{"AS country", displayOr(t.ASCountry, "not learned yet")},
+		{"Internet exchanges", displayOr(t.IXNames, "not learned yet")},
+		{"Prefix", displayOr(t.Prefix, "not learned yet")},
+		{"CDN", displayOr(t.CDN, "not learned yet")},
+		{"Certificate issuer", displayOr(t.CertIssuer, "not a TLS probe")},
+		{"Certificate expires", displayOr(formatCertExpiry(t.CertNotAfter), "not a TLS probe")},
+		{"Certificate pin", pinLabel(t.CertPinned)},
+		{"Certificate chain", chainLabel(t.CertChainLen, t.CertIntermediateSPKI)},
+		{"Leaf certificate", leafLabel(t.CertLeafFingerprint)},
+		{"DNS divergence", dnsLabel(t.DNSVerdict, t.DNSConfidence, t.DNSDetail, formatTimestamp(t.DNSAt))},
+		{"Measurability", displayOr(t.Measurability, "ok")},
+	}
+
+	// Why: the newest log lines that name this target. The state-change
+	// reasons below are the other half of the answer, and a report without
+	// both usually starts with "it went down and I do not know why".
+	view.WhyConfigured = s.deps.Logs != nil
+	if s.deps.Logs == nil {
+		view.WhyNote = diagnosticsRingNotConfiguredNote
+	} else {
+		records := targetWhyRecords(s.deps.Logs, t.Host)
+		if len(records) == 0 {
+			view.WhyNote = "No recent log line names this target."
+		}
+		for _, rec := range records {
+			view.Why = append(view.Why, toDiagnosticsRecord(rec))
+		}
+	}
+
+	if s.deps.TargetCorroboration == nil {
+		view.CorroborationNote = targetCorroborationNotConfiguredNote
+	} else if t.Country == "" && t.ASN == 0 {
+		view.CorroborationNote = targetCorroborationNoScopeNote
+	} else {
+		events, err := s.deps.TargetCorroboration.ScopeCorroboration(
+			r.Context(), t.Country, t.ASN, targetPageNow().Add(-targetCorroborationWindow), targetCorroborationLimit)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("target corroboration failed",
+				"event", "target_corroboration_failed", "component", "http",
+				"target", t.Host, "error", err)
+			view.CorroborationNote = targetCorroborationUnavailableNote
+		case len(events) == 0:
+			view.CorroborationNote = targetCorroborationEmptyNote
+		default:
+			view.Corroboration = toCorroborationRows(events)
+		}
+	}
+
+	// Provider status: only when the operator declared a page. A target
+	// with no declared provider has no provider claim, so the panel is
+	// omitted rather than guessed (DESIGN.md §10.5).
+	view.StatusURL = t.StatusURL
+	providerOperational := false
+	if t.StatusURL != "" {
+		if s.deps.Provider == nil {
+			view.ProviderNote = targetProviderNotConfiguredNote
+		} else {
+			events, err := s.deps.Provider.ProviderCorroboration(
+				r.Context(), t.StatusURL, targetPageNow().Add(-targetProviderWindow), targetProviderLimit)
+			switch {
+			case err != nil:
+				s.deps.Logger.Warn("provider corroboration failed",
+					"event", "provider_corroboration_failed", "component", "http",
+					"target", t.Host, "error", err)
+				view.ProviderNote = targetProviderUnavailableNote
+			case len(events) == 0:
+				view.ProviderNote = "The provider's status page reports no incident in the last 24 hours."
+				providerOperational = true
+			default:
+				view.Provider = toCorroborationRows(events)
+			}
+		}
+	}
+
+	// The most interesting sentence in the product (DESIGN.md §8.4): the
+	// monitor cannot reach the target while the operator's declared status
+	// page says there is nothing wrong. That asymmetry points at the local
+	// path, a region, or a bot-wall rather than the service.
+	failing := t.State == board.StateDown || t.State == board.StateDegraded ||
+		t.State == board.StateBlocked
+	if failing && providerOperational {
+		view.Compare = fmt.Sprintf(
+			"You: %s - official status: operational -> likely you, your region, or a bot-wall.",
+			t.State.Text())
+	}
+
+	if s.deps.Changes == nil {
+		view.ChangeNote = stateChangesNotConfiguredNote
+	} else {
+		changes, err := s.deps.Changes.StateChanges(r.Context(), t.ID, vantage, targetStateChangesLimit)
+		switch {
+		case err != nil:
+			s.deps.Logger.Warn("state changes failed",
+				"event", "state_changes_failed", "component", "http", "target", t.Host, "error", err)
+			view.ChangeNote = stateChangesUnavailableNote
+		case len(changes) == 0:
+			view.ChangeNote = "No state changes recorded yet."
+		default:
+			for _, c := range changes {
+				view.Changes = append(view.Changes, changeRow{
+					TS:     c.TS.UTC().Format("2006-01-02 15:04:05"),
+					From:   c.From.Text(),
+					To:     c.To.Text(),
+					Reason: c.Reason,
+				})
+			}
+		}
+	}
+
+	if s.deps.History != nil {
+		view.History = true
+
+		rows, err := s.deps.History.RecentProbes(r.Context(), t.ID, vantage, targetRecentProbesLimit)
+		if err != nil {
+			s.deps.Logger.Warn("probe history failed",
+				"event", "history_failed", "component", "http", "target", t.Host, "error", err)
+		}
+		for _, row := range rows {
+			latency := "—"
+			if row.LatencyMS > 0 {
+				latency = fmt.Sprintf("%d ms", row.LatencyMS)
+			}
+			view.Probes = append(view.Probes, probeView{
+				TS:         row.TS.UTC().Format("15:04:05"),
+				State:      string(row.State),
+				Text:       row.State.Text(),
+				Glyph:      row.State.Glyph(),
+				Stage:      row.Stage,
+				ErrorClass: row.ErrorClass,
+				HTTPStatus: row.HTTPStatus,
+				Latency:    latency,
+				Confidence: row.Confidence,
+				Detail:     row.Detail,
+			})
+		}
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	view.Insecure = s.insecure(r)
+	view.NoAuth = s.auth.disabled()
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	s.renderPage(w, r, http.StatusOK, "target.html", view)
 }
 
 // --- incidents -------------------------------------------------------------
@@ -2375,10 +2837,54 @@ type maintenanceRow struct {
 type incidentListView struct {
 	// Insecure marks a plaintext browser connection so the page can say so
 	// (NETWORKING.md 7.1, THREAT_MODEL.md T8).
-	Insecure           bool
-	NoAuth             bool
-	Incidents          []incidentRow
-	MaintenanceWindows []maintenanceRow
+	Insecure              bool
+	NoAuth                bool
+	Incidents             []incidentRow
+	MaintenanceWindows    []maintenanceRow
+	RecentClosed          []incidentRow
+	RecentClosedTruncated bool
+	RecentClosedLimit     int
+	// Calendar is true when a maintenance reader is configured, so the page
+	// can link the calendar without advertising a feed that returns 503.
+	Calendar bool
+}
+
+// recentClosedLimit is how many resolved incidents the Atlas attention panel
+// shows. A browser is redirected from /incidents to that panel, so this is the
+// timeline a person actually sees. Five keeps a resolved outage on screen; the
+// Atom feed still carries the newest 50.
+const recentClosedLimit = 5
+
+// recentClosedIncidents returns closed rows newest close first, capped at
+// limit. Open rows and rows with no close time are left out. truncated is
+// true when more closed rows existed than limit. A non-positive limit returns
+// nothing. Equal close times break ties by id descending so the order does
+// not follow whatever order the list query happened to use. Close times are
+// UTC "2006-01-02 15:04", which sorts in the same order as the instants.
+func recentClosedIncidents(rows []incidentRow, limit int) (shown []incidentRow, truncated bool) {
+	if limit <= 0 {
+		return nil, false
+	}
+	closed := make([]incidentRow, 0)
+	for _, row := range rows {
+		if row.Open || row.ClosedAt == "" {
+			continue
+		}
+		closed = append(closed, row)
+	}
+	if len(closed) == 0 {
+		return nil, false
+	}
+	sort.Slice(closed, func(i, j int) bool {
+		if closed[i].ClosedAt != closed[j].ClosedAt {
+			return closed[i].ClosedAt > closed[j].ClosedAt
+		}
+		return closed[i].ID > closed[j].ID
+	})
+	if len(closed) > limit {
+		return closed[:limit], true
+	}
+	return closed, false
 }
 
 type attributionView struct {
@@ -2432,23 +2938,15 @@ type incidentTargetView struct {
 // timer for those that are down right now. An unreadable board just means no
 // timers: the ids are still listed.
 func (s *server) incidentTargets(ctx context.Context, ids []string) []incidentTargetView {
-	byID := make(map[string]board.Target)
-	if s.deps.Source != nil {
-		if snapshot, err := s.deps.Source.Snapshot(ctx); err == nil {
-			for _, t := range snapshot {
-				byID[t.ID] = t
-			}
-		}
-	}
 	now := time.Now().UTC()
-	out := make([]incidentTargetView, 0, len(ids))
-	for _, id := range ids {
-		row := incidentTargetView{ID: id, Label: id}
-		if t, ok := byID[id]; ok {
-			row.Label = t.Name + " (" + t.Host + ")"
-			row.LastUp = lastUpAge(t, now)
+	resolved := incidents.AffectedTargets(ctx, s.deps.Source, ids)
+	out := make([]incidentTargetView, 0, len(resolved))
+	for _, row := range resolved {
+		view := incidentTargetView{ID: row.ID, Label: row.Label}
+		if row.ShowTimer {
+			view.LastUp = newAge(row.LastUp, now)
 		}
-		out = append(out, row)
+		out = append(out, view)
 	}
 	return out
 }
@@ -2458,6 +2956,23 @@ type incidentTimelineView struct {
 	DateTime string
 	State    string
 	Text     string
+}
+
+// incidentTimeline builds the exact milestones the incident page renders, in
+// page order: opened, closed, and the operator annotation when recorded. The
+// shared incidents builder keeps the page, CSV export, and API in step.
+func incidentTimeline(inc store.Incident) []incidentTimelineView {
+	milestones := incidents.Timeline(inc)
+	out := make([]incidentTimelineView, 0, len(milestones))
+	for _, m := range milestones {
+		out = append(out, incidentTimelineView{
+			Time:     m.At.UTC().Format("2006-01-02 15:04"),
+			DateTime: m.At.UTC().Format(time.RFC3339),
+			State:    m.State,
+			Text:     m.Text,
+		})
+	}
+	return out
 }
 
 // corroborationView is one external event that overlapped the incident.
@@ -2495,18 +3010,20 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 		view.Incidents = append(view.Incidents, row)
 	}
+	view.RecentClosed, view.RecentClosedTruncated = recentClosedIncidents(view.Incidents, recentClosedLimit)
+	view.RecentClosedLimit = recentClosedLimit
 
 	// Planned work is context, not a second detector. A failed read is surfaced
 	// rather than showing an incident list that looks complete without it.
 	if s.deps.Maintenance != nil {
+		view.Calendar = true
 		windows, err := s.deps.Maintenance.MaintenanceWindows(ctx, 8)
 		if err != nil {
 			return incidentListView{}, err
 		}
 		for _, w := range windows {
 			row := maintenanceRow{
-				Window: w.StartsAt.UTC().Format("2006-01-02 15:04") + " – " +
-					w.EndsAt.UTC().Format("2006-01-02 15:04"),
+				Window:     maintenanceWindowText(w),
 				Components: w.Components,
 				Reason:     w.Reason,
 				State:      "planned",
@@ -2518,6 +3035,61 @@ func (s *server) buildIncidentsData(ctx context.Context) (incidentListView, erro
 		}
 	}
 	return view, nil
+}
+
+func maintenanceWindowText(w store.MaintenanceWindow) string {
+	return w.StartsAt.UTC().Format("2006-01-02 15:04") + " – " +
+		w.EndsAt.UTC().Format("2006-01-02 15:04")
+}
+
+// maintenanceActive reports a window that covers now and has not been marked
+// complete. The end instant is exclusive, so a window that has just ended is
+// no longer context for the current page.
+func maintenanceActive(w store.MaintenanceWindow, now time.Time) bool {
+	if !w.CompletedAt.IsZero() {
+		return false
+	}
+	now = now.UTC()
+	return !now.Before(w.StartsAt.UTC()) && now.Before(w.EndsAt.UTC())
+}
+
+// maintenanceMatchesTarget reports whether an operator's component list names
+// this target. Tokens are comma-separated and matched whole, case-insensitively.
+// A bare token equals the target id, host, sector, class, or CDN. A key=value
+// token names one of those fields. A substring is not a match: "banking" does
+// not select sector "financial/banking". An empty token matches nothing, so a
+// blank list is not applied to the whole fleet.
+func maintenanceMatchesTarget(components string, t board.Target) bool {
+	fields := map[string]string{
+		"id":     t.ID,
+		"host":   t.Host,
+		"sector": t.Sector,
+		"class":  t.Class,
+		"cdn":    t.CDN,
+	}
+	for _, raw := range strings.Split(components, ",") {
+		token := strings.TrimSpace(raw)
+		if token == "" {
+			continue
+		}
+		if key, value, ok := strings.Cut(token, "="); ok {
+			key = strings.ToLower(strings.TrimSpace(key))
+			value = strings.TrimSpace(value)
+			if value == "" {
+				continue
+			}
+			if got, known := fields[key]; known && strings.EqualFold(got, value) {
+				return true
+			}
+			continue
+		}
+		for _, got := range fields {
+			if got != "" && strings.EqualFold(got, token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
@@ -2541,12 +3113,32 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "incidents.html", view)
+	s.renderPage(w, r, http.StatusOK, "incidents.html", view)
 }
 
 func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/annotate") {
 		s.handleIncidentAnnotate(w, r)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentProbesCSVSuffix); ok {
+		s.handleIncidentProbesCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentAttributionCSVSuffix); ok {
+		s.handleIncidentAttributionCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentCorroborationCSVSuffix); ok {
+		s.handleIncidentCorroborationCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentTargetsCSVSuffix); ok {
+		s.handleIncidentTargetsCSV(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/incidents/"), incidentTimelineCSVSuffix); ok {
+		s.handleIncidentTimelineCSV(w, r, id)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -2582,19 +3174,12 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		ID:       inc.ID, Headline: inc.Headline, Scope: inc.Scope, ScopeValue: inc.ScopeValue,
 		OpenedAt:   inc.OpenedAt.UTC().Format("2006-01-02 15:04"),
 		Confidence: inc.Confidence, Closed: !inc.ClosedAt.IsZero(),
-		Targets: s.incidentTargets(r.Context(), targets),
+		Targets:  s.incidentTargets(r.Context(), targets),
+		Timeline: incidentTimeline(inc),
 	}
-	view.Timeline = append(view.Timeline, incidentTimelineView{
-		Time: view.OpenedAt, DateTime: inc.OpenedAt.UTC().Format(time.RFC3339),
-		State: "open", Text: "Incident opened",
-	})
 	if !inc.ClosedAt.IsZero() {
 		view.ClosedAt = inc.ClosedAt.UTC().Format("2006-01-02 15:04")
 		view.ClosedReason = inc.ClosedReason
-		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.ClosedAt, DateTime: inc.ClosedAt.UTC().Format(time.RFC3339),
-			State: "closed", Text: "Incident closed",
-		})
 	}
 	for _, a := range attrs {
 		view.Attribution = append(view.Attribution, attributionView{
@@ -2606,9 +3191,9 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.deps.Corroboration == nil {
-		view.CorroborationNote = "Feed corroboration is not configured on this instance."
+		view.CorroborationNote = incidentCorroborationNotConfiguredNote
 	} else {
-		events, err := s.deps.Corroboration.Corroboration(r.Context(), inc, time.Now().UTC(), 20)
+		events, err := s.deps.Corroboration.Corroboration(r.Context(), inc, time.Now().UTC(), incidentCorroborationLimit)
 		switch {
 		case err != nil:
 			// The incident is the page; a failed corroboration query is a
@@ -2616,7 +3201,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 			s.deps.Logger.Warn("corroboration failed",
 				"event", "corroboration_failed", "component", "http",
 				"incident_id", inc.ID, "error", err)
-			view.CorroborationNote = "Feed corroboration is temporarily unavailable."
+			view.CorroborationNote = incidentCorroborationUnavailableNote
 		case len(events) == 0:
 			view.CorroborationNote = "No feed event overlapped this incident."
 		default:
@@ -2625,14 +3210,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 					Feed: e.Feed, Evidence: feedEvidenceLabel(e.Feed), Kind: e.Kind,
 					Severity:  fmt.Sprintf("%.2f", e.Severity),
 					StartedAt: e.StartedAt.UTC().Format("2006-01-02 15:04"),
-				}
-				switch {
-				case e.Country != "":
-					row.Place = e.Country
-				case e.ASN > 0:
-					row.Place = fmt.Sprintf("AS%d", e.ASN)
-				default:
-					row.Place = "-"
+					Place:     corroborationPlace(e.Country, e.ASN),
 				}
 				if !e.EndedAt.IsZero() {
 					row.EndedAt = e.EndedAt.UTC().Format("2006-01-02 15:04")
@@ -2646,15 +3224,15 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	// this panel still answers "what did it look like" after the raw 72-hour
 	// window is gone (SCHEMA.md §5).
 	if s.deps.IncidentProbes == nil {
-		view.ArchiveNote = "The probe archive is not configured on this instance."
+		view.ArchiveNote = incidentProbesNotConfiguredNote
 	} else {
-		rows, err := s.deps.IncidentProbes.IncidentProbes(r.Context(), inc.ID, 40)
+		rows, err := s.deps.IncidentProbes.IncidentProbes(r.Context(), inc.ID, incidentArchiveProbeLimit)
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("incident probes failed",
 				"event", "incident_probes_failed", "component", "http",
 				"incident_id", inc.ID, "error", err)
-			view.ArchiveNote = "Archived probes are temporarily unavailable."
+			view.ArchiveNote = incidentProbesUnavailableNote
 		case len(rows) == 0:
 			view.ArchiveNote = "No probes were pinned around this incident. The archive starts with the next one; the raw probes are pruned after 72 hours."
 		default:
@@ -2667,10 +3245,6 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	view.Annotation = inc.Annotation
 	if !inc.AnnotatedAt.IsZero() {
 		view.AnnotatedAt = inc.AnnotatedAt.UTC().Format("2006-01-02 15:04")
-		view.Timeline = append(view.Timeline, incidentTimelineView{
-			Time: view.AnnotatedAt, DateTime: inc.AnnotatedAt.UTC().Format(time.RFC3339),
-			State: "annotation", Text: "Operator annotation recorded",
-		})
 	}
 	csrf, _ := s.auth.csrfFrom(r)
 	view.CSRF = csrf
@@ -2681,7 +3255,7 @@ func (s *server) handleIncident(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "incident.html", view)
+	s.renderPage(w, r, http.StatusOK, "incident.html", view)
 }
 
 // handleIncidentAnnotate stores the operator's ground truth from the incident
@@ -2767,6 +3341,7 @@ type feedStateView struct {
 	LastErr             string
 	ConsecutiveFailures int
 	Stale               bool
+	Status              string
 }
 
 type feedEventView struct {
@@ -2833,6 +3408,7 @@ type coverageView struct {
 	Stale         []staleRow
 	Trend         []trendRow
 	TrendNote     string
+	TrendCSVHref  string
 }
 
 // concentrationView is the network-spread block from DESIGN.md §10.6. The
@@ -2967,6 +3543,7 @@ func (s *server) buildCoverageData(ctx context.Context) (coverageView, error) {
 	if s.deps.CoverageTrend == nil {
 		view.TrendNote = "Coverage history is not configured on this instance."
 	} else {
+		view.TrendCSVHref = "/coverage/history.csv?scope=global&days=14"
 		points, err := s.deps.CoverageTrend.CoverageHistory(ctx, "global", "", 14)
 		if err != nil {
 			s.deps.Logger.Warn("coverage history failed",
@@ -3004,14 +3581,7 @@ func (s *server) handleCoverage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	var rendered bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&rendered, "coverage.html", view); err != nil {
-		s.deps.Logger.Error("coverage template failed",
-			"event", "template_failed", "component", "http", "template", "coverage.html", "error", err)
-		http.Error(w, "coverage unavailable", http.StatusInternalServerError)
-		return
-	}
-	_, _ = w.Write(rendered.Bytes())
+	s.renderPage(w, r, http.StatusOK, "coverage.html", view)
 }
 
 // --- world -----------------------------------------------------------------
@@ -3253,17 +3823,11 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		return worldView{}, err
 	}
 
-	// Keep indexes into the one shared snapshot. Copying every target into a
-	// country slice repeated a large drawer struct across the whole fleet.
-	byCountry := make(map[string][]int)
 	unplaced := 0
-	for i, t := range targets {
-		code := strings.ToUpper(strings.TrimSpace(t.Country))
-		if code == "" {
+	for _, t := range targets {
+		if strings.TrimSpace(t.Country) == "" {
 			unplaced++
-			continue
 		}
-		byCountry[code] = append(byCountry[code], i)
 	}
 
 	// The projection reuses the same name convention as /hubs. A malformed
@@ -3322,63 +3886,32 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 		}
 	}
 
-	for code, members := range byCountry {
-		counts := make(map[board.State]int)
-		worst := board.StateUp
-		healthy := true
-		for _, i := range members {
-			t := targets[i]
-			counts[t.State]++
-			if board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
-			if t.State != board.StateUp && t.State != board.StateUpReachability {
-				healthy = false
-			}
-		}
-
+	for _, summary := range board.SummarizeCountries(targets, overlay, levels) {
 		row := countryView{
-			Code:     code,
-			Count:    len(members),
-			Worst:    worst.Text(),
-			WorstCls: worst.CSSClass(),
-			Glyph:    worst.Glyph(),
-			Healthy:  healthy,
-			Flag:     flagCode(code),
-			Href:     "/?group=country&country=" + url.QueryEscape(code),
+			Code:         summary.Code,
+			Count:        summary.Count,
+			Worst:        summary.Worst.Text(),
+			WorstCls:     summary.Worst.CSSClass(),
+			Glyph:        summary.Worst.Glyph(),
+			Healthy:      summary.Healthy,
+			Flag:         flagCode(summary.Code),
+			Href:         "/?group=country&country=" + url.QueryEscape(summary.Code),
+			Feed:         summary.Feed,
+			FeedSeverity: summary.FeedSeverity,
+			FeedLevel:    summary.FeedLevel,
+			FeedLevelSrc: summary.FeedLevelSrc,
+			FeedLevelRaw: summary.FeedLevelRaw,
 		}
-		for _, st := range []board.State{
-			board.StateDown, board.StateDegraded, board.StateBlocked,
-			board.StateUnknown, board.StateConfigError, board.StateUnmeasurable,
-			board.StateUpReachability, board.StateUp,
-		} {
-			if n := counts[st]; n > 0 {
+		for _, st := range board.WorldStates {
+			if n := summary.Counts[st]; n > 0 {
 				row.Counts = append(row.Counts, countView{
 					State: string(st), Label: st.Text(), Glyph: st.Glyph(),
 					Class: st.CSSClass(), Count: n,
 				})
 			}
 		}
-		if event, ok := overlay[code]; ok {
-			row.Feed = event.Feed + " " + event.Kind
-			row.FeedSeverity = fmt.Sprintf("%.2f", event.Severity)
-		}
-		if level, ok := levels[code]; ok {
-			row.FeedLevel = fmt.Sprintf("%.2f", level.Level)
-			row.FeedLevelSrc = level.Source
-			row.FeedLevelRaw = formatCountryScore(level.Score)
-		}
 		view.Countries = append(view.Countries, row)
 	}
-
-	sort.SliceStable(view.Countries, func(i, j int) bool {
-		ri, rj := board.SeverityRank(worstStateFromClass(view.Countries[i].WorstCls)),
-			board.SeverityRank(worstStateFromClass(view.Countries[j].WorstCls))
-		if ri != rj {
-			return ri < rj
-		}
-		return view.Countries[i].Code < view.Countries[j].Code
-	})
 
 	// The projection is a second presentation of the rows above, not a second
 	// source of truth. A country without a public geographic centre is counted
@@ -3409,17 +3942,20 @@ func (s *server) buildWorldData(ctx context.Context) (worldView, error) {
 			view.HubUnmapped++
 			continue
 		}
-		worst := board.StateUp
+		cityTargets := make([]board.Target, 0, len(members))
 		for _, i := range members {
-			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
+			cityTargets = append(cityTargets, targets[i])
 		}
-		title := fmt.Sprintf("%s hub label anchor — %d endpoint(s), worst %s. Approximate city-centre coordinate; endpoint hosting location is not measured.",
-			label, len(members), worst.Text())
+		score := scoreHubCity(cityTargets)
+		title := fmt.Sprintf("%s hub label anchor — %d endpoint(s), worst %s",
+			label, len(members), score.text())
+		if score.Note != "" {
+			title += "; " + score.Note
+		}
+		title += ". Approximate city-centre coordinate; endpoint hosting location is not measured."
 		view.HubPoints = append(view.HubPoints, worldHubPoint{
 			Label: label, X: pos[0], Y: pos[1],
-			WorstCls: worst.CSSClass(), Worst: worst.Text(), Glyph: worst.Glyph(),
+			WorstCls: score.Worst.CSSClass(), Worst: score.text(), Glyph: score.Worst.Glyph(),
 			Count: len(members), Href: "/hubs", Title: title,
 		})
 	}
@@ -3457,23 +3993,14 @@ func (s *server) handleWorld(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "world.html", view)
+	s.renderPage(w, r, http.StatusOK, "world.html", view)
 }
 
 // formatCountryScore keeps IODA's unbounded magnitude legible on a small tile.
 // The raw value is not a percentage, so it is shown with a magnitude suffix
 // beside the normalised relative level rather than as a fake 0-1 fraction.
 func formatCountryScore(v float64) string {
-	switch {
-	case v >= 1e9:
-		return fmt.Sprintf("%.1fB", v/1e9)
-	case v >= 1e6:
-		return fmt.Sprintf("%.1fM", v/1e6)
-	case v >= 1e3:
-		return fmt.Sprintf("%.1fK", v/1e3)
-	default:
-		return fmt.Sprintf("%.0f", v)
-	}
+	return board.FormatCountryScore(v)
 }
 
 // worstStateFromClass reverses the CSS class a country tile carries. It keeps
@@ -3505,39 +4032,28 @@ type hubsView struct {
 	// endpoints in that city. The geometry and hover data reuse /map.
 	Sectors []*mapSector
 	Tiles   []*mapTile
+	// ProblemSectors and HealthySectors are the same city blocks split by
+	// whether any endpoint is not up. The atlas keeps problems expanded and
+	// folds the healthy tail behind one phone-only disclosure; /hubs continues
+	// to use Sectors so its approved layout does not change.
+	ProblemSectors []*mapSector
+	HealthySectors []*mapSector
 	// USPoints are the same city aggregates placed on the Albers projection.
 	// MapUnmapped counts hub labels with no published city-centre anchor.
 	USPoints    []hubUSPoint
 	MapUnmapped int
 	Other       int
 	Note        string
+	// endpoints is the flattened city-then-endpoint order the CSV export
+	// writes. It is filled from the same sorted blocks as the treemap so the
+	// page and the file cannot disagree.
+	endpoints []hubEndpointRow
 }
 
-// parseHubName reads the naming convention without a schema change. The state
-// must be a two-letter uppercase code, so a malformed name is reported rather
-// than silently grouped under a guessed city.
+// parseHubName reads the naming convention through the shared board parser so
+// the web view and API cannot disagree about placement.
 func parseHubName(name string) (city, state, site string, ok bool) {
-	comma := strings.Index(name, ", ")
-	if comma <= 0 {
-		return "", "", "", false
-	}
-	rest := name[comma+2:]
-	marker := " hub — "
-	idx := strings.Index(rest, marker)
-	if idx != 2 {
-		return "", "", "", false
-	}
-	state = rest[:idx]
-	for _, r := range state {
-		if r < 'A' || r > 'Z' {
-			return "", "", "", false
-		}
-	}
-	city, site = name[:comma], rest[idx+len(marker):]
-	if city == "" || site == "" {
-		return "", "", "", false
-	}
-	return city, state, site, true
+	return board.ParseHubName(name)
 }
 
 // hubAnchorID is the stable fragment id shared by the projection marker and the
@@ -3557,6 +4073,32 @@ func hubAnchorID(cityState string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// hubCityScore is the state a city marker may claim. A bot challenge, an
+// unmeasurable path, and a target that has never been up stay on their own
+// tiles: none of them is a city outage, so they do not paint the marker while
+// another endpoint can be judged (ROADMAP §7, issue #115).
+type hubCityScore struct {
+	Worst board.State
+	// Label overrides Worst.Text when the only evidence is a bot challenge.
+	// The stored state stays blocked; the city should not read as a bare block.
+	Label string
+	Note  string
+}
+
+func (s hubCityScore) text() string {
+	if s.Label != "" {
+		return s.Label
+	}
+	return s.Worst.Text()
+}
+
+// scoreHubCity delegates to the shared board scorer so the view and API use
+// one exclusion rule.
+func scoreHubCity(targets []board.Target) hubCityScore {
+	score := board.ScoreHubCity(targets)
+	return hubCityScore{Worst: score.Worst, Label: score.Label, Note: score.Note}
 }
 
 // hubMapTile turns one hub endpoint into the same tile contract the health map
@@ -3602,60 +4144,32 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 		return hubsView{}, err
 	}
 
-	byHub := make(map[string][]int)
-	other := 0
-	for i, t := range targets {
-		if t.Sector != "us/hub" {
-			continue
-		}
-		city, state, _, ok := parseHubName(t.Name)
-		if !ok {
-			other++
-			continue
-		}
-		byHub[city+", "+state] = append(byHub[city+", "+state], i)
-	}
-
 	now := time.Now()
-	view := hubsView{Version: s.deps.Version, Other: other}
+	result := board.BuildHubs(targets, now)
+	view := hubsView{Version: s.deps.Version, Other: result.Malformed}
+	rowsByCity := make(map[string][]hubEndpointRow, len(result.Cities))
 
-	for _, members := range byHub {
-		city, state, _, _ := parseHubName(targets[members[0]].Name)
-		cityState := city + ", " + state
-		worst := board.StateUp
-		for _, i := range members {
-			if t := targets[i]; board.SeverityRank(t.State) < board.SeverityRank(worst) {
-				worst = t.State
-			}
-		}
+	for _, city := range result.Cities {
+		cityState := city.Label
+		score := hubCityScore{Worst: city.Score.Worst, Label: city.Score.Label, Note: city.Score.Note}
+		worst := score.Worst
 		sec := &mapSector{
-			Label: cityState, City: city, State: state,
+			Label: cityState, City: city.City, State: city.State,
 			Anchor: hubAnchorID(cityState),
-			Count:  len(members), Color: tileStateColor(worst),
+			Count:  len(city.Endpoints), Color: tileStateColor(worst),
 			Order: board.SeverityRank(worst),
-			Worst: worst.Text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
-			StateFlag: stateFlag(state),
+			Worst: score.text(), WorstCls: worst.CSSClass(), Glyph: worst.Glyph(),
+			ScoreNote: score.Note,
+			StateFlag: stateFlag(city.State),
 			// The board's sector grouping is the closest existing drill-down:
 			// there is no city column in schema 25, so no fake filter is added.
 			Href: "/?group=sector",
 		}
 
-		// Sort indexes, not a second copy of the target structs.
-		sites := append([]int(nil), members...)
-		sort.SliceStable(sites, func(i, j int) bool {
-			ti, tj := targets[sites[i]], targets[sites[j]]
-			ri, rj := board.SeverityRank(ti.State), board.SeverityRank(tj.State)
-			if ri != rj {
-				return ri < rj
-			}
-			return ti.Name < tj.Name
-		})
-		for _, i := range sites {
-			t := targets[i]
-			_, _, site, ok := parseHubName(t.Name)
-			if !ok {
-				site = t.Name
-			}
+		rows := make([]hubEndpointRow, 0, len(city.Endpoints))
+		for _, ep := range city.Endpoints {
+			t := ep.Target
+			site := ep.Row.Site
 			reason := t.ErrorClass
 			if reason == "" {
 				reason = t.Stage
@@ -3669,18 +4183,26 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 			sec.Tiles = append(sec.Tiles, tile)
 			sec.Up += tile.Up
 			sec.Down += tile.Down
+			rows = append(rows, hubEndpointRow{
+				City: ep.Row.City, State: ep.Row.State, Site: ep.Row.Site, ID: ep.Row.ID, Host: ep.Row.Host,
+				StateLabel: ep.Row.StateLabel, Stage: ep.Row.Stage, ErrorClass: ep.Row.ErrorClass,
+			})
 		}
+		rowsByCity[cityState] = rows
 		// The projection is the same city aggregate in a geographic frame.
 		// Only labels with a published approximate city-centre anchor are
 		// placed; the rest are counted and reported rather than guessed.
 		if anchor, ok := hubUSProjection[cityState]; ok {
-			title := fmt.Sprintf("%s — %d endpoint(s), worst %s", cityState, len(members), worst.Text())
+			title := fmt.Sprintf("%s — %d endpoint(s), worst %s", cityState, len(city.Endpoints), score.text())
+			if score.Note != "" {
+				title += "; " + score.Note
+			}
 			title += "; approximate city centre, endpoint hosting location is not measured"
 			view.USPoints = append(view.USPoints, hubUSPoint{
-				Label: cityState, City: city, State: state,
+				Label: cityState, City: city.City, State: city.State,
 				X: anchor[0], Y: anchor[1],
-				WorstCls: worst.CSSClass(), Worst: worst.Text(), Glyph: worst.Glyph(),
-				Count: len(members), Order: board.SeverityRank(worst),
+				WorstCls: worst.CSSClass(), Worst: score.text(), Glyph: worst.Glyph(),
+				Count: len(city.Endpoints), Order: board.SeverityRank(worst),
 				Href:  "#hub-" + hubAnchorID(cityState),
 				Title: title,
 			})
@@ -3715,16 +4237,37 @@ func (s *server) buildHubsData(ctx context.Context) (hubsView, error) {
 	layoutMap(view.Sectors)
 	for _, sec := range view.Sectors {
 		view.Tiles = append(view.Tiles, sec.Tiles...)
+		view.endpoints = append(view.endpoints, rowsByCity[sec.Label]...)
+		// The phone atlas keeps problem cities expanded and folds the healthy
+		// tail behind one disclosure. /hubs keeps reading Sectors, so its
+		// approved layout and ordering do not change.
+		if hubSectorHasProblem(sec) {
+			view.ProblemSectors = append(view.ProblemSectors, sec)
+		} else {
+			view.HealthySectors = append(view.HealthySectors, sec)
+		}
 	}
 
 	switch {
-	case len(view.Sectors) == 0 && other == 0:
+	case len(view.Sectors) == 0 && result.Malformed == 0:
 		view.Note = "No us/hub targets are configured."
-	case other > 0:
-		view.Note = fmt.Sprintf("%d us/hub target(s) do not follow the city/state name convention and are not placed.", other)
+	case result.Malformed > 0:
+		view.Note = fmt.Sprintf("%d us/hub target(s) do not follow the city/state name convention and are not placed.", result.Malformed)
 	}
 
 	return view, nil
+}
+
+// hubSectorHasProblem reports whether any endpoint in the city is not up. A
+// blocked, unmeasurable, never-up, degraded, or down endpoint all count: the
+// phone view keeps those cities expanded so a problem is never folded away.
+func hubSectorHasProblem(sec *mapSector) bool {
+	for _, tile := range sec.Tiles {
+		if tile.State != string(board.StateUp) && tile.State != string(board.StateUpReachability) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleHubs renders the hub view shared with the atlas.
@@ -3749,7 +4292,7 @@ func (s *server) handleHubs(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "hubs.html", view)
+	s.renderPage(w, r, http.StatusOK, "hubs.html", view)
 }
 
 // --- corridors -------------------------------------------------------------
@@ -3773,6 +4316,9 @@ type corridorsView struct {
 	MapPoints   []corridorMapPoint
 	MapLines    []corridorMapLine
 	MapUnmapped int
+	// readErr records the first corridor read failure so the CSV export can
+	// answer 503 while the page keeps its stated note and any current sample.
+	readErr error
 }
 
 // corridorMapPoint is one label anchor shared by one or more corridors.
@@ -3809,13 +4355,17 @@ type corridorRow struct {
 	// Name is the readable operator label pair; ID stays visible underneath.
 	Name string
 	// Path is the configured endpoint pair when config supplies it, otherwise
-	// the label pair. Hover text explains which one is the measurement.
+	// the label pair. Hover text names both anchors in full.
 	Path      string
 	IDTitle   string
 	PathTitle string
-	RTT       string
-	Baseline  string
-	Spark     string
+	// Vantage is the effective sampler ("Direct from monitor" or "Tor exit US")
+	// and VantageTitle carries the series key for hover text.
+	Vantage      string
+	VantageTitle string
+	RTT          string
+	Baseline     string
+	Spark        string
 	// Band marks each spark bucket against the six-hour baseline: · inside,
 	// ▲ above, ▼ below (DESIGN.md §10.4).
 	Band      string
@@ -3832,10 +4382,9 @@ type corridorRow struct {
 }
 
 // corridorDisplay turns a configured corridor into a readable name, the real
-// endpoint pair, and two hover explanations. Endpoints come from config; From
-// and To stay labelled as operator text, never as measured locations
-// (DESIGN.md §9). Without endpoints the page falls back to the labels instead
-// of guessing a host.
+// anchor pair, and two hover explanations. Endpoint order is near then far: the
+// first sits in the From city and the second in the To city. Without endpoints
+// the page falls back to the labels instead of guessing a host.
 func corridorDisplay(id, from, to string, endpoints []string) (name, path, idTitle, pathTitle string) {
 	from = strings.TrimSpace(from)
 	to = strings.TrimSpace(to)
@@ -3848,22 +4397,31 @@ func corridorDisplay(id, from, to string, endpoints []string) (name, path, idTit
 
 	if len(endpoints) == 0 {
 		idTitle = fmt.Sprintf("Configured corridor id %s. Path labels: %s. Endpoint hosts are not available on this instance.", id, labels)
-		pathTitle = fmt.Sprintf("Operator path labels: %s. Endpoint hosts are the measurement; labels are approximate because CDNs anycast.", labels)
+		pathTitle = fmt.Sprintf("Configured path labels: %s. Endpoint hosts are the measurement.", labels)
 		return name, path, idTitle, pathTitle
 	}
 
 	hosts := make([]string, 0, len(endpoints))
 	for _, endpoint := range endpoints {
-		hosts = append(hosts, corridorEndpointHost(endpoint))
+		hosts = append(hosts, corridorEndpointLabel(endpoint))
 	}
 	path = strings.Join(hosts, " → ")
 	idTitle = fmt.Sprintf("Configured corridor id %s. Path labels: %s. Endpoints: %s.", id, labels, strings.Join(endpoints, " and "))
-	labelNote := fmt.Sprintf("%s and %s are operator path labels, not measured locations; CDNs anycast.", from, to)
-	if from == "" || to == "" {
-		labelNote = "These are operator path labels, not measured locations; CDNs anycast."
+	order := "near"
+	if len(endpoints) > 1 {
+		order = fmt.Sprintf("near %s, far %s", endpoints[0], endpoints[1])
 	}
-	pathTitle = fmt.Sprintf("Configured endpoints: %s. %s", strings.Join(endpoints, " → "), labelNote)
+	pathTitle = fmt.Sprintf("Configured endpoints (%s). Endpoint order is meaningful: the first is the near anchor in the From city and the second is the far anchor in the To city.", order)
 	return name, path, idTitle, pathTitle
+}
+
+// corridorEndpointLabel drops the :443 suffix and the RIPE Atlas anchor
+// suffix so the path column reads as a host pair. The full host:port string
+// stays in hover text.
+func corridorEndpointLabel(endpoint string) string {
+	host := corridorEndpointHost(endpoint)
+	host = strings.TrimSuffix(host, ".anchors.atlas.ripe.net")
+	return host
 }
 
 // corridorEndpointHost drops the :443 suffix from a configured endpoint so the
@@ -3963,30 +4521,74 @@ func buildCorridorMap(view *corridorsView, endpoints map[string][]string) {
 func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) {
 	view := corridorsView{Version: s.deps.Version}
 
+	var plans map[string]corridor.Plan
+	if s.deps.CorridorPlans != nil {
+		plans = s.deps.CorridorPlans.CorridorPlans(ctx)
+	}
+
+	vantageFor := func(id string) (string, string) {
+		plan, ok := plans[id]
+		if !ok || plan.Vantage == "" {
+			return "Direct from monitor", "Vantage direct; series key unavailable."
+		}
+		if plan.Vantage == "direct" {
+			return "Direct from monitor", "Vantage direct. Series " + plan.Series + "."
+		}
+		cc := strings.TrimPrefix(plan.Vantage, "tor:")
+		return "Tor exit " + cc, "Vantage " + plan.Vantage + ". Series " + plan.Series + "."
+	}
+
 	var endpoints map[string][]string
 	if s.deps.CorridorEndpoints != nil {
 		endpoints = s.deps.CorridorEndpoints.CorridorEndpoints(ctx)
+	}
+	if plans != nil {
+		if endpoints == nil {
+			endpoints = make(map[string][]string, len(plans))
+		}
+		for id, plan := range plans {
+			if len(plan.Endpoints) > 0 {
+				endpoints[id] = append([]string(nil), plan.Endpoints...)
+			}
+		}
 	}
 
 	if s.deps.Corridors == nil {
 		view.Note = "Corridors are not configured on this instance."
 	} else {
-		statuses, err := s.deps.Corridors.CorridorStatus(ctx)
+		var statuses []store.CorridorStatus
+		var err error
+		if plans != nil {
+			statuses, err = s.deps.Corridors.CorridorStatus(ctx, corridorSeriesMap(plans))
+		} else {
+			statuses, err = s.deps.Corridors.CorridorStatus(ctx)
+		}
 		switch {
 		case err != nil:
 			s.deps.Logger.Warn("corridor page failed",
 				"event", "corridor_page_failed", "component", "http", "error", err)
 			view.Note = "Corridors are temporarily unavailable."
+			view.readErr = err
 		case len(statuses) == 0:
 			view.Note = "No corridors are configured. Add a `corridors:` section to the target file."
 		default:
-			series, seriesErr := s.deps.Corridors.CorridorSeries(
-				ctx, time.Now().UTC().Add(-24*time.Hour))
+			var series map[string][]store.CorridorSample
+			var seriesErr error
+			seriesAvailable := true
+			if plans != nil {
+				series, seriesErr = s.deps.Corridors.CorridorSeries(
+					ctx, time.Now().UTC().Add(-24*time.Hour), corridorSeriesMap(plans))
+			} else {
+				series, seriesErr = s.deps.Corridors.CorridorSeries(
+					ctx, time.Now().UTC().Add(-24*time.Hour))
+			}
 			if seriesErr != nil {
 				s.deps.Logger.Warn("corridor series failed",
 					"event", "corridor_series_failed", "component", "http", "error", seriesErr)
 				view.SeriesNote = "24-hour shapes are temporarily unavailable."
+				view.readErr = seriesErr
 				series = nil
+				seriesAvailable = false
 			}
 
 			for _, status := range statuses {
@@ -3995,11 +4597,16 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 				name, path, idTitle, pathTitle := corridorDisplay(
 					status.Corridor.ID, status.Corridor.From, status.Corridor.To,
 					endpoints[status.Corridor.ID])
+				vantage, vantageTitle := vantageFor(status.Corridor.ID)
+				if status.Latest != nil && status.Latest.Vantage != "" {
+					vantage, vantageTitle = corridorVantageLabel(status.Latest.Vantage, status.Latest.Series)
+				}
 				row := corridorRow{
 					ID:   status.Corridor.ID,
 					From: status.Corridor.From, To: status.Corridor.To,
 					Name: name, Path: path,
 					IDTitle: idTitle, PathTitle: pathTitle,
+					Vantage: vantage, VantageTitle: vantageTitle,
 					State: "waiting for a sample", StateCls: "state-unknown",
 					RTT: "-", Baseline: baselineOf(samples), Spark: spark, Band: band,
 					Loss: "-", LossBar: lossBarOf(0),
@@ -4015,6 +4622,10 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 					} else {
 						row.State = "no reply"
 						row.StateCls = "state-down"
+					}
+					if seriesAvailable && len(samples) < corridorBaselineMinSamples {
+						row.State = "collecting baseline"
+						row.StateCls = "state-unknown"
 					}
 				}
 				if status.Open != nil {
@@ -4033,6 +4644,24 @@ func (s *server) buildCorridorsData(ctx context.Context) (corridorsView, error) 
 	buildCorridorMap(&view, endpoints)
 
 	return view, nil
+}
+
+// corridorSeriesMap reduces resolved plans to the series key each corridor's
+// history must match.
+func corridorSeriesMap(plans map[string]corridor.Plan) map[string]string {
+	out := make(map[string]string, len(plans))
+	for id, plan := range plans {
+		out[id] = plan.Series
+	}
+	return out
+}
+
+// corridorVantageLabel turns a stored vantage into the UI's plain wording.
+func corridorVantageLabel(vantage, series string) (string, string) {
+	if vantage == "" || vantage == "direct" {
+		return "Direct from monitor", "Vantage direct. Series " + series + "."
+	}
+	return "Tor exit " + strings.TrimPrefix(vantage, "tor:"), "Vantage " + vantage + ". Series " + series + "."
 }
 
 // handleCorridors renders the corridor view shared with the atlas.
@@ -4055,7 +4684,7 @@ func (s *server) handleCorridors(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "corridors.html", view)
+	s.renderPage(w, r, http.StatusOK, "corridors.html", view)
 }
 
 // diagnosticsView is the in-app logging inspection page (LOGGING.md §9). The
@@ -4139,7 +4768,7 @@ func (s *server) handleIHI(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "ihi.html", view)
+	s.renderPage(w, r, http.StatusOK, "ihi.html", view)
 }
 
 // buildDiagnosticsView assembles the log-ring summary. The atlas shows the
@@ -4148,7 +4777,7 @@ func (s *server) buildDiagnosticsView() diagnosticsView {
 	view := diagnosticsView{Version: s.deps.Version}
 
 	if s.deps.Logs == nil {
-		view.Note = "The log ring is not wired on this instance."
+		view.Note = diagnosticsRingNotConfiguredNote
 	} else {
 		d := s.deps.Logs.Diagnostics()
 		view.Stats = []metaRow{
@@ -4171,14 +4800,14 @@ func (s *server) buildDiagnosticsView() diagnosticsView {
 			})
 		}
 
-		records := s.deps.Logs.LogRecords(slog.LevelDebug, "", 100)
+		records := diagnosticsRingRecords(s.deps.Logs)
 		if len(records) == 0 {
 			view.RecordsNote = "The ring holds no records at debug or above."
 		}
 		// Newest first: the line that explains the failure is almost always the
 		// last one written.
-		for i := len(records) - 1; i >= 0; i-- {
-			view.Records = append(view.Records, toDiagnosticsRecord(records[i]))
+		for _, rec := range records {
+			view.Records = append(view.Records, toDiagnosticsRecord(rec))
 		}
 	}
 
@@ -4198,7 +4827,38 @@ func (s *server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "diagnostics.html", view)
+	s.renderPage(w, r, http.StatusOK, "diagnostics.html", view)
+}
+
+// buildFeedStateRows turns stored feed health into the rows the feeds page and
+// the status CSV both render. Staleness is computed on read; a feed that has
+// never succeeded is stale, a stale feed hides a later error label, and a fresh
+// last error is labelled error rather than ok.
+func buildFeedStateRows(states []store.FeedState, now time.Time) []feedStateView {
+	const staleAfter = 30 * time.Minute
+	rows := make([]feedStateView, 0, len(states))
+	for _, st := range states {
+		row := feedStateView{Feed: st.Feed, LastErr: st.LastErr, ConsecutiveFailures: st.ConsecutiveFailures}
+		if !st.LastOKAt.IsZero() {
+			row.LastOKAt = st.LastOKAt.UTC().Format(time.RFC3339)
+			row.Stale = now.Sub(st.LastOKAt) > staleAfter
+		} else {
+			row.Stale = true
+		}
+		if !st.NextPollAt.IsZero() {
+			row.NextPollAt = st.NextPollAt.UTC().Format(time.RFC3339)
+		}
+		switch {
+		case row.Stale:
+			row.Status = "stale"
+		case row.LastErr != "":
+			row.Status = "error"
+		default:
+			row.Status = "ok"
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // buildFeedsData assembles feed state and bounded recent events. The atlas
@@ -4220,22 +4880,7 @@ func (s *server) buildFeedsData(ctx context.Context, limit int) (feedsView, erro
 		events = ev
 	}
 
-	now := time.Now().UTC()
-	staleAfter := 30 * time.Minute
-	rows := make([]feedStateView, 0, len(states))
-	for _, st := range states {
-		row := feedStateView{Feed: st.Feed, LastErr: st.LastErr, ConsecutiveFailures: st.ConsecutiveFailures}
-		if !st.LastOKAt.IsZero() {
-			row.LastOKAt = st.LastOKAt.UTC().Format(time.RFC3339)
-			row.Stale = now.Sub(st.LastOKAt) > staleAfter
-		} else {
-			row.Stale = true
-		}
-		if !st.NextPollAt.IsZero() {
-			row.NextPollAt = st.NextPollAt.UTC().Format(time.RFC3339)
-		}
-		rows = append(rows, row)
-	}
+	rows := buildFeedStateRows(states, time.Now().UTC())
 
 	eventRows := make([]feedEventView, 0, len(events))
 	for _, e := range events {
@@ -4262,17 +4907,10 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			http.Error(w, "invalid limit", http.StatusBadRequest)
-			return
-		}
-		if n > 200 {
-			n = 200
-		}
-		limit = n
+	limit, err := parseFeedsLimit(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	view, err := s.buildFeedsData(r.Context(), limit)
 	if err != nil {
@@ -4292,7 +4930,7 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 	view.Insecure = s.insecure(r)
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.tmpl.ExecuteTemplate(w, "feeds.html", view)
+	s.renderPage(w, r, http.StatusOK, "feeds.html", view)
 }
 
 // buildMapData assembles the health treemap. /map and the atlas hero use the
@@ -4477,7 +5115,7 @@ func (s *server) handleMap(w http.ResponseWriter, r *http.Request) {
 	view.NoAuth = s.auth.disabled()
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "map.html", view)
+	s.renderPage(w, r, http.StatusOK, "map.html", view)
 }
 
 const healthTopN = 8
@@ -4824,20 +5462,11 @@ func scopeSelector(scope logging.Scope) string {
 // toDiagnosticsRecord flattens one ring record for display. Attributes are
 // sorted so the same line always renders the same way.
 func toDiagnosticsRecord(rec logging.Record) diagnosticsRecord {
-	keys := make([]string, 0, len(rec.Attrs))
-	for key := range rec.Attrs {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, key := range keys {
-		parts = append(parts, key+"="+rec.Attrs[key])
-	}
 	return diagnosticsRecord{
 		Time:    rec.Time.UTC().Format("15:04:05.000"),
 		Level:   rec.LevelName,
 		Message: rec.Message,
-		Attrs:   strings.Join(parts, " "),
+		Attrs:   formatDiagnosticsAttrs(rec.Attrs),
 	}
 }
 
@@ -4898,6 +5527,10 @@ func rollupSpark(points []store.Rollup) string {
 // corridorBaselineWindow is the six-hour window the corridor detection rule
 // compares against (DESIGN.md §9).
 const corridorBaselineWindow = 6 * time.Hour
+
+// corridorBaselineMinSamples is the sample count below which the page says the
+// corridor is still collecting a baseline rather than calling it normal.
+const corridorBaselineMinSamples = 8
 
 // sparkColumns is how many buckets a corridor shape may draw.
 const sparkColumns = 24
@@ -5096,18 +5729,38 @@ type stateEvent struct {
 	Quarantined bool   `json:"quarantined,omitempty"`
 }
 
-// stateEventFor is the one wire shape for a tile's state, used by both the
+// stateEventFrom is the one wire shape for a tile's state, used by both the
 // connect snapshot and every delta so the client has a single parser.
-func stateEventFor(t board.Target) stateEvent {
+func stateEventFrom(host, name string, st board.State, sinceAt time.Time, quarantined bool) stateEvent {
 	since := ""
-	if !t.Since.IsZero() {
-		since = t.Since.UTC().Format("15:04 MST")
+	if !sinceAt.IsZero() {
+		since = sinceAt.UTC().Format("15:04 MST")
 	}
 	return stateEvent{
-		Target: t.Host, Name: t.Name, State: string(t.State),
-		Text: t.State.Text(), Glyph: t.State.Glyph(),
-		Class: t.State.CSSClass(), Since: since, Quarantined: neverUp(t),
+		Target: host, Name: name, State: string(st),
+		Text: st.Text(), Glyph: st.Glyph(),
+		Class: st.CSSClass(), Since: since, Quarantined: quarantined,
 	}
+}
+
+// stateEventForState adapts the light StateSource read to that wire shape.
+func stateEventForState(t board.StateTarget) stateEvent {
+	return stateEventFrom(t.Host, t.Name, t.State, t.Since, t.Quarantined())
+}
+
+// changedStateIDs returns the sorted IDs whose state differs from the previous
+// snapshot, appending to dst so a long-lived stream can reuse its buffer. Only
+// the changed IDs are sorted: an agent batch that moves one target must not
+// build and sort an ID slice for the whole fleet once per connected stream.
+func changedStateIDs(dst []string, prev, current map[string]board.StateTarget) []string {
+	for id, t := range current {
+		if before, seen := prev[id]; seen && before.State == t.State {
+			continue
+		}
+		dst = append(dst, id)
+	}
+	sort.Strings(dst)
+	return dst
 }
 
 // snapshotEvent is the one full state a connection receives, immediately after
@@ -5187,9 +5840,9 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// visible. Taking it after the flush lets a change that lands between the
 	// client reading "retry:" and this snapshot be folded into the baseline and
 	// never sent: a lost wake-up, not a slow one.
-	var last map[string]board.Target
+	var last map[string]board.StateTarget
 	if watcher != nil {
-		last = s.stateMap(r.Context())
+		last = s.stateSnapshot(r.Context())
 	}
 
 	h := w.Header()
@@ -5221,7 +5874,7 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(ids)
 	events := make([]stateEvent, 0, len(ids))
 	for _, id := range ids {
-		events = append(events, stateEventFor(last[id]))
+		events = append(events, stateEventForState(last[id]))
 	}
 	if data, err := json.Marshal(snapshotEvent{Targets: events}); err == nil {
 		if _, err := fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", data); err != nil {
@@ -5232,6 +5885,11 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+
+	// Reused across deltas on this connection. One agent batch usually moves a
+	// handful of targets, so the buffer stays small; only a fleet-wide change
+	// ever grows it.
+	changed := make([]string, 0, 16)
 
 	for {
 		select {
@@ -5278,19 +5936,10 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			flusher.Flush()
 		case <-ch:
-			current := s.stateMap(r.Context())
-			ids := make([]string, 0, len(current))
-			for id := range current {
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-
-			for _, id := range ids {
-				t := current[id]
-				if prev, seen := last[id]; seen && prev.State == t.State {
-					continue
-				}
-				data, err := json.Marshal(stateEventFor(t))
+			current := s.stateSnapshot(r.Context())
+			changed = changedStateIDs(changed[:0], last, current)
+			for _, id := range changed {
+				data, err := json.Marshal(stateEventForState(current[id]))
 				if err != nil {
 					continue
 				}
@@ -5304,8 +5953,20 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// defaultUIHeartbeat is how often a watcher-less UI event stream writes a
+// comment so proxies do not idle-close the connection. Production leaves
+// Deps.HeartbeatInterval unset and keeps this cadence.
+const defaultUIHeartbeat = 15 * time.Second
+
+// heartbeatOnly keeps a watcher-less UI stream open. handleEvents has already
+// written the retry preamble. There is no board to diff, so the connection
+// carries only comment heartbeats until the request is cancelled.
 func (s *server) heartbeatOnly(w http.ResponseWriter, r *http.Request, flusher http.Flusher) {
-	ticker := time.NewTicker(15 * time.Second)
+	interval := s.deps.HeartbeatInterval
+	if interval <= 0 {
+		interval = defaultUIHeartbeat
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -5350,14 +6011,32 @@ func (s *server) insecure(r *http.Request) bool {
 	return true
 }
 
-func (s *server) stateMap(ctx context.Context) map[string]board.Target {
+// stateSnapshot is the live-delta read. A Source that implements
+// board.StateSource answers with the narrow state projection; any other source
+// falls back to the full board so a custom implementation keeps working.
+func (s *server) stateSnapshot(ctx context.Context) map[string]board.StateTarget {
+	if src, ok := s.deps.Source.(board.StateSource); ok {
+		rows, err := src.StateSnapshot(ctx)
+		if err != nil {
+			return map[string]board.StateTarget{}
+		}
+		out := make(map[string]board.StateTarget, len(rows))
+		for _, t := range rows {
+			out[t.ID] = t
+		}
+		return out
+	}
+
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
-		return map[string]board.Target{}
+		return map[string]board.StateTarget{}
 	}
-	out := make(map[string]board.Target, len(targets))
+	out := make(map[string]board.StateTarget, len(targets))
 	for _, t := range targets {
-		out[t.ID] = t
+		out[t.ID] = board.StateTarget{
+			ID: t.ID, Host: t.Host, Name: t.Name, State: t.State,
+			Since: t.Since, LastUp: t.LastUp, Probed: t.Stage != "",
+		}
 	}
 	return out
 }

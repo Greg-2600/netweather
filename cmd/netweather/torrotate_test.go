@@ -45,7 +45,7 @@ func TestParseTorRotationDefaults(t *testing.T) {
 	if !on {
 		t.Fatal("rotation should be the default when Tor is on and nothing else is pinned")
 	}
-	want := []string{"US", "DE", "NL", "JP", "SG", "AU", "BR"}
+	want := []string{"US", "DE", "NL", "JP", "SG", "AU", "ZA"}
 	if !reflect.DeepEqual(cfg.Countries, want) {
 		t.Fatalf("countries = %v, want %v", cfg.Countries, want)
 	}
@@ -449,6 +449,52 @@ func TestTorRotorPinsVerifiesEnsuresThenSteps(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("step called %d times, want exactly one full pass", calls)
+	}
+}
+
+func TestTorRotorSamplesCorridorsAfterVerificationBeforeStep(t *testing.T) {
+	logger, _ := newRotorTestLogger()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var events []string
+	current := ""
+	step := fakeRotorStep(func(context.Context) (int, error) {
+		events = append(events, "step:"+current)
+		cancel()
+		return 1, nil
+	})
+
+	r := &torRotor{
+		members: []torMember{{cc: "ZA", id: "tor-za", step: step}},
+		pin: func(_ context.Context, cc string) error {
+			current = cc
+			events = append(events, "pin:"+cc)
+			return nil
+		},
+		verify: func(_ context.Context, cc string) error {
+			events = append(events, "verify:"+cc)
+			return nil
+		},
+		ensure: func(_ context.Context, id string) error {
+			events = append(events, "ensure:"+id)
+			return nil
+		},
+		corridors: func(_ context.Context, cc string) {
+			events = append(events, "corridors:"+cc)
+			if current != "ZA" {
+				t.Fatalf("corridors ran while %q was pinned", current)
+			}
+		},
+		sleep:  func(context.Context, time.Duration) error { return nil },
+		now:    time.Now,
+		logger: logger,
+	}
+	r.Run(ctx)
+
+	want := []string{"pin:ZA", "verify:ZA", "ensure:tor-za", "corridors:ZA", "step:ZA"}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("events = %v, want %v", events, want)
 	}
 }
 

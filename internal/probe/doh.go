@@ -30,17 +30,27 @@ type DoH struct {
 	UserAgent string
 }
 
+// noDoHRedirect keeps a DoH query on the endpoint the operator configured.
+func noDoHRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+// fallbackDoHClient is the zero-value fallback. http.DefaultClient has no
+// overall deadline and follows redirects, so a forgotten client could hang a
+// probe indefinitely or move the DNS query to a different host. This client
+// carries the same limits NewDoH installs.
+var fallbackDoHClient = &http.Client{
+	Timeout:       DefaultTimeout,
+	CheckRedirect: noDoHRedirect,
+}
+
 // NewDoH builds the production instrument through the guarded dialer, so the
 // endpoint cannot resolve to a private address and the port allowlist applies.
 func NewDoH(dialer *netx.Dialer) *DoH {
 	return NewDoHWithClient(&http.Client{
-		Transport: Transport(dialer),
-		Timeout:   DefaultTimeout,
-		// A DoH endpoint does not redirect. Following one could move the query
-		// to a host the operator did not configure.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		Transport:     Transport(dialer),
+		Timeout:       DefaultTimeout,
+		CheckRedirect: noDoHRedirect,
 	})
 }
 
@@ -50,9 +60,7 @@ func NewDoH(dialer *netx.Dialer) *DoH {
 // follower.
 func NewDoHWithClient(client *http.Client) *DoH {
 	if client != nil && client.CheckRedirect == nil {
-		client.CheckRedirect = func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}
+		client.CheckRedirect = noDoHRedirect
 	}
 	return &DoH{Client: client, MaxBytes: DefaultDoHMaxBytes}
 }
@@ -188,7 +196,7 @@ func (d *DoH) do(ctx context.Context, endpoint, qname string, wtype dnsmessage.T
 
 func (d *DoH) client() *http.Client {
 	if d.Client == nil {
-		return http.DefaultClient
+		return fallbackDoHClient
 	}
 	return d.Client
 }

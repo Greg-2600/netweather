@@ -77,8 +77,11 @@ func TestCSPCoversEveryBrowserResponse(t *testing.T) {
 		}
 		_ = body(t, resp)
 		wantPath := want
-		if path == "/" {
+		switch path {
+		case "/":
 			wantPath = "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		case "/icon/1.svg":
+			wantPath = "default-src 'none'"
 		}
 		if got := resp.Header.Get("Content-Security-Policy"); got != wantPath {
 			t.Errorf("%s CSP = %q, want %q", path, got, wantPath)

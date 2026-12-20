@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ import (
 
 	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
+	"github.com/Greg-2600/netweather/internal/httpzip"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/selfcheck"
@@ -75,6 +78,11 @@ type ProbeReader interface {
 	Series(ctx context.Context, targetID, vantageID, resolution string, from, to time.Time) ([]store.Rollup, error)
 }
 
+// StateChanges supplies a target's confirmed transition history.
+type StateChanges interface {
+	StateChanges(ctx context.Context, targetID, vantageID string, limit int) ([]store.StateChange, error)
+}
+
 // IncidentReader is the read side of the incident log.
 type IncidentReader interface {
 	Incidents(ctx context.Context, openOnly bool, limit int) ([]store.Incident, error)
@@ -101,10 +109,29 @@ type CorroborationReader interface {
 	Corroboration(ctx context.Context, inc store.Incident, now time.Time, limit int) ([]store.ExternalEvent, error)
 }
 
+// TargetCorroborationReader returns external feed events for a target's
+// learned country or ASN. It is a scope match, not a provider match.
+type TargetCorroborationReader interface {
+	ScopeCorroboration(ctx context.Context, country string, asn int, since time.Time, limit int) ([]store.ExternalEvent, error)
+}
+
+// TargetProviderReader returns events from a target's declared status page.
+type TargetProviderReader interface {
+	ProviderCorroboration(ctx context.Context, statusURL string, since time.Time, limit int) ([]store.ExternalEvent, error)
+}
+
 // CorridorReader returns the corridor list with each corridor's latest sample
-// and open event (DESIGN.md §9).
+// and open event (DESIGN.md §9), and the bounded sample series behind a
+// corridor's 24-hour sparkline.
 type CorridorReader interface {
-	CorridorStatus(ctx context.Context) ([]store.CorridorStatus, error)
+	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
+	CorridorSeries(ctx context.Context, since time.Time, current ...map[string]string) (map[string][]store.CorridorSample, error)
+}
+
+// CorridorPlanReader supplies the resolved endpoint order and vantage behind a
+// corridor, so the API can report near/far and the current series.
+type CorridorPlanReader interface {
+	CorridorPlans(ctx context.Context) map[string]corridor.Plan
 }
 
 // IHIReader computes the Internet Health Index (DESIGN.md §11). Nil disables
@@ -209,6 +236,17 @@ type FeedReader interface {
 	ExternalEvents(ctx context.Context, limit int) ([]store.ExternalEvent, error)
 }
 
+// CountryEvents supplies the world view's one-event-per-country feed overlay.
+type CountryEvents interface {
+	RecentCountryEvents(ctx context.Context, since time.Time) (map[string]store.ExternalEvent, error)
+}
+
+// CountryLevels supplies the bounded per-country level snapshot for the world
+// view. The API reads the stored map, never the upstream feed.
+type CountryLevels interface {
+	CountryLevels(ctx context.Context) (map[string]store.CountryLevel, error)
+}
+
 // DebugScopes is the time-boxed verbose-logging registry.
 type DebugScopes interface {
 	Add(sc logging.Scope, ttl time.Duration) (logging.Scope, error)
@@ -216,11 +254,30 @@ type DebugScopes interface {
 	List() []logging.Scope
 }
 
+// SeriesBatchReader reads one resolution for many targets in a single query.
+// It backs the sector and country group daily history endpoints so their read
+// is one batch query rather than one per member.
+type SeriesBatchReader interface {
+	SeriesForTargets(ctx context.Context, targetIDs []string, vantageID, resolution string, from, to time.Time) (map[string][]store.Rollup, error)
+}
+
+// LogRing is the read side of the in-memory log ring. The concrete
+// *logging.Ring satisfies it; tests can substitute a failing reader.
+type LogRing interface {
+	Query(minLevel slog.Level, contains string, limit int) []logging.Record
+	Snapshot() []logging.Record
+	Subscribe() (<-chan logging.Record, func())
+	Len() int
+	Capacity() int
+}
+
 // Deps is everything the HTTP layer needs. It is deliberately small: the API
 // reads state, it does not own it.
 type Deps struct {
-	Logger    *slog.Logger
-	Ring      *logging.Ring
+	Logger *slog.Logger
+	// Ring is the in-memory log ring. A typed nil ring is treated as unset so
+	// callers passing a nil *logging.Ring do not look configured.
+	Ring      LogRing
 	Version   string
 	Commit    string
 	StartedAt time.Time
@@ -248,6 +305,12 @@ type Deps struct {
 	ProbeRecorder ProbeRecorder
 	// Probes reads recent observations for one target. Nil disables the route.
 	Probes ProbeReader
+	// SeriesBatch reads daily history for many targets. Nil disables the
+	// sector and country group history routes.
+	SeriesBatch SeriesBatchReader
+	// Changes reads a target's confirmed transitions. Nil disables the
+	// target changes route.
+	Changes StateChanges
 	// Incidents reads the incident log. Nil disables the routes.
 	Incidents IncidentReader
 	// IncidentProbes reads the pinned probes around an incident. Nil means the
@@ -256,9 +319,18 @@ type Deps struct {
 	// Corroboration reads external feed events for an incident. Nil omits the
 	// section rather than pretending no earlier event existed.
 	Corroboration CorroborationReader
+	// TargetCorroboration reads external feed events for a target's country or
+	// ASN. Nil disables the target corroboration route.
+	TargetCorroboration TargetCorroborationReader
+	// Provider reads events from a target's declared status page. Nil disables
+	// the target provider-status route.
+	Provider TargetProviderReader
 	// Corridors reads the corridor status for the API and the UI. Nil disables
 	// the route rather than showing an empty corridor list.
 	Corridors CorridorReader
+	// CorridorPlans names the near/far anchors and effective vantage. Nil keeps
+	// the row to id/from/to and the sample's own fields.
+	CorridorPlans CorridorPlanReader
 	// IHI computes the Internet Health Index. Nil disables the route.
 	IHI IHIReader
 	// Verdict computes the one global verdict for the board's meta. Nil omits
@@ -297,6 +369,12 @@ type Deps struct {
 	Exporter Exporter
 	// Feeds reads external corroboration. Nil disables the route.
 	Feeds FeedReader
+	// CountryEvents supplies the world view's feed overlay. Nil leaves rows
+	// without feed evidence rather than failing the world read.
+	CountryEvents CountryEvents
+	// CountryLevels supplies the world view's bounded level snapshot. Nil
+	// leaves rows without a level rather than failing the world read.
+	CountryLevels CountryLevels
 	// Debug manages time-boxed verbose logging. Nil disables the routes.
 	Debug DebugScopes
 	// Tracer runs on-demand traceroute. Nil disables the trace action.
@@ -356,6 +434,9 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
+	if rv := reflect.ValueOf(deps.Ring); deps.Ring != nil && rv.Kind() == reflect.Pointer && rv.IsNil() {
+		deps.Ring = nil
+	}
 	if deps.StartedAt.IsZero() {
 		deps.StartedAt = time.Now()
 	}
@@ -391,6 +472,8 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("/api/v1/board", onlyGET(s.handleBoard))
+	apiMux.HandleFunc("/api/v1/hubs", onlyGET(s.handleHubs))
+	apiMux.HandleFunc("/api/v1/world", onlyGET(s.handleWorld))
 	apiMux.HandleFunc("/api/v1/targets", onlyGET(s.handleTargets))
 	apiMux.HandleFunc("/api/v1/control", onlyGET(s.handleControl))
 	apiMux.HandleFunc("/api/v1/pause", onlyPOST(s.handlePause))
@@ -399,16 +482,20 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	apiMux.HandleFunc("/api/v1/logs", onlyGET(s.handleLogs))
 	apiMux.HandleFunc("/api/v1/targets/", s.handleTargetSubtree)
 	apiMux.HandleFunc("/api/v1/scopes/", onlyGET(s.handleScope))
+	apiMux.HandleFunc("/api/v1/sectors/", onlyGET(s.handleGroupHistoryAPI))
+	apiMux.HandleFunc("/api/v1/countries/", onlyGET(s.handleGroupHistoryAPI))
 	apiMux.HandleFunc("/api/v1/vantages/", s.handleVantageSubtree)
 	apiMux.HandleFunc("/api/v1/anomalies", onlyGET(s.handleAnomalies))
 	apiMux.HandleFunc("/api/v1/coverage", onlyGET(s.handleCoverage))
 	apiMux.HandleFunc("/api/v1/coverage/history", onlyGET(s.handleCoverageHistory))
 	apiMux.HandleFunc("/api/v1/corridors", onlyGET(s.handleCorridors))
+	apiMux.HandleFunc("/api/v1/corridors/", s.handleCorridorSubtree)
 	apiMux.HandleFunc("/api/v1/ihi", onlyGET(s.handleIHI))
 	apiMux.HandleFunc("/api/v1/selfcheck", onlyGET(s.handleSelfCheck))
 	apiMux.HandleFunc("/api/v1/export", onlyGET(s.handleExport))
 	apiMux.HandleFunc("/api/v1/events", onlyGET(s.handleEvents))
 	apiMux.HandleFunc("/api/v1/feeds", onlyGET(s.handleFeeds))
+	apiMux.HandleFunc("/api/v1/feeds/status", onlyGET(s.handleFeedStatus))
 	apiMux.HandleFunc("/api/v1/debug/scopes", s.handleDebugScopes)
 	apiMux.HandleFunc("/api/v1/debug/scopes/", s.handleDebugScopeByID)
 	apiMux.HandleFunc("/api/v1/incidents", onlyGET(s.handleIncidents))
@@ -424,7 +511,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 
 	root := http.NewServeMux()
 	root.HandleFunc("/healthz", onlyGET(s.handleHealthz))
-	root.Handle("/api/", withRateLimit(limiter, withBearerAuth(cfg.Token, withCompression(withIdempotency(s.idempotency, apiMux)))))
+	root.Handle("/api/", withRateLimit(limiter, withBearerAuth(cfg.Token, httpzip.WithCompression(withIdempotency(s.idempotency, apiMux)))))
 	if deps.Metrics != nil {
 		// Aggregate metrics still describe the operator's fleet, so they get the
 		// same credential as the API.
@@ -483,8 +570,8 @@ type healthResponse struct {
 }
 
 func (s *server) handleHealthz(w http.ResponseWriter, r *http.Request) {
-	// When the store exists, a failed read must return 503 here. Until then the
-	// process being able to answer is the whole check.
+	// This is liveness only: it does not read the store and returns 200 whenever
+	// the process can answer. Store-backed endpoints report store failures.
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:  "ok",
 		Version: s.deps.Version,
@@ -544,6 +631,7 @@ func (s *server) capabilitiesFor() []string {
 	add(d.Control != nil, "control")
 	add(d.Probes != nil, "probes")
 	add(d.Probes != nil, "series")
+	add(d.Probes != nil, "target_history")
 	add(d.Incidents != nil, "incidents")
 	add(d.Annotator != nil, "annotations")
 	add(d.Maintenance != nil, "maintenance_windows")
@@ -708,6 +796,9 @@ func (s *server) handleTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "state", "class", "sector", "country") {
+		return
+	}
 	q := r.URL.Query()
 	stateFilter := strings.ToLower(strings.TrimSpace(q.Get("state")))
 	if stateFilter != "" && !validState(stateFilter) {
@@ -942,6 +1033,11 @@ func (s *server) handleVantageSubtree(w http.ResponseWriter, r *http.Request) {
 // vantage must already be registered (EnsureVantage at startup or via config);
 // an unknown vantage is rejected rather than silently created, so a typo in
 // an agent token cannot mint a new vantage.
+//
+// The body must be one JSON object with Content-Type application/json
+// (parameters such as charset are allowed). Unknown fields and trailing data
+// are rejected before any probe is recorded. A configured signing secret is
+// checked against the raw body bytes before that parse.
 func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, vantage string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -952,6 +1048,10 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 	if s.deps.ProbeRecorder == nil {
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable,
 			"probe recording is not configured")
+		return
+	}
+
+	if !requireJSONContentType(w, r) {
 		return
 	}
 
@@ -968,6 +1068,8 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 	}
 	// Signed batches: when a shared secret is configured, the agent must sign
 	// the raw body with HMAC-SHA256 and send it as X-Netweather-Signature.
+	// This runs before JSON validation so a bad signature is rejected even
+	// when the bytes are not a single object, and the MAC covers those bytes.
 	if secret := os.Getenv("NETWEATHER_VANTAGE_SIGNING_SECRET"); secret != "" {
 		sig := r.Header.Get("X-Netweather-Signature")
 		mac := hmac.New(sha256.New, []byte(secret))
@@ -993,7 +1095,13 @@ func (s *server) handleVantageReport(w http.ResponseWriter, r *http.Request, van
 		Probes []store.Probe `json:"probes"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(&batch); err != nil {
+		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
+			"the request body is not a valid probe batch")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
 			"the request body is not a valid probe batch")
 		return
@@ -1060,6 +1168,24 @@ func (s *server) handleTargetProbes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.serveSeries(w, r, id)
+	case "history":
+		s.serveTargetHistory(w, r, id)
+	case "hourly":
+		s.serveTargetHourly(w, r, id)
+	case "changes":
+		s.serveTargetChanges(w, r, id)
+	case "maintenance":
+		s.serveTargetMaintenance(w, r, id)
+	case "corroboration":
+		s.serveTargetCorroboration(w, r, id)
+	case "provider":
+		s.serveTargetProvider(w, r, id)
+	case "logs":
+		s.serveTargetLogs(w, r, id)
+	case "sources":
+		s.serveTargetSources(w, r, id)
+	case "vantages":
+		s.serveTargetVantages(w, r, id)
 	default:
 		writeError(w, r, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
@@ -1154,6 +1280,9 @@ func (s *server) serveProbes(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 20, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -1317,13 +1446,23 @@ func (s *server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit", "open", "cursor") {
+		return
+	}
 	q := r.URL.Query()
 	limit, err := parseLimit(q.Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
 		return
 	}
-	openOnly := q.Get("open") == "true"
+	var openOnly bool
+	if rawOpen := q.Get("open"); rawOpen != "" {
+		if rawOpen != "true" && rawOpen != "false" {
+			writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, "open must be true or false")
+			return
+		}
+		openOnly = rawOpen == "true"
+	}
 
 	var before time.Time
 	var beforeID string
@@ -1387,6 +1526,26 @@ func (s *server) handleIncidentSubtree(w http.ResponseWriter, r *http.Request) {
 		s.handleIncidentAnnotation(w, r)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/timeline") {
+		onlyGET(s.handleIncidentTimeline)(w, r)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/attribution") {
+		onlyGET(s.handleIncidentAttribution)(w, r)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/probes") {
+		onlyGET(s.handleIncidentProbes)(w, r)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/corroboration") {
+		onlyGET(s.handleIncidentCorroboration)(w, r)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/targets") {
+		onlyGET(s.handleIncidentTargets)(w, r)
+		return
+	}
 	onlyGET(s.handleIncidentByID)(w, r)
 }
 
@@ -1407,9 +1566,7 @@ func (s *server) handleIncidentAnnotation(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "annotation is not configured")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
-			"Content-Type must be application/json")
+	if !requireJSONContentType(w, r) {
 		return
 	}
 
@@ -1564,6 +1721,9 @@ func (s *server) serveSeries(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "resolution", "from", "to") {
+		return
+	}
 	q := r.URL.Query()
 	resolution := q.Get("resolution")
 	if resolution == "" {
@@ -1684,6 +1844,9 @@ func (s *server) handleScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "value") {
+		return
+	}
 	value := strings.TrimSpace(r.URL.Query().Get("value"))
 	if scope != "global" && value == "" {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, "value is required for this scope")
@@ -1788,6 +1951,9 @@ func (s *server) handleAnomalies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -1996,6 +2162,9 @@ func (s *server) handleCoverageHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "scope", "value", "days") {
+		return
+	}
 	q := r.URL.Query()
 	scope := strings.TrimSpace(q.Get("scope"))
 	if scope == "" {
@@ -2065,6 +2234,15 @@ var exportHeader = []string{
 	"error_class", "http_status", "latency_ms", "confidence", "detail",
 }
 
+// exportStatusTrailer is the machine-detectable completion signal for a
+// streaming export (docs/API.md §6.16). It is sent as an HTTP trailer because
+// the status line and headers are already committed before the first row.
+const (
+	exportStatusTrailer    = "X-Netweather-Export-Status"
+	exportStatusComplete   = "complete"
+	exportStatusIncomplete = "incomplete"
+)
+
 // handleExport streams observations for a time range as CSV or JSONL. Nothing
 // is buffered: the store calls back one row at a time.
 func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
@@ -2073,6 +2251,9 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "format", "from", "to") {
+		return
+	}
 	q := r.URL.Query()
 	format := q.Get("format")
 	if format == "" {
@@ -2116,15 +2297,30 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 
 	switch format {
 	case "csv":
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="netweather-probes.csv"`)
-		w.WriteHeader(http.StatusOK)
+		s.streamExportCSV(w, r, from, to)
+	case "jsonl":
+		s.streamExportJSONL(w, r, from, to)
+	}
+}
 
-		cw := csv.NewWriter(w)
-		if err := cw.Write(exportHeader); err != nil {
-			return
-		}
-		err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+func (s *server) streamExportCSV(w http.ResponseWriter, r *http.Request, from, to time.Time) {
+	startExport(w, "text/csv; charset=utf-8", `attachment; filename="netweather-probes.csv"`)
+	if err := r.Context().Err(); err != nil {
+		s.finishExport(w, r, err)
+		return
+	}
+
+	cw := csv.NewWriter(w)
+	err := cw.Write(exportHeader)
+	if err == nil {
+		cw.Flush()
+		err = cw.Error()
+	}
+	if err == nil {
+		err = s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
 			if err := cw.Write(exportRow(row)); err != nil {
 				return err
 			}
@@ -2133,25 +2329,60 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request) {
 			return cw.Error()
 		})
 		cw.Flush()
-		if err != nil {
-			s.deps.Logger.Warn("export failed mid-stream",
-				"event", "export_failed", "component", "http", "error", err)
-		}
-
-	case "jsonl":
-		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="netweather-probes.jsonl"`)
-		w.WriteHeader(http.StatusOK)
-
-		enc := json.NewEncoder(w)
-		err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
-			return enc.Encode(exportObject(row))
-		})
-		if err != nil {
-			s.deps.Logger.Warn("export failed mid-stream",
-				"event", "export_failed", "component", "http", "error", err)
+		if err == nil {
+			err = cw.Error()
 		}
 	}
+	if err == nil {
+		err = r.Context().Err()
+	}
+	s.finishExport(w, r, err)
+}
+
+func (s *server) streamExportJSONL(w http.ResponseWriter, r *http.Request, from, to time.Time) {
+	startExport(w, "application/x-ndjson; charset=utf-8", `attachment; filename="netweather-probes.jsonl"`)
+	if err := r.Context().Err(); err != nil {
+		s.finishExport(w, r, err)
+		return
+	}
+
+	enc := json.NewEncoder(w)
+	err := s.deps.Exporter.ExportProbes(r.Context(), from, to, func(row store.ExportRow) error {
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		return enc.Encode(exportObject(row))
+	})
+	if err == nil {
+		err = r.Context().Err()
+	}
+	s.finishExport(w, r, err)
+}
+
+// startExport declares the status trailer and commits the response headers.
+// Flushing here makes the trailer reliable even when the exporter fails before
+// the first row and a middleware would otherwise delay WriteHeader.
+func startExport(w http.ResponseWriter, contentType, disposition string) {
+	h := w.Header()
+	h.Set("Trailer", exportStatusTrailer)
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", disposition)
+	w.WriteHeader(http.StatusOK)
+	_ = http.NewResponseController(w).Flush()
+}
+
+func (s *server) finishExport(w http.ResponseWriter, r *http.Request, err error) {
+	if err == nil {
+		w.Header().Set(exportStatusTrailer, exportStatusComplete)
+		return
+	}
+	w.Header().Set(exportStatusTrailer, exportStatusIncomplete)
+	s.deps.Logger.Warn("export failed mid-stream",
+		"event", "export_failed",
+		"component", "http",
+		"request_id", requestIDFrom(r),
+		"error", err,
+	)
 }
 
 func exportRow(row store.ExportRow) []string {
@@ -2197,12 +2428,10 @@ type sseSnapshot struct {
 }
 
 // handleEvents is the bearer-authenticated SSE stream. It sends one snapshot on
-// connect, then only changes, plus a heartbeat comment so proxies keep the
-// connection.
-//
-// It does not implement Last-Event-ID: the board broadcast carries no replay
-// buffer, so a reconnecting client refetches /api/v1/board. That is stated in
-// the contract rather than silently pretending to resume.
+// a new connection, then changes, plus a heartbeat comment so proxies keep the
+// connection. A usable Last-Event-ID resumes from the bounded event ring; when
+// the id is missing, expired, or from another epoch, the client gets a fresh
+// snapshot instead (docs/API.md §6.17).
 func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// A stream with no board to report is not a stream; say so instead of
 	// holding a connection open that will only ever heartbeat.
@@ -2407,6 +2636,22 @@ func (m sseStates) list() []sseState {
 }
 
 func (s *server) streamSnapshot(ctx context.Context) (sseStates, error) {
+	// A live delta only carries identity and confirmed state. A Source that
+	// offers the narrow read is preferred so the always-on event tracker does
+	// not run the board's certificate, logo, DNS and detail joins once per
+	// agent batch. Sources without it keep working through the full snapshot.
+	if src, ok := s.deps.Source.(board.StateSource); ok {
+		rows, err := src.StateSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(sseStates, len(rows))
+		for _, t := range rows {
+			out[t.Host] = s.sseState(t.Host, t.Name, t.State, t.Since)
+		}
+		return out, nil
+	}
+
 	targets, err := s.deps.Source.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -2414,17 +2659,22 @@ func (s *server) streamSnapshot(ctx context.Context) (sseStates, error) {
 
 	out := make(sseStates, len(targets))
 	for _, t := range targets {
-		state := sseState{
-			Target: t.Host, Name: t.Name, State: string(t.State),
-			Text: t.State.Text(), Glyph: t.State.Glyph(), Class: t.State.CSSClass(),
-			Vantage: s.vantage(),
-		}
-		if !t.Since.IsZero() {
-			state.Since = t.Since.UTC().Format(time.RFC3339)
-		}
-		out[t.Host] = state
+		out[t.Host] = s.sseState(t.Host, t.Name, t.State, t.Since)
 	}
 	return out, nil
+}
+
+// sseState builds the wire shape shared by the narrow and full snapshot paths.
+func (s *server) sseState(host, name string, st state.State, since time.Time) sseState {
+	item := sseState{
+		Target: host, Name: name, State: string(st),
+		Text: st.Text(), Glyph: st.Glyph(), Class: st.CSSClass(),
+		Vantage: s.vantage(),
+	}
+	if !since.IsZero() {
+		item.Since = since.UTC().Format(time.RFC3339)
+	}
+	return item
 }
 
 func (s *server) vantage() string {
@@ -2470,6 +2720,9 @@ func (s *server) handleFeeds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -2551,8 +2804,7 @@ func (s *server) handleDebugScopes(w http.ResponseWriter, r *http.Request) {
 		writeData(w, r, list, &Meta{Count: len(list)})
 
 	case http.MethodPost:
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-			writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument, "Content-Type must be application/json")
+		if !requireJSONContentType(w, r) {
 			return
 		}
 
@@ -2682,6 +2934,9 @@ type logRecord struct {
 }
 
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if !rejectRepeatedQuery(w, r, "level", "since", "limit", "target") {
+		return
+	}
 	q := r.URL.Query()
 
 	minLevel, err := parseLevel(q.Get("level"))
@@ -2730,6 +2985,22 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeData(w, r, out, &Meta{Count: len(out), Limit: limit})
+}
+
+// rejectRepeatedQuery writes a 400 and returns false when any recognized
+// query parameter appears more than once. url.Values.Get would otherwise pick
+// the first value, making limits, filters, and windows ambiguous. Unknown
+// parameters stay ignored for forward compatibility.
+func rejectRepeatedQuery(w http.ResponseWriter, r *http.Request, names ...string) bool {
+	q := r.URL.Query()
+	for _, name := range names {
+		if len(q[name]) > 1 {
+			writeError(w, r, http.StatusBadRequest, CodeInvalidArgument,
+				"query parameter "+name+" must not be repeated")
+			return false
+		}
+	}
+	return true
 }
 
 func parseLevel(s string) (slog.Level, error) {

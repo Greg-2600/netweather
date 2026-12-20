@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	defaultTorExitCountries = "US,DE,NL,JP,SG,AU,BR"
+	defaultTorExitCountries = "US,DE,NL,JP,SG,AU,ZA"
 	defaultTorExitSlot      = 5 * time.Minute
 	minTorExitSlot          = 30 * time.Second
 	maxTorExitSlot          = time.Hour
@@ -331,6 +331,10 @@ type torRotor struct {
 	now     func() time.Time
 	logger  *slog.Logger
 	slot    time.Duration
+	// corridors samples that country's corridors right after it is verified and
+	// registered, before the agent steps. Optional: a rotor without it behaves
+	// exactly as before.
+	corridors func(ctx context.Context, cc string)
 }
 
 // Run visits every country in order, forever, until ctx is done. A country that
@@ -410,9 +414,18 @@ func (r *torRotor) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-
 			start := now()
 			deadline := start.Add(r.turnSlot())
+			// Corridors for this country are sampled while its exit is pinned
+			// and verified, before the agent spends the rest of the slot. The
+			// 90-second bound is part of the turn, so probing keeps most of it.
+			if r.corridors != nil {
+				r.corridors(ctx, member.cc)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+
 			ranAny := false
 			for {
 				if ctx.Err() != nil {

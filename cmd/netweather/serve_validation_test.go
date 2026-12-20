@@ -136,6 +136,44 @@ func TestServeRejectsAnInvalidRateLimit(t *testing.T) {
 	}
 }
 
+func TestServeStopsWhenLateStartupValidationFails(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{
+			name: "malformed tor vantage list",
+			env: map[string]string{
+				"NETWEATHER_TOR":          "true",
+				"NETWEATHER_TOR_VANTAGES": "usa=127.0.0.1:9050",
+			},
+			want: "NETWEATHER_TOR_VANTAGES",
+		},
+		{
+			name: "listener port out of range",
+			env: map[string]string{
+				"NETWEATHER_UI_LISTEN": "127.0.0.1:70000",
+			},
+			want: "listen",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanServeEnv(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+
+			err := serve(serveTestLogger(t))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("serve = %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestServeWarnsWhenTheTokenComesFromTheEnvironment(t *testing.T) {
 	cleanServeEnv(t)
 	t.Setenv("NETWEATHER_UI_LISTEN", "0.0.0.0:2600")

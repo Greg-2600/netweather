@@ -165,8 +165,12 @@ func TestTorLimits(t *testing.T) {
 		t.Run("bad max "+raw, func(t *testing.T) {
 			t.Setenv("NETWEATHER_TOR_MAX", raw)
 			t.Setenv("NETWEATHER_TOR_DAILY_MB", "")
-			if _, _, err := torLimits(); err == nil {
+			_, _, err := torLimits()
+			if err == nil {
 				t.Fatalf("NETWEATHER_TOR_MAX=%q was accepted", raw)
+			}
+			if !strings.Contains(err.Error(), "NETWEATHER_TOR_MAX") {
+				t.Fatalf("torLimits() error = %q, want the setting name", err)
 			}
 		})
 	}
@@ -175,8 +179,12 @@ func TestTorLimits(t *testing.T) {
 		t.Run("bad daily "+raw, func(t *testing.T) {
 			t.Setenv("NETWEATHER_TOR_MAX", "")
 			t.Setenv("NETWEATHER_TOR_DAILY_MB", raw)
-			if _, _, err := torLimits(); err == nil {
+			_, _, err := torLimits()
+			if err == nil {
 				t.Fatalf("NETWEATHER_TOR_DAILY_MB=%q was accepted", raw)
+			}
+			if !strings.Contains(err.Error(), "NETWEATHER_TOR_DAILY_MB") {
+				t.Fatalf("torLimits() error = %q, want the setting name", err)
 			}
 		})
 	}

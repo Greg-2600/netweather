@@ -83,13 +83,6 @@ func (s *server) handleTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ok, retry := s.traceBudget.Allow(); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeError(w, r, http.StatusTooManyRequests, CodeRateLimited,
-			fmt.Sprintf("traceroute is limited to %d runs per hour", traceLimit))
-		return
-	}
-
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/targets/")
 	id = strings.TrimSuffix(id, "/trace")
 	if id == "" || strings.Contains(id, "/") {
@@ -117,6 +110,15 @@ func (s *server) handleTrace(w http.ResponseWriter, r *http.Request) {
 			"target", row.Host, "error", err)
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable,
 			"target does not resolve right now")
+		return
+	}
+
+	// Spend the budget only once the request has passed method, capability,
+	// id, target, and resolution checks, immediately before the walk starts.
+	if ok, retry := s.traceBudget.Allow(); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		writeError(w, r, http.StatusTooManyRequests, CodeRateLimited,
+			fmt.Sprintf("traceroute is limited to %d runs per hour", traceLimit))
 		return
 	}
 

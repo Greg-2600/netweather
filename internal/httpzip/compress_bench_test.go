@@ -1,4 +1,4 @@
-package api //nolint:testpackage // benchmark drives the unexported middleware
+package httpzip //nolint:testpackage // benchmark drives the middleware internals
 
 import (
 	"compress/gzip"
@@ -38,7 +38,7 @@ func BenchmarkCompressionLargeJSON(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			body := []byte(`{"data":"` + strings.Repeat("x", tc.size) + `"}`)
-			h := withCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h := WithCompression(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write(body)
 			}))

@@ -25,6 +25,24 @@
         {{if .Tile.Since}}<span class="muted">since {{.Tile.Since}}</span>{{end}}
         {{template "last-up" .Tile.LastUp}}
       </p>
+      {{if .Tile.StateTitle}}
+      <p class="muted small" data-testid="target-challenge-note">{{.Tile.StateTitle}}</p>
+      {{end}}
+
+      {{if .Maintenance}}
+      <section data-testid="target-maintenance">
+        <h2 class="section-title">Planned maintenance</h2>
+        <p class="muted small">This target matches a declared window. That is context, not an outage verdict.</p>
+        <ul>
+          {{range .Maintenance}}
+          <li data-testid="target-maintenance-row"><span class="mono">{{.Components}}</span> — {{.Reason}} <span class="muted">{{.Window}} UTC</span></li>
+          {{end}}
+        </ul>
+        <p class="muted small"><a href="/targets/{{.Tile.ID}}/maintenance.csv" data-testid="target-maintenance-csv">Download planned maintenance (CSV)</a></p>
+      </section>
+      {{else if .MaintenanceNote}}
+      <p class="muted" data-testid="target-maintenance-note">{{.MaintenanceNote}}</p>
+      {{end}}
 
       {{if .Compare}}
       <p class="compare" data-testid="compare-verdict">{{.Compare}}</p>
@@ -45,6 +63,7 @@
       {{else}}
       <p class="muted" data-testid="no-strip">{{.StripNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/hourly.csv" data-testid="target-hourly-csv">Download the 24-hour hourly history (CSV)</a></p>
 
       <h2 class="section-title">Historical uptime</h2>
       {{if .Uptime}}
@@ -60,10 +79,34 @@
           {{end}}
         </tbody>
       </table>
+      {{if .UptimeDays}}
+      <ol class="uptime-days" data-testid="uptime-days" aria-label="Daily uptime for the last 30 UTC days">
+        {{range .UptimeDays}}
+        <li>
+          <button type="button" class="uptime-day {{.Class}}" data-testid="uptime-day" data-state="{{.State}}" data-date="{{.Date}}" title="{{.Label}}" aria-label="{{.Label}}">
+            <time class="uptime-day-date" datetime="{{.When}}">{{.Date}}</time>
+            <span class="uptime-day-tip" role="tooltip" aria-hidden="true">{{.Label}}</span>
+          </button>
+        </li>
+        {{end}}
+      </ol>
+      <p class="uptime-legend muted small" data-testid="uptime-legend">
+        <span><span class="uptime-swatch uptime-day-up" aria-hidden="true"></span> up</span>
+        <span><span class="uptime-swatch uptime-day-degraded" aria-hidden="true"></span> degraded</span>
+        <span><span class="uptime-swatch uptime-day-down" aria-hidden="true"></span> down</span>
+        <span><span class="uptime-swatch uptime-day-nodata" aria-hidden="true"></span> no data</span>
+      </p>
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/history.csv" data-testid="uptime-history-csv">Download the 30-day daily history (CSV)</a></p>
+      {{end}}
       <p class="muted small">Share of judged observations that were up or degraded,
         from retained rollups. Missing buckets, unknown observations, and
         bot-wall (blocked) observations are excluded rather than counted as
         uptime or downtime.</p>
+      <p class="muted small" data-testid="uptime-day-note">One cell per UTC day, oldest on the left, from that same 30-day read.
+        Up means every judged observation was up or degraded. Degraded means some were down
+        and at least half were up or degraded. Down means fewer than half were up or degraded.
+        A day with no up, degraded, or down observation, or outside the one-year daily retention,
+        is no data and is never shown as up.</p>
       {{else}}
       <p class="muted" data-testid="no-uptime">{{.UptimeNote}}</p>
       {{end}}
@@ -86,6 +129,7 @@
       {{else}}
       <p class="muted" data-testid="no-changes">{{.ChangeNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/changes.csv" data-testid="state-changes-csv">Download state changes (CSV)</a></p>
 
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}
@@ -112,6 +156,7 @@
       {{else}}
       <p class="muted" data-testid="no-target-corroboration">{{.CorroborationNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/corroboration.csv" data-testid="target-corroboration-csv">Download feed corroboration (CSV)</a></p>
 
       {{if .StatusURL}}
       <h2 class="section-title">Provider status</h2>
@@ -139,6 +184,7 @@
       {{else}}
       <p class="muted" data-testid="no-provider-corroboration">{{.ProviderNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/provider.csv" data-testid="target-provider-csv">Download provider status (CSV)</a></p>
       {{end}}
 
       {{if or .Sources .SourcesNote}}
@@ -161,6 +207,7 @@
       {{else}}
       <p class="muted" data-testid="target-sources-note">{{.SourcesNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/sources.csv" data-testid="target-sources-csv">Download provenance (CSV)</a></p>
       {{end}}
 
       {{if .DisableEnabled}}
@@ -199,6 +246,7 @@
       {{else}}
       <p class="muted" data-testid="no-history">Probe history is not configured on this instance.</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/probes.csv" data-testid="recent-probes-csv">Download recent probes (CSV)</a></p>
 
       <h2 class="section-title">Vantages</h2>
       {{if .Vantages}}
@@ -221,6 +269,7 @@
       {{if .RegionalNote}}
       <p class="muted" data-testid="regional-note">{{.RegionalNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/vantages.csv" data-testid="target-vantages-csv">Download vantages (CSV)</a></p>
 
       {{if .TraceEnabled}}
       <h2 class="section-title">Traceroute</h2>
@@ -251,6 +300,9 @@
         state-change reasons above. The ring holds minutes, not days.</p>
       {{else}}
       <p class="muted" data-testid="no-target-why">{{.WhyNote}}</p>
+      {{end}}
+      {{if .WhyConfigured}}
+      <p class="muted small"><a href="/targets/{{.Tile.ID}}/logs.csv" data-testid="target-why-csv">Download target log lines (CSV)</a></p>
       {{end}}
 
       <p><a href="/">← Back to the board</a></p>

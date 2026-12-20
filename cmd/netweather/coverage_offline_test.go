@@ -280,6 +280,17 @@ corridors:
 	})
 }
 
+// corridorTestProber succeeds for the near endpoint and fails the far one, so
+// the loop records a loss sample without opening a socket.
+type corridorTestProber struct{ near string }
+
+func (p corridorTestProber) Probe(_ context.Context, address string) (time.Duration, bool) {
+	if address == p.near {
+		return 10 * time.Millisecond, true
+	}
+	return 0, false
+}
+
 func TestCorridorLoopOpensAStepEventWithOneTrace(t *testing.T) {
 	ctx := context.Background()
 	st := openCoverageStore(t)
@@ -301,17 +312,20 @@ corridors:
 	if err := st.UpsertCorridors(ctx, []store.Corridor{{ID: "edge", From: "A", To: "B"}}); err != nil {
 		t.Fatal(err)
 	}
+	const series = "direct|127.0.0.1:443,127.0.0.2:443"
 	base := time.Now().UTC().Add(-time.Hour)
 	for i := 0; i < 6; i++ {
 		if err := st.RecordCorridorSample(ctx, store.CorridorSample{
 			CorridorID: "edge", TS: base.Add(time.Duration(i) * time.Minute),
 			RTTMS: 100, Loss: 0, OK: true,
+			Vantage: "direct", Series: series,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := st.RecordCorridorSample(ctx, store.CorridorSample{
 		CorridorID: "edge", TS: base.Add(6 * time.Minute), Loss: 100, OK: false,
+		Vantage: "direct", Series: series,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,8 +335,10 @@ corridors:
 		traceCalled = true
 		return "trace text", nil
 	}
+	probers := &corridorProberSet{direct: corridorTestProber{near: "127.0.0.1:443"}}
 	runLoopUntil(t, func(loopCtx context.Context) {
-		corridorLoop(loopCtx, st, nil, lg, traceStep)
+		corridorLoopWithTor(loopCtx, st, nil, lg, traceStep,
+			newCorridorVantageResolver(nil, lg).resolve, probers, false)
 	}, func() bool {
 		statuses, err := st.CorridorStatus(context.Background())
 		if err != nil {

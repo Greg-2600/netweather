@@ -126,6 +126,49 @@ func TestLogoutRejectsGetAndMissingCSRF(t *testing.T) {
 	}
 }
 
+// TestLogoutBodyIsCapped pins the same 8 KiB action-body ceiling the other
+// browser POSTs use. Without it, ParseForm reads up to its 10 MiB default into
+// memory before the CSRF check rejects the request (THREAT_MODEL.md T10).
+func TestLogoutBodyIsCapped(t *testing.T) {
+	t.Parallel()
+
+	ts := newServer(t, testToken, fixture())
+	client, jar := newClient(t)
+	login(t, ts, client, testToken)
+
+	_, page := getWithAccept(t, client, ts.URL+"/", "") //nolint:bodyclose // getWithAccept closes it
+	csrf := csrfFrom(t, page)
+
+	// The CSRF token is valid; the padding is what crosses the limit. Without
+	// the cap this request logs the session out, so a rejected body must both
+	// return 403 and leave the session intact.
+	form := url.Values{
+		"csrf": {csrf},
+		"pad":  {strings.Repeat("x", (8<<10)+1)},
+	}
+	req, err := http.NewRequest(http.MethodPost,
+		ts.URL+"/logout", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	noRedirect := noRedirectClient(jar)
+	resp, err := noRedirect.Do(req) //nolint:bodyclose // body() closes it
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = body(t, resp)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("oversized logout body = %d, want 403", resp.StatusCode)
+	}
+
+	resp, page = getWithAccept(t, noRedirect, ts.URL+"/", "") //nolint:bodyclose // getWithAccept closes it
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `data-testid="tile"`) {
+		t.Fatalf("board after rejected logout: status = %d, want the signed-in board", resp.StatusCode)
+	}
+}
+
 func TestPageSourceReadFailures(t *testing.T) {
 	t.Parallel()
 

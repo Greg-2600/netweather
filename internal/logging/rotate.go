@@ -71,16 +71,32 @@ func (r *RotatingFile) Write(p []byte) (int, error) {
 			_ = err
 		}
 	}
+	if r.f == nil {
+		return 0, os.ErrClosed
+	}
 	n, err := r.f.Write(p)
 	r.size += int64(n)
 	return n, err
 }
 
 func (r *RotatingFile) rotateLocked() error {
-	if err := r.f.Close(); err != nil {
-		return err
+	err := r.f.Close()
+	r.f = nil
+	if err == nil {
+		err = r.rotateFilesLocked()
 	}
 
+	// Re-open the active file whatever the outcome. A rotation failure (a
+	// permission problem, a backup path that is not a plain file, a transient
+	// disk error) must not leave the sink holding a closed descriptor: Write
+	// would then lose this line and every later one until a restart.
+	r.reopenLocked()
+	return err
+}
+
+// rotateFilesLocked moves the active file into the backup chain. The caller has
+// already closed r.f and reopens it afterwards whether this succeeds or not.
+func (r *RotatingFile) rotateFilesLocked() error {
 	// Drop the oldest, then shift each backup up by one.
 	if err := os.Remove(backupName(r.path, r.keep)); err != nil && !os.IsNotExist(err) {
 		return err
@@ -93,14 +109,23 @@ func (r *RotatingFile) rotateLocked() error {
 	if err := os.Rename(r.path, backupName(r.path, 1)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	return nil
+}
 
+// reopenLocked restores r.f to the active path and refreshes r.size from the
+// file that is actually there. If the reopen fails too, r.f stays nil and Write
+// reports os.ErrClosed rather than dereferencing it.
+func (r *RotatingFile) reopenLocked() {
 	f, err := openAppend(r.path)
 	if err != nil {
-		return err
+		return
+	}
+	size := int64(0)
+	if st, statErr := f.Stat(); statErr == nil {
+		size = st.Size()
 	}
 	r.f = f
-	r.size = 0
-	return nil
+	r.size = size
 }
 
 func (r *RotatingFile) Close() error {

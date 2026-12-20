@@ -282,3 +282,54 @@ func (s *Store) ScopeCoverageHistory(ctx context.Context, scope, value string, a
 	}
 	return samples, nil
 }
+
+// ScopeBaselineCounts returns how many hour-of-week samples each member of
+// scope has at at. The count uses the same buckets as ScopeHistory and is
+// capped at baseline.Window, so a full history reads as 28 rather than the
+// extra boundary bucket the query includes. Members with no rows are absent;
+// the caller treats absence as zero. An unknown scope is an error.
+func (s *Store) ScopeBaselineCounts(ctx context.Context, scope string, at time.Time) (map[string]int, error) {
+	switch scope {
+	case "global", "sector", "country", "asn":
+	default:
+		return nil, fmt.Errorf("store: unknown scope %q", scope)
+	}
+
+	buckets := hourOfWeekBuckets(at)
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(buckets)), ",")
+	// #nosec G201 -- only the placeholder count is interpolated; scope and
+	// the bucket list are bound parameters.
+	query := fmt.Sprintf(`SELECT scope_value, COUNT(*) FROM scope_sample
+		WHERE scope = ? AND bucket IN (%s)
+		GROUP BY scope_value`, placeholders)
+	args := make([]any, 0, len(buckets)+1)
+	args = append(args, scope)
+	for _, bucket := range buckets {
+		args = append(args, bucket)
+	}
+
+	rows, err := s.reader.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: scope baseline counts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]int)
+	for rows.Next() {
+		var (
+			value string
+			n     int
+		)
+		if err := rows.Scan(&value, &n); err != nil {
+			return nil, fmt.Errorf("store: scan scope baseline counts: %w", err)
+		}
+		if n > baseline.Window {
+			n = baseline.Window
+		}
+		out[value] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: scope baseline counts: %w", err)
+	}
+	return out, nil
+}

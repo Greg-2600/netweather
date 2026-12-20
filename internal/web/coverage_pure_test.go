@@ -677,3 +677,122 @@ func TestTargetControlFuncAdaptsTheInterface(t *testing.T) {
 		t.Fatalf("DisableTarget(unknown) = %v %v", found, err)
 	}
 }
+
+func TestMaintenanceWindowMatchIsExactAndActive(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	target := board.Target{
+		ID: "2", Host: "united.com", Sector: "financial/banking",
+		Class: "service", CDN: "akamai",
+	}
+	window := store.MaintenanceWindow{
+		StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour),
+	}
+	if !maintenanceActive(window, now) {
+		t.Fatal("a window covering now was inactive")
+	}
+	if maintenanceActive(window, window.StartsAt.Add(-time.Nanosecond)) {
+		t.Fatal("a window was active before it started")
+	}
+	if !maintenanceActive(window, window.StartsAt) {
+		t.Fatal("a window was inactive at its start")
+	}
+	if maintenanceActive(window, window.EndsAt) {
+		t.Fatal("a window stayed active at its end")
+	}
+	done := window
+	done.CompletedAt = now
+	if maintenanceActive(done, now) {
+		t.Fatal("a completed window stayed active")
+	}
+
+	for _, token := range []string{
+		"2", "United.com", "financial/banking", "SERVICE", "akamai",
+		"id=2", "host=UNITED.COM", "sector=financial/banking", "class=service",
+		"cdn=Akamai", " airline , id=2 ",
+	} {
+		if !maintenanceMatchesTarget(token, target) {
+			t.Errorf("token %q did not match", token)
+		}
+	}
+	for _, token := range []string{"", "banking", "united", "foo=airline", "cdn=", "sector=banking", "id=3"} {
+		if maintenanceMatchesTarget(token, target) {
+			t.Errorf("token %q matched", token)
+		}
+	}
+}
+
+func TestScoreHubCityIgnoresNonOutages(t *testing.T) {
+	up := board.Target{ID: "up", State: board.StateUp, Stage: "http", LastUp: time.Now()}
+	down := board.Target{ID: "down", State: board.StateDown, Stage: "http", LastUp: time.Now(), ErrorClass: "http_timeout"}
+	never := board.Target{ID: "never", State: board.StateDown, Stage: "http"}
+	wall := board.Target{ID: "wall", State: board.StateBlocked, Detail: "challenge: header:x-amzn-waf-action", HTTPStatus: 202}
+	plain := board.Target{ID: "plain", State: board.StateBlocked, Detail: "forbidden (403)", HTTPStatus: 403}
+	blind := board.Target{ID: "blind", State: board.StateBlocked, Measurability: "unmeasurable"}
+
+	tests := []struct {
+		name  string
+		in    []board.Target
+		worst board.State
+		label string
+		note  string
+	}{
+		{name: "empty", worst: board.StateUnknown},
+		{name: "up only", in: []board.Target{up}, worst: board.StateUp},
+		{
+			name: "bot wall does not paint a healthy city",
+			in:   []board.Target{wall, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "only a bot wall keeps that state and says so",
+			in:   []board.Target{wall}, worst: board.StateBlocked, label: "Bot challenge",
+			note: "every endpoint is a bot challenge",
+		},
+		{
+			name: "a real down still wins over a wall",
+			in:   []board.Target{wall, down}, worst: board.StateDown,
+		},
+		{
+			name: "never-up does not paint a healthy city",
+			in:   []board.Target{never, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "only never-up stays down",
+			in:   []board.Target{never}, worst: board.StateDown,
+			note: "every endpoint is a bot challenge",
+		},
+		{
+			name: "plain blocked still paints the city",
+			in:   []board.Target{plain, up}, worst: board.StateBlocked,
+		},
+		{
+			name: "unmeasurable does not paint a healthy city",
+			in:   []board.Target{blind, up}, worst: board.StateUp,
+			note: "1 endpoint left out",
+		},
+		{
+			name: "two exclusions pluralise the note",
+			in:   []board.Target{wall, never, up}, worst: board.StateUp,
+			note: "2 endpoints left out",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := scoreHubCity(tc.in)
+			if got.Worst != tc.worst || got.Label != tc.label {
+				t.Fatalf("score = state %q label %q, want state %q label %q", got.Worst, got.Label, tc.worst, tc.label)
+			}
+			if tc.note == "" && got.Note != "" {
+				t.Fatalf("note = %q, want none", got.Note)
+			}
+			if tc.note != "" && !strings.Contains(got.Note, tc.note) {
+				t.Fatalf("note = %q, want it to contain %q", got.Note, tc.note)
+			}
+			if tc.label != "" && got.text() != tc.label {
+				t.Fatalf("text = %q, want %q", got.text(), tc.label)
+			}
+		})
+	}
+}

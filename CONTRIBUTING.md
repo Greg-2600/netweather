@@ -72,7 +72,7 @@ No `sleep` and no class-based selectors: use `data-testid` and Playwright's auto
 
 - Classifier changes need a recorded fixture (`docs/CLASSIFIER.md` §13). Do not test against a live site.
 - Bug fixes need a test that fails before the fix.
-- Coverage gates are in `docs/QUALITY.md` §7: classifier 95%, correlation 90%, scheduler 85%, everything else 70%.
+- Coverage gates are in `docs/QUALITY.md` §7; the enforced per-package floors and overall total live there and in `internal/devtool/main.go`.
 
 ## Security
 

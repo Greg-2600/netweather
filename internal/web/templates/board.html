@@ -200,6 +200,25 @@
     <p class="muted small" data-testid="happening-note">{{.HappeningNote}}</p>
     {{end}}
 
+    {{if .Maintenance}}
+    <section class="happening" aria-label="Active maintenance" data-testid="board-maintenance">
+      <h2 class="section-title">Planned maintenance</h2>
+      <p class="muted small">Declared work is context, not an outage verdict.</p>
+      <ul>
+        {{range .Maintenance}}
+        <li data-testid="board-maintenance-row">
+          <span class="mono">{{.Components}}</span> — {{.Reason}}
+          <span class="muted small">{{.Window}} UTC</span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{else if .MaintenanceNote}}
+    <p class="muted small" data-testid="board-maintenance-note">{{.MaintenanceNote}}</p>
+    {{end}}
+
+    <p class="muted small"><a data-testid="board-csv" href="{{.CSVHref}}">Download the board snapshot (CSV)</a></p>
+
     <section class="board density-{{.Density}}" aria-label="Target status"
              data-testid="board" data-density="{{.Density}}">
       {{if not .Groups}}
@@ -215,6 +234,11 @@
           <span class="sector-name">{{.Label}}</span>
           <span class="sector-count">{{.Count}}</span>
           {{if .UpCount}}<span class="sector-up" data-testid="sector-up">{{.UpCount}} up</span>{{end}}
+          {{if .Health}}<span class="sector-health" data-testid="sector-health" title="{{.HealthTitle}}" data-health="{{.Health}}">{{.Health}}</span>{{end}}
+          {{template "group-learning" .}}
+          {{template "group-history" .}}
+          {{if .Down}}<span class="sector-down" data-testid="sector-down">{{.Down}} down</span>{{end}}
+          {{if .Blocked}}<span class="sector-blocked" data-testid="sector-blocked">{{.Blocked}} blocked</span>{{end}}
           {{with .LongestDown}}{{if .Known}}<span class="sector-down-age" data-testid="sector-longest-down">longest down <time class="age" data-age-ms="{{.AgeMS}}" datetime="{{.ISO}}" title="since {{.Title}}">{{.Ago}}</time></span>{{end}}{{end}}
           <span class="sector-worst">{{.Worst}}</span>
         </summary>

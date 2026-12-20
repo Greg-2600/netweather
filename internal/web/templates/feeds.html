@@ -45,12 +45,13 @@
           <td class="mono">{{if .LastOKAt}}{{.LastOKAt}}{{else}}never{{end}}</td>
           <td class="mono">{{if .NextPollAt}}{{.NextPollAt}}{{else}}n/a{{end}}</td>
           <td>{{.ConsecutiveFailures}}</td>
-          <td>{{if .Stale}}stale{{else if .LastErr}}error{{else}}ok{{end}}
+          <td>{{.Status}}
             {{if .LastErr}}<span class="muted small" data-testid="feed-error">{{.LastErr}}</span>{{end}}</td>
         </tr>
         {{end}}
       </tbody>
     </table>
+    <p class="muted small"><a data-testid="feeds-status-csv" href="/feeds/status.csv">Download feed status (CSV)</a></p>
     {{else}}
     <p class="muted" data-testid="no-feeds">
       No feeds are configured. The core monitor works with zero feeds; enable
@@ -60,6 +61,7 @@
 
     {{if .Events}}
     <h2 class="page-title">Recent external events</h2>
+    <p class="muted small"><a data-testid="feeds-csv" href="/feeds.csv">Download the feed event log (CSV)</a></p>
     <table class="probes" data-testid="event-list">
       <thead>
         <tr><th scope="col">Feed</th><th scope="col">Evidence</th><th scope="col">Kind</th><th scope="col">Severity</th><th scope="col">Country</th><th scope="col">ASN</th><th scope="col">Started</th><th scope="col">Ended</th><th scope="col">Observed</th></tr>

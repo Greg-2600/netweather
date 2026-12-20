@@ -38,7 +38,7 @@ func TestWorstListRanksStartAtOneAndUsePlainReasons(t *testing.T) {
 			ErrorClass: "tls_cert_untrusted", Since: now,
 		},
 		board.Target{
-			ID: "svc-ap", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+			ID: "svc-sfmta", Name: "San Francisco, CA hub — SFMTA transit", Host: "www.sfmta.com",
 			Sector: "us/hub", State: board.StateBlocked,
 			Detail: "challenge: header:cf-mitigated", Since: now,
 		},
@@ -91,8 +91,8 @@ func TestWorstListRanksStartAtOneAndUsePlainReasons(t *testing.T) {
 			if nodeText(label) != "degraded for" {
 				t.Errorf("degraded duration = %q", nodeText(duration))
 			}
-		case strings.HasSuffix(href, "/svc-ap"):
-			seen["svc-ap"] = true
+		case strings.HasSuffix(href, "/svc-sfmta"):
+			seen["svc-sfmta"] = true
 			if nodeText(pill) != "BOT CHALLENGE" || !atlasHasClass(pill, "state-blocked") {
 				t.Errorf("challenge pill = %q class=%q", nodeText(pill), htmlAttr(pill, "class"))
 			}
@@ -107,7 +107,7 @@ func TestWorstListRanksStartAtOneAndUsePlainReasons(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"down", "degraded", "svc-ap"} {
+	for _, id := range []string{"down", "degraded", "svc-sfmta"} {
 		if !seen[id] {
 			t.Errorf("worst list did not render %s", id)
 		}
@@ -169,11 +169,11 @@ func TestTargetPageAndBoardShowUSStateFlag(t *testing.T) {
 	t.Parallel()
 
 	m := board.NewMemory(board.Target{
-		ID: "svc-ap", Name: "San Francisco, CA hub — city portal", Host: "www.sf.gov",
+		ID: "svc-sfmta", Name: "San Francisco, CA hub — SFMTA transit", Host: "www.sfmta.com",
 		Sector: "us/hub", State: board.StateDown, ErrorClass: "http_timeout",
 	})
 
-	targetPage := flagGet(t, "/targets/svc-ap", m)
+	targetPage := flagGet(t, "/targets/svc-sfmta", m)
 	for _, want := range []string{
 		`data-testid="target-flag"`, `src="/flag/us-ca.svg"`, `>CA</span>`,
 	} {

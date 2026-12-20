@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -373,6 +374,49 @@ func TestTaskCoverWithFakeToolchain(t *testing.T) {
 	if err := taskCover(); err == nil || !strings.Contains(err.Error(), "open coverage profile") {
 		t.Fatalf("taskCover without a profile = %v", err)
 	}
+}
+
+// TestTaskCoverIsolatesEachRunProfile pins the regression where taskCover used
+// one fixed path under os.TempDir(). The devtool tests drive taskCover through
+// the fake toolchain, so that inner run wrote its fixture into the same file
+// the outer run was about to parse; the real gates then passed on the fixture
+// instead of the suite. Each run must use its own profile and remove it.
+func TestTaskCoverIsolatesEachRunProfile(t *testing.T) {
+	logPath := installFakeTools(t)
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+
+	if err := taskCover(); err != nil {
+		t.Fatalf("first taskCover: %v", err)
+	}
+	if err := taskCover(); err != nil {
+		t.Fatalf("second taskCover: %v", err)
+	}
+
+	paths := coverageProfilePaths(t, readFakeCalls(t, logPath))
+	if len(paths) != 2 {
+		t.Fatalf("cover profile paths = %v, want two runs", paths)
+	}
+	if paths[0] == paths[1] {
+		t.Fatalf("both runs used the same profile %q", paths[0])
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("coverage profile %q survived the run", path)
+		}
+	}
+}
+
+func coverageProfilePaths(t *testing.T, calls []fakeCall) []string {
+	t.Helper()
+	var paths []string
+	for _, call := range calls {
+		for _, arg := range call.Args {
+			if path, ok := strings.CutPrefix(arg, "-coverprofile="); ok {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return paths
 }
 
 func TestTaskBuildWithFakeToolchain(t *testing.T) {

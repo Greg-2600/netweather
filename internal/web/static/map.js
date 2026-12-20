@@ -20,7 +20,12 @@
 
   function fill(tile) {
     const d = tile.dataset;
-    set("name", d.tipName);
+    // Larger tiles carry their name in the box, small problem boxes keep it in
+    // data-tip-name, and every tile starts its aria-label with the same name.
+    // The hover card reads whichever is present so the text never diverges.
+    const fromAria = (tile.getAttribute("aria-label") || "").split("\n")[0].trim();
+    const named = d.tipName || (tile.querySelector(".map-tile-name") || {}).textContent || fromAria;
+    set("name", named);
     set("state", d.tipState);
     set("kind", d.tipKind);
     set("endpoint", d.tipEndpoint);

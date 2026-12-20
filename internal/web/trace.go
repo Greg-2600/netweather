@@ -65,23 +65,14 @@ func (s *server) handleTraceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := s.deps.Source.Snapshot(r.Context())
+	target, found, err := s.lookupTarget(r.Context(), id)
 	if err != nil {
-		s.deps.Logger.Error("trace target snapshot failed",
-			"event", "trace_target_snapshot_failed", "component", "http",
+		s.deps.Logger.Error("trace target lookup failed",
+			"event", "trace_target_lookup_failed", "component", "http",
 			"target_id", id, "request_id", requestIDFrom(r), "error", err)
 		s.renderError(w, r, http.StatusServiceUnavailable,
 			"The target could not be read. The server log has the details for this request.")
 		return
-	}
-
-	var target board.Target
-	found := false
-	for _, t := range targets {
-		if t.ID == id {
-			target, found = t, true
-			break
-		}
 	}
 	if !found {
 		s.renderError(w, r, http.StatusNotFound, "No such target.")
@@ -102,8 +93,17 @@ func (s *server) handleTraceAction(w http.ResponseWriter, r *http.Request) {
 	s.renderTrace(w, r, view)
 }
 
-// runTracePage spends one budget unit and, when it can, runs the walk.
+// runTracePage resolves the target, spends one budget unit, and, when it
+// can, runs the walk.
 func (s *server) runTracePage(r *http.Request, target board.Target, view *tracePageView) {
+	addrs, err := s.deps.Resolver.CheckHost(r.Context(), target.Host)
+	if err != nil || len(addrs) == 0 {
+		view.Note = "The target host could not be resolved for a trace."
+		return
+	}
+
+	// Spend the budget only after target validation and resolution succeed, so
+	// a typo, missing target, or unresolvable host does not consume a run.
 	if ok, retry := s.deps.TraceBudget.Allow(); !ok {
 		wait := retry.Round(time.Minute)
 		if wait < time.Minute {
@@ -116,12 +116,6 @@ func (s *server) runTracePage(r *http.Request, target board.Target, view *traceP
 		view.Note = fmt.Sprintf(
 			"Traceroute is limited to %d %s per %s across the instance. Try again in about %s.",
 			s.deps.TraceBudget.Limit(), runs, windowWord(s.deps.TraceBudget.Window()), wait)
-		return
-	}
-
-	addrs, err := s.deps.Resolver.CheckHost(r.Context(), target.Host)
-	if err != nil || len(addrs) == 0 {
-		view.Note = "The target host could not be resolved for a trace."
 		return
 	}
 
@@ -180,7 +174,7 @@ func (s *server) renderTrace(w http.ResponseWriter, r *http.Request, view traceP
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "trace.html", view)
+	s.renderPage(w, r, http.StatusOK, "trace.html", view)
 }
 
 // windowWord renders the budget window for a sentence. An hour is the shipped

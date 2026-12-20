@@ -376,6 +376,7 @@ corridors:
   - id: nyc-lon
     from: NYC
     to: LON
+    via: tor:us
     endpoints: ["Anchor.One.Example:443", "anchor.two.example:80"]
 `))
 	if err != nil {
@@ -384,6 +385,9 @@ corridors:
 	got := f.Corridors[0]
 	if got.ID != "nyc-lon" || got.From != "NYC" || got.To != "LON" {
 		t.Fatalf("corridor = %+v", got)
+	}
+	if got.Via != "tor:US" {
+		t.Fatalf("via = %q, want tor:US", got.Via)
 	}
 	if len(got.Endpoints) != 2 {
 		t.Fatalf("endpoints = %+v", got.Endpoints)
@@ -418,6 +422,8 @@ corridors:
 		{"bad port", base + "  - id: x\n    from: A\n    to: B\n    endpoints: [\"a.example:22\", \"b.example:443\"]\n", "must be 80 or 443"},
 		{"not a port", base + "  - id: x\n    from: A\n    to: B\n    endpoints: [\"a.example:https\", \"b.example:443\"]\n", "not a number"},
 		{"duplicate endpoint", base + "  - id: x\n    from: A\n    to: B\n    endpoints: [\"a.example:443\", \"A.Example:443\"]\n", "duplicates"},
+		{"bad via", base + "  - id: x\n    from: A\n    to: B\n    via: proxy\n    endpoints: [\"a.example:443\", \"b.example:443\"]\n", "via \"proxy\""},
+		{"bad tor country", base + "  - id: x\n    from: A\n    to: B\n    via: tor:USA\n    endpoints: [\"a.example:443\", \"b.example:443\"]\n", "two-letter"},
 		{"duplicate id", base + "  - id: x\n    from: A\n    to: B\n    endpoints: [\"a.example:443\", \"b.example:443\"]\n  - id: x\n    from: C\n    to: D\n    endpoints: [\"c.example:443\", \"d.example:443\"]\n", "already used"},
 	}
 	for _, tc := range cases {

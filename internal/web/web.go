@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/probe"
@@ -28,11 +29,17 @@ var staticFS embed.FS
 // Deps is what the UI needs. Source is required; Watcher is optional, and
 // without it the page simply does not receive live deltas.
 type Deps struct {
-	Logger    *slog.Logger
-	Source    board.Source
-	Watcher   board.Watcher
-	History   History
-	Incidents IncidentHistory
+	Logger  *slog.Logger
+	Source  board.Source
+	Watcher board.Watcher
+	// HeartbeatInterval is the comment cadence for GET /events when Watcher
+	// is nil. Zero keeps the 15-second production default, so a deployment
+	// that leaves it unset is unchanged. A shorter value is for tests that
+	// need to observe ": heartbeat" without waiting out a proxy timeout. A
+	// stream that has a watcher keeps its own 15-second comment.
+	HeartbeatInterval time.Duration
+	History           History
+	Incidents         IncidentHistory
 	// IncidentProbes reads the probes pinned around an incident. Nil means the
 	// panel states that the archive is not wired.
 	IncidentProbes IncidentProbeReader
@@ -62,6 +69,10 @@ type Deps struct {
 	// the page can say what it measures instead of only showing a short code.
 	// Nil keeps the id/label-only display rather than inventing hosts.
 	CorridorEndpoints CorridorEndpoints
+	// CorridorPlans carries the resolved vantage and series for each corridor,
+	// so the page filters history to the current series instead of joining an
+	// old path to a new one. Nil falls back to endpoint-only labels.
+	CorridorPlans CorridorPlanReader
 	// Health computes the Internet Health Index for the board chip and the
 	// /ihi page. Nil omits both rather than showing a zero.
 	Health HealthIndex
@@ -89,6 +100,11 @@ type Deps struct {
 	// Fleet supplies the overview line's judged health and learned band. Nil
 	// omits the line rather than inventing a band.
 	Fleet FleetReader
+	// ScopeBaselines supplies hour-of-week sample counts so a sector or
+	// country group can say it is still learning when the fleet baseline is
+	// already usable (DESIGN.md §6.5). Nil omits the note rather than calling
+	// every group mature.
+	ScopeBaselines ScopeBaselineReader
 	// VantageChanges supplies the newest egress move, so the board can explain
 	// why its baselines reset. Nil omits the note.
 	VantageChanges VantageChangeReader
@@ -150,6 +166,13 @@ type MaintenanceWindowReader interface {
 	MaintenanceWindows(ctx context.Context, limit int) ([]store.MaintenanceWindow, error)
 }
 
+// maintenanceCalendarReader is the bounded query behind GET /maintenance.ics.
+// *store.Store implements it. A reader that only has the incidents-page list
+// still feeds the calendar: the handler applies the same selection itself.
+type maintenanceCalendarReader interface {
+	MaintenanceCalendar(ctx context.Context, now time.Time, limit int) ([]store.MaintenanceWindow, error)
+}
+
 // Coverage supplies the blind-spot panel. Nil means the page says so rather
 // than rendering an empty panel that looks like full visibility.
 type Coverage interface {
@@ -162,7 +185,8 @@ type CoverageHistory interface {
 	CoverageHistory(ctx context.Context, scope, value string, days int) ([]store.CoveragePoint, error)
 }
 
-// Series supplies rollup buckets for the target drawer's 24-hour strip.
+// Series supplies rollup buckets for the target drawer's 24-hour strip and
+// for the bounded uptime percentages and daily strip.
 type Series interface {
 	Series(ctx context.Context, targetID, vantageID, resolution string, from, to time.Time) ([]store.Rollup, error)
 }
@@ -243,8 +267,8 @@ type CountryLevels interface {
 // CorridorStatus supplies the corridor page: each corridor's latest sample,
 // open step change, and the samples behind its sparkline (DESIGN.md §9/§10.4).
 type CorridorStatus interface {
-	CorridorStatus(ctx context.Context) ([]store.CorridorStatus, error)
-	CorridorSeries(ctx context.Context, since time.Time) (map[string][]store.CorridorSample, error)
+	CorridorStatus(ctx context.Context, current ...map[string]string) ([]store.CorridorStatus, error)
+	CorridorSeries(ctx context.Context, since time.Time, current ...map[string]string) (map[string][]store.CorridorSample, error)
 }
 
 // CorridorEndpoints maps a corridor id to its configured endpoint pair. The
@@ -252,6 +276,12 @@ type CorridorStatus interface {
 // From/To labels remain labelled as operator text, never as measured locations.
 type CorridorEndpoints interface {
 	CorridorEndpoints(ctx context.Context) map[string][]string
+}
+
+// CorridorPlanReader maps a corridor id to its resolved endpoint order, vantage,
+// and series key.
+type CorridorPlanReader interface {
+	CorridorPlans(ctx context.Context) map[string]corridor.Plan
 }
 
 // HealthIndex computes the Internet Health Index (DESIGN.md §11). Nil omits the
@@ -324,6 +354,12 @@ type HostResolver interface {
 // line; a nil band is shown as "learning n/28" rather than a guessed range.
 type FleetReader interface {
 	FleetHealth(ctx context.Context, vantageID string, now time.Time) (store.FleetHealth, error)
+}
+
+// ScopeBaselineReader supplies hour-of-week sample counts for one scope kind.
+// The map is keyed by the stored scope value; a missing key means zero samples.
+type ScopeBaselineReader interface {
+	ScopeBaselineCounts(ctx context.Context, scope string, at time.Time) (map[string]int, error)
 }
 
 // VantageChangeReader supplies the newest detected egress move so the board can

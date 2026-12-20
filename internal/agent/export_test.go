@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/probe"
+	"github.com/Greg-2600/netweather/internal/schedule"
 )
 
 // TestStageFor keeps the drawer's stage badge and LOGGING.md's stage list
@@ -229,6 +230,47 @@ func TestPrimeLockedSkipsAlreadyScheduledTargets(t *testing.T) {
 	}
 	if a.next["b"].IsZero() {
 		t.Fatal("a new target was not scheduled")
+	}
+}
+
+// TestNextDueTracksSchedulingChanges guards the idle-tick watermark: it must
+// always name the earliest run in the live target set. A stale later value
+// would let Step skip a target that is already due.
+func TestNextDueTracksSchedulingChanges(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	first := now.Add(time.Minute)
+	second := now.Add(2 * time.Minute)
+	a := &Agent{
+		targets: []Target{
+			{ID: "b", Interval: time.Minute},
+			{ID: "a", Interval: time.Minute},
+		},
+		next: map[string]time.Time{"a": second, "b": first},
+		Now:  func() time.Time { return now },
+		Rand: func() float64 { return 0.5 },
+	}
+
+	a.primeLocked(now)
+	if !a.nextDue.Equal(first) {
+		t.Fatalf("nextDue = %v, want %v", a.nextDue, first)
+	}
+
+	// Removing the earliest target moves the watermark to the next one.
+	a.RemoveTarget("b")
+	if !a.nextDue.Equal(second) {
+		t.Fatalf("nextDue after removal = %v, want %v", a.nextDue, second)
+	}
+
+	// A reload that adds an earlier target must lower the watermark again.
+	a.primed = true
+	live := a.targets
+	live = append(live, Target{ID: "c", Interval: time.Minute})
+	a.SetTargets(live)
+	want := now.Add(schedule.FirstRun(time.Minute, a.Rand))
+	if !a.nextDue.Equal(want) {
+		t.Fatalf("nextDue after add = %v, want %v", a.nextDue, want)
 	}
 }
 

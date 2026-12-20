@@ -1,0 +1,85 @@
+# ARM production stack for a Standard_B2pts_v2 (about 944 MB usable).
+#
+# The database is the SQLite file the netweather process opens under
+# NETWEATHER_DATA. Migrations run inside that process. There is no Postgres
+# server: the binary has no Postgres driver, and a second database would not
+# fit this host. See docs/MIGRATION_ARM.md.
+#
+# TLS is not terminated on this VM. A Caddy edge proxy on the main VM (the
+# oobir repo, deploy/azure-compose) terminates TLS for
+# netweather.westcountytech.com and forwards plain HTTP to the private address
+# on port 2600 over the VNet. This VM has no public IP, so port 2600 is bound
+# only to loopback (for the local health check) and to the private VNet bind.
+#
+# Memory limits (mem_limit is RAM, memswap_limit is RAM plus swap):
+#   netweather  640m / 1280m
+#   tor         128m / 256m
+# Container RAM limits sum to 768 MB. The runbook budgets about 150 MB more
+# for Ubuntu and dockerd. The live workload measures about 440 MB (376 MB app
+# plus 59 MB tor), so the limits leave headroom inside the 944 MB usable. The
+# host swap file (1 to 2 GB) is the overflow.
+
+name: netweather-arm
+
+services:
+  netweather:
+    image: ${NETWEATHER_IMAGE:?set NETWEATHER_IMAGE to a pinned digest}
+    pull_policy: always
+    mem_limit: 640m
+    memswap_limit: 1280m
+    env_file:
+      - .env
+    # Loopback for the deploy health check, and the private VNet address the
+    # Caddy edge on the main VM proxies to. Never 0.0.0.0: this VM has no
+    # public IP and the NSG already allows VNet traffic.
+    ports:
+      - "127.0.0.1:2600:2600"
+      - "${NETWEATHER_PRIVATE_BIND:-10.240.1.5}:2600:2600"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "/netweather", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 600s
+
+  # One client-only Tor sidecar, the same shape as deploy/k8s/deployment.yaml.
+  # NETWEATHER_TOR_SOCKS is 127.0.0.1:9050, so this container shares the app
+  # network namespace. Rotation uses that one process; six regional sidecars
+  # do not fit this host.
+  tor:
+    image: ${NETWEATHER_TOR_IMAGE:?set NETWEATHER_TOR_IMAGE to a pinned digest}
+    pull_policy: always
+    network_mode: "service:netweather"
+    mem_limit: 128m
+    memswap_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - netweather
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -37,6 +37,7 @@
         </li>
         {{end}}
       </ol>
+      <p class="muted small"><a href="/incidents/{{.ID}}/timeline.csv" data-testid="incident-timeline-csv">Download timeline (CSV)</a></p>
 
       <h2 class="section-title">Attribution</h2>
       {{if .Attribution}}
@@ -60,6 +61,7 @@
       {{else}}
       <p class="muted">No attribution stored for this incident.</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/attribution.csv" data-testid="incident-attribution-csv">Download attribution (CSV)</a></p>
 
       <h2 class="section-title">Affected targets</h2>
       {{if .Targets}}
@@ -69,6 +71,7 @@
       {{else}}
       <p class="muted">No targets recorded.</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/targets.csv" data-testid="incident-targets-csv">Download affected targets (CSV)</a></p>
 
       <h2 class="section-title">Feed corroboration</h2>
       {{if .Corroboration}}
@@ -93,6 +96,7 @@
       {{else}}
       <p class="muted" data-testid="no-corroboration">{{.CorroborationNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/corroboration.csv" data-testid="incident-corroboration-csv">Download feed corroboration (CSV)</a></p>
 
       <h2 class="section-title">Probes around the event</h2>
       {{if .Archive}}
@@ -118,6 +122,7 @@
       {{else}}
       <p class="muted" data-testid="no-incident-probes">{{.ArchiveNote}}</p>
       {{end}}
+      <p class="muted small"><a href="/incidents/{{.ID}}/probes.csv" data-testid="incident-probes-csv">Download archived probes (CSV)</a></p>
 
       <h2 class="section-title">Ground truth</h2>
       {{if .Annotation}}

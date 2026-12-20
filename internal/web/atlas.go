@@ -3,11 +3,9 @@ package web
 import (
 	"context"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/Greg-2600/netweather/internal/board"
-	"github.com/Greg-2600/netweather/internal/region"
 )
 
 // atlasView is the read model for /atlas: every existing page's data in one
@@ -153,20 +151,7 @@ func (s *server) handleAtlas(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	q := r.URL.Query()
-	focus := false
-	switch q.Get("focus") {
-	case "problems", "problem":
-		focus = true
-	}
-	view, err := s.buildAtlasView(r.Context(), boardParams{
-		Group:   normaliseGroupMode(q.Get("group")),
-		Focus:   focus,
-		Country: strings.ToUpper(strings.TrimSpace(q.Get("country"))),
-		Region:  region.Normalise(q.Get("region")),
-		Density: normaliseDensity(q.Get("density")),
-		Show:    parseShow(q.Get("show")),
-	})
+	view, err := s.buildAtlasView(r.Context(), boardParamsFrom(r))
 	if err != nil {
 		s.deps.Logger.Error("atlas snapshot failed",
 			"event", "atlas_failed", "component", "http",
@@ -185,5 +170,5 @@ func (s *server) handleAtlas(w http.ResponseWriter, r *http.Request) {
 	view.Board.Version = view.Version
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-	_ = s.tmpl.ExecuteTemplate(w, "atlas.html", view)
+	s.renderPage(w, r, http.StatusOK, "atlas.html", view)
 }

@@ -432,6 +432,14 @@
       "text": "The secure (HTTPS) connection could not be set up with the server."
     },
     {
+      "id": "tls_timeout",
+      "title": "Secure connection timed out",
+      "match": [
+        "tls_timeout"
+      ],
+      "text": "The server accepted the connection but did not complete the secure (HTTPS) handshake in time."
+    },
+    {
       "id": "tls_cert_expired",
       "title": "Certificate expired",
       "match": [
@@ -607,6 +615,15 @@
         "treemap"
       ],
       "text": "A map of boxes, one per site, grouped by health. Bigger boxes are worse or longer lasting problems."
+    },
+    {
+      "id": "projection",
+      "title": "World map",
+      "match": [
+        "world map",
+        "projection"
+      ],
+      "text": "Country aggregates, US hub label anchors, and configured corridor labels drawn on one equirectangular silhouette. A marker is an approximate geographic anchor for a label, never a measured hosting location or a verified network path. Hover or focus a marker for its identity; click a marker or corridor line to pin its detail."
     },
     {
       "id": "in_state",

@@ -51,7 +51,7 @@ func TestColdStartBannerReflectsTheFleetState(t *testing.T) {
 
 	client, _ := newClient(t)
 	login(t, unknown, client, testToken)
-	resp, err := client.Get(unknown.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err := client.Get(unknown.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestColdStartBannerReflectsTheFleetState(t *testing.T) {
 	}
 
 	login(t, healthy, client, testToken)
-	resp, err = client.Get(healthy.URL + "/") //nolint:bodyclose // body() closes it
+	resp, err = client.Get(healthy.URL + "/board") //nolint:bodyclose // body() closes it
 	if err != nil {
 		t.Fatal(err)
 	}

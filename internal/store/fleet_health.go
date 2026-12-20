@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/baseline"
-	"github.com/Greg-2600/netweather/internal/state"
 )
 
 // FleetHealth is the overview line from DESIGN.md §10.1: the current judged
@@ -46,12 +45,10 @@ type FleetHealth struct {
 func (s *Store) FleetHealth(ctx context.Context, vantageID string, now time.Time) (FleetHealth, error) {
 	var out FleetHealth
 
-	counts, err := s.StateCounts(ctx, vantageID)
-	if err != nil {
-		return out, err
-	}
-
-	var judgeable int
+	// The calibrated UNMEASURABLE flag wins over the last stored state. A target
+	// the vantage has given up on can still carry an old UP row, and counting
+	// that row as healthy would let a blind spot inflate the overview.
+	var judgeable, measurable, healthy int
 	if err := s.reader.QueryRowContext(ctx, `
 		SELECT COUNT(*),
 		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
@@ -59,16 +56,19 @@ func (s *Store) FleetHealth(ctx context.Context, vantageID string, now time.Time
 		                         THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') = 'unmeasurable'
 		                           OR ts.state = 'unmeasurable'
+		                         THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
+		                          AND ts.state IN ('up', 'up_reachability', 'degraded', 'down')
+		                         THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN COALESCE(ts.measurability, 'ok') <> 'unmeasurable'
+		                          AND ts.state IN ('up', 'up_reachability', 'degraded')
 		                         THEN 1 ELSE 0 END), 0)
 		FROM target t
 		LEFT JOIN target_state ts ON ts.target_id = t.id AND ts.vantage_id = ?
-		WHERE t.enabled = 1`, vantageID).Scan(&out.Total, &judgeable, &out.Unmeasurable); err != nil {
+		WHERE t.enabled = 1`, vantageID).Scan(&out.Total, &judgeable, &out.Unmeasurable, &measurable, &healthy); err != nil {
 		return out, fmt.Errorf("store: fleet totals: %w", err)
 	}
 
-	measurable := counts[state.Up] + counts[state.UpReachability] +
-		counts[state.Degraded] + counts[state.Down]
-	healthy := counts[state.Up] + counts[state.UpReachability] + counts[state.Degraded]
 	out.Judged = measurable
 	if measurable > 0 {
 		out.Healthy = float64(healthy) / float64(measurable)

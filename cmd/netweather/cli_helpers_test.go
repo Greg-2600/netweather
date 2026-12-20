@@ -173,3 +173,39 @@ func TestDoctorCommandRejectsBadArguments(t *testing.T) {
 		t.Fatal("an unexpected argument was accepted")
 	}
 }
+
+func TestDebugCommandRejectsBadArgumentsAndEdges(t *testing.T) {
+	t.Parallel()
+
+	if err := debugCommand(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "expected enable, status, or disable") {
+		t.Fatalf("empty args error = %v", err)
+	}
+
+	if err := debugCommand([]string{"unknown"}, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown subcommand") {
+		t.Fatalf("unknown subcommand error = %v", err)
+	}
+
+	if err := debugCommand([]string{"enable", "--does-not-exist"}, io.Discard); err == nil {
+		t.Fatal("debug enable accepted unknown flag")
+	}
+
+	if err := debugCommand([]string{"status", "--does-not-exist"}, io.Discard); err == nil {
+		t.Fatal("debug status accepted unknown flag")
+	}
+
+	if err := debugCommand([]string{"status", "extra-arg"}, io.Discard); err == nil || !strings.Contains(err.Error(), "unexpected argument") {
+		t.Fatalf("debug status unexpected arg error = %v", err)
+	}
+
+	if err := debugCommand([]string{"disable", "--does-not-exist"}, io.Discard); err == nil {
+		t.Fatal("debug disable accepted unknown flag")
+	}
+
+	if err := debugCommand([]string{"disable"}, io.Discard); err == nil || !strings.Contains(err.Error(), "--all or --id is required") {
+		t.Fatalf("debug disable missing flags error = %v", err)
+	}
+
+	if err := debugCommand([]string{"disable", "--all", "--id", "123"}, io.Discard); err == nil || !strings.Contains(err.Error(), "choose --all or --id, not both") {
+		t.Fatalf("debug disable both flags error = %v", err)
+	}
+}

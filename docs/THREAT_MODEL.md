@@ -151,7 +151,7 @@ The critical property is that **B2 is the only place a connection is created**. 
 | T7 | Session fixation | A fresh signed session is issued on login; the idle window is 12h and slides on use at most once per 5 minutes, while the absolute cap is 7d from login and is carried in the signed payload, so a refresh cannot extend it | Enforced |
 | T8 | No transport encryption | The binary does **not** terminate TLS. Startup logs `event=plaintext_transport` once. A TLS-terminating proxy supplies `X-Forwarded-Proto: https`, believed only from `NETWEATHER_TRUSTED_PROXIES`, and that signal marks the session and CSRF cookies `Secure` so a browser on HTTPS never sends them over plaintext. `NETWEATHER_UI_SECURE_COOKIES=true` forces `Secure` where the proxy cannot be detected. TLS itself is the reverse proxy's job. | Enforced (cookies) |
 | T9 | Open redirect in `?next=` | Only same-origin relative paths accepted | Enforced |
-| T10 | Handler-level DoS | `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, `MaxHeaderBytes`, an 8 KiB action-body cap (`http.MaxBytesReader` on the login form and the JSON action bodies), SSE excluded from `WriteTimeout`, and an SSE connection cap | Enforced |
+| T10 | Handler-level DoS | `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, `MaxHeaderBytes`, an 8 KiB action-body cap (`http.MaxBytesReader` on the login and logout forms and the JSON action bodies), SSE excluded from `WriteTimeout`, and an SSE connection cap | Enforced |
 | T11 | Clickjacking | `X-Frame-Options: DENY` + `frame-ancestors 'none'` | Enforced |
 | T12 | MIME sniffing | `X-Content-Type-Options: nosniff`; browser pages are served as HTML (explicit `Content-Type: text/html; charset=utf-8` on shared handlers, Go's HTML sniffing on the remaining GET/HEAD routes), and API responses use the JSON envelope | Enforced |
 | T13 | Token file readable by others | On POSIX, refuse to start if the token file is group- or world-readable (`chmod 600`); the release image runs one UID and the compose file mounts the token read-only. Windows has no POSIX mode to test, so the file's ACL is the operator's responsibility and the binary does not pretend to check it. | Enforced (POSIX) |
@@ -275,7 +275,7 @@ These are the properties the security model reduces to. They are listed as testa
 13. The release image has no shell: `docker run --rm image sh` fails.
 14. `probe.detail` is truncated at 200 bytes and control characters are stripped.
 15. A 10 MB decompression bomb is cut at 32 KB decompressed.
-16. The logo fetcher requests only the target's own origin, rejects a cross-host or private-address redirect, and stores only an image at or below 64 KB whose declared type is an allowed image type and whose bytes sniff as an allowed image format, recording the sniffed format's canonical type. The `/logo/{id}` route is session-protected, validates the id, and falls back to the generated icon instead of proxying.
+16. The logo fetcher requests only the target's own origin, rejects a cross-host or private-address redirect, and stores only an image at or below 64 KB whose declared type is an allowed image type and whose bytes sniff as an allowed image format, recording the sniffed format's canonical type. The `/logo/{id}` route is session-protected, validates the id, and falls back to the generated icon instead of proxying. `GET /icon/{id}.svg` and that fallback send `Content-Security-Policy: default-src 'none'`.
 
 ---
 

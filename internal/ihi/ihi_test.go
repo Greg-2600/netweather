@@ -119,6 +119,33 @@ func TestComputeWithNothingScoreable(t *testing.T) {
 	}
 }
 
+func TestComputeUsesTheWallClockWhenNowIsZero(t *testing.T) {
+	t.Parallel()
+
+	// With no Now and no TTL, Compute falls back to the wall clock and the
+	// default TTL. A component timestamped just before the call is fresh and
+	// keeps the whole score.
+	index := ihi.Compute([]ihi.Component{
+		{Name: "fresh", Weight: 1, Score: 100, At: time.Now(), OK: true, Coverage: 1},
+	}, ihi.Options{})
+	if index.Score != 100 || len(index.Parts) != 1 || len(index.Dropped) != 0 {
+		t.Fatalf("default options = %+v, want the fresh component scored", index)
+	}
+}
+
+func TestComputeNamesAnUnstatedDropReason(t *testing.T) {
+	t.Parallel()
+
+	// An unavailable component without a specific reason still says why it was
+	// dropped instead of rendering an empty explanation.
+	index := ihi.Compute([]ihi.Component{
+		{Name: "missing", Weight: 1, At: at(0), OK: false},
+	}, ihi.Options{Now: at(0)})
+	if len(index.Dropped) != 1 || index.Dropped[0].Reason != "not available" {
+		t.Fatalf("dropped = %+v, want the generic reason", index.Dropped)
+	}
+}
+
 func TestComputeClampsScores(t *testing.T) {
 	t.Parallel()
 
@@ -153,7 +180,7 @@ func (f *fakeStore) ExternalEvents(context.Context, int) ([]store.ExternalEvent,
 	return f.events, f.err
 }
 
-func (f *fakeStore) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeStore) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.corridors, f.err
 }
 
@@ -370,12 +397,103 @@ type readErrorStore struct {
 	err error
 }
 
-func (r *readErrorStore) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (r *readErrorStore) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return nil, r.err
 }
 
 func (r *readErrorStore) RecentDNSDivergences(context.Context, int) ([]store.DNSDivergenceRecord, error) {
 	return nil, r.err
+}
+
+// selectiveErrorStore fails only the read named by its fields, so one failed
+// panel can be checked without hiding the components that still answer.
+type selectiveErrorStore struct {
+	fakeStore
+	countsErr error
+	eventsErr error
+}
+
+func (s *selectiveErrorStore) StateCounts(ctx context.Context, vantage string) (map[state.State]int, error) {
+	if s.countsErr != nil {
+		return nil, s.countsErr
+	}
+	return s.fakeStore.StateCounts(ctx, vantage)
+}
+
+func (s *selectiveErrorStore) ExternalEvents(ctx context.Context, limit int) ([]store.ExternalEvent, error) {
+	if s.eventsErr != nil {
+		return nil, s.eventsErr
+	}
+	return s.fakeStore.ExternalEvents(ctx, limit)
+}
+
+func TestBuildDropsWhatAFailedReaderCannotProvide(t *testing.T) {
+	t.Parallel()
+
+	now := at(0)
+	src := &selectiveErrorStore{
+		fakeStore: fakeStore{
+			coverage: store.Coverage{Totals: store.CoverageTotals{Total: 10, Measurable: 6}},
+			counts:   map[state.State]int{state.Up: 6},
+			corridors: []store.CorridorStatus{
+				{Latest: &store.CorridorSample{TS: now.Add(-time.Minute)}},
+			},
+			feeds: healthyFeeds(now),
+		},
+		countsErr: errors.New("counts failed"),
+		eventsErr: errors.New("events failed"),
+	}
+
+	index := (&ihi.Builder{Store: src, Vantage: "local", Now: func() time.Time { return now }}).Build(context.Background())
+
+	reasons := map[string]string{}
+	for _, d := range index.Dropped {
+		reasons[d.Name] = d.Reason
+	}
+	if reasons["Own health"] != "unavailable: counts failed" {
+		t.Errorf("own health = %q, want the failed counts read", reasons["Own health"])
+	}
+	for _, name := range []string{"External outage severity", "BGP stability"} {
+		if reasons[name] != "unavailable: events failed" {
+			t.Errorf("%s = %q, want the failed events read", name, reasons[name])
+		}
+	}
+
+	// The corridor and tamper readers still answer, so those components stay
+	// in the score instead of being dropped with the failed ones.
+	scores := map[string]float64{}
+	for _, part := range index.Parts {
+		scores[part.Name] = part.Score
+	}
+	if len(scores) != 2 || scores["Corridor stability"] != 100 || scores["Tamper signals"] != 100 {
+		t.Fatalf("parts = %+v, want corridor and tamper at 100", index.Parts)
+	}
+}
+
+func TestTamperScoreFloorsAtZero(t *testing.T) {
+	t.Parallel()
+
+	now := at(0)
+	divergences := make([]store.DNSDivergenceRecord, 6)
+	for i := range divergences {
+		divergences[i] = store.DNSDivergenceRecord{TS: now.Add(-time.Hour), Verdict: "TAMPER"}
+	}
+	src := &fakeStore{
+		coverage:    store.Coverage{Totals: store.CoverageTotals{Total: 10, Measurable: 10}},
+		counts:      map[state.State]int{state.Up: 10},
+		corridors:   []store.CorridorStatus{{Latest: &store.CorridorSample{TS: now.Add(-time.Minute)}}},
+		divergences: divergences,
+		feeds:       healthyFeeds(now),
+	}
+
+	index := (&ihi.Builder{Store: src, Vantage: "local", Now: func() time.Time { return now }}).Build(context.Background())
+	scores := map[string]float64{}
+	for _, part := range index.Parts {
+		scores[part.Name] = part.Score
+	}
+	if got := scores["Tamper signals"]; got != 0 {
+		t.Fatalf("tamper = %v, want the six-signal penalty clamped at zero", got)
+	}
 }
 
 func TestExternalComponentsRequireAHealthyFeed(t *testing.T) {

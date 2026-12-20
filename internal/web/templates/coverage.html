@@ -61,6 +61,9 @@
     </div>
 
     <h2 class="section-title">Trend</h2>
+    {{if .TrendCSVHref}}
+    <p class="muted small"><a data-testid="coverage-trend-csv" href="{{.TrendCSVHref}}">Download the coverage trend (CSV)</a></p>
+    {{end}}
     {{if .Trend}}
     <table class="probes" data-testid="coverage-trend">
       <thead><tr><th scope="col">Day</th><th scope="col">Coverage</th><th scope="col">Measured</th></tr></thead>
@@ -79,6 +82,7 @@
     {{end}}
 
     <h2 class="section-title">Blind spots</h2>
+    <p class="muted small"><a data-testid="coverage-blind-spots-csv" href="/coverage/blind-spots.csv">Download the blind spots (CSV)</a></p>
     {{if .BlindSpots}}
     <table class="probes" data-testid="blind-spots">
       <thead><tr><th scope="col">Kind</th><th scope="col">Value</th><th scope="col">Measured</th><th scope="col">Total</th><th scope="col">Coverage</th></tr></thead>
@@ -106,6 +110,7 @@
     </p>
 
     <h2 class="section-title">Sectors</h2>
+    <p class="muted small"><a data-testid="coverage-sectors-csv" href="/coverage/sectors.csv">Download the sectors (CSV)</a></p>
     {{if .Sectors}}
     <table class="probes" data-testid="sector-coverage">
       <thead><tr><th scope="col">Sector</th><th scope="col">Measured</th><th scope="col">Total</th><th scope="col">Coverage</th></tr></thead>
@@ -125,6 +130,7 @@
     {{end}}
 
     <h2 class="section-title">Stale targets</h2>
+    <p class="muted small"><a data-testid="coverage-stale-targets-csv" href="/coverage/stale-targets.csv">Download the stale targets (CSV)</a></p>
     {{if .Stale}}
     <table class="probes" data-testid="stale-targets">
       <thead><tr><th scope="col">Host</th><th scope="col">State</th><th scope="col">Last probe</th><th scope="col">Age</th></tr></thead>

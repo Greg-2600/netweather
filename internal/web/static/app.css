@@ -4,13 +4,39 @@
   --line: #1f2a37;
   --text: #e6edf3;
   --muted: #8b98a5;
-  --up: #2ea043;
+  /* One status palette for the whole app. Healthy is deliberately a calmer,
+     darker green so red, amber, purple and grey problems stand out. */
+  --up: #2f8f5b;
+  --up-text: #7ec89a;
   --degraded: #d29922;
+  --degraded-text: #f0b849;
   --down: #da3633;
+  --down-text: #ff9c97;
   --blocked: #6e7681;
   --unknown: #484f58;
   --config: #a371f7;
+  --config-text: #d2a8ff;
+  --status-up: var(--up);
+  --status-degraded: var(--degraded);
+  --status-down: var(--down);
+  --status-blocked: var(--blocked);
+  --status-unknown: var(--unknown);
+  --status-config: var(--config);
   --accent: #388bfd;
+
+  /* Type and spacing scales used by the landing page sections. */
+  --font-h1: clamp(1.6rem, 2.4vw, 2.1rem);
+  --font-h2: 1.3rem;
+  --font-h3: 1rem;
+  --font-body: 1rem;
+  --font-small: 0.82rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --panel-radius: 12px;
 }
 
 * { box-sizing: border-box; }
@@ -100,6 +126,116 @@ a { color: var(--accent); }
 .strip .strip-ok { color: var(--up); }
 .strip .strip-warn { color: var(--degraded); }
 .strip .strip-down { color: var(--down); }
+
+/* Daily uptime strip. Cells are colour plus a pattern, and the accessible
+   name carries the date and the percentage. The tooltip is the atlas-hover
+   pattern: text in the DOM, shown on hover and focus, with no inline style. */
+.uptime-days {
+  display: flex;
+  gap: 3px;
+  list-style: none;
+  margin: 0.7rem 0 0.35rem;
+  padding: 0;
+}
+.uptime-days > li {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.uptime-day {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+}
+.uptime-day:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 2;
+}
+.uptime-day-up { background: var(--up); }
+.uptime-day-degraded {
+  background: repeating-linear-gradient(-45deg, var(--degraded) 0 3px, #3a2c0a 3px 6px);
+}
+.uptime-day-down {
+  background:
+    linear-gradient(#ffd2d0, #ffd2d0) center / 100% 2px no-repeat,
+    linear-gradient(#ffd2d0, #ffd2d0) center / 2px 100% no-repeat,
+    var(--down);
+}
+.uptime-day-nodata {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.uptime-day-date {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.uptime-day-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.4rem);
+  z-index: 5;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0b0f14;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.uptime-days > li:nth-child(-n+2) .uptime-day-tip {
+  left: 0;
+  transform: none;
+}
+.uptime-days > li:nth-last-child(-n+2) .uptime-day-tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.uptime-day:hover .uptime-day-tip,
+.uptime-day:focus .uptime-day-tip {
+  visibility: visible;
+  opacity: 1;
+}
+.uptime-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+.uptime-swatch {
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: 0.15rem;
+  border-radius: 2px;
+  vertical-align: -0.1rem;
+}
 
 /* Corridor shapes (DESIGN.md §10.4). The sparkline and the loss bar are text
    glyphs, so they render without an image or a style attribute, and the
@@ -574,6 +710,38 @@ body.auth {
 }
 .sector-title .sector-up {
   font-size: 0.72rem; font-weight: 500; text-transform: none; color: var(--up);
+}
+.sector-title .sector-health,
+.sector-title .sector-down,
+.sector-title .sector-blocked,
+.sector-title .sector-learning {
+  font-size: 0.72rem; font-weight: 500; text-transform: none;
+}
+.sector-title .sector-health { color: var(--text); }
+.sector-title .sector-down { color: var(--down); }
+.sector-title .sector-blocked { color: var(--muted); }
+.sector-learning {
+  color: var(--muted);
+  white-space: nowrap;
+  text-transform: none;
+  font-weight: 500;
+}
+/* A compact 30-day strip in a group header. The cells use the target strip's
+   colour and state classes; the title carries the exact day without adding a
+   second tooltip implementation. */
+.sector-history {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  text-transform: none; font-weight: 500;
+}
+.sector-history-days { display: inline-flex; align-items: center; gap: 2px; }
+.sector-history .uptime-day {
+  display: block; flex: 0 0 auto;
+  width: 0.42rem; height: 0.85rem; border-radius: 1px;
+}
+.sector-history-csv { font-size: 0.68rem; font-weight: 500; color: var(--accent); }
+.corridor-history-csv {
+  display: inline-block; margin-left: 0.4rem;
+  font-size: 0.68rem; font-weight: 500; color: var(--accent);
 }
 .up-collapse { margin-top: 0.6rem; }
 .up-collapse > summary {
@@ -1358,6 +1526,9 @@ tr.small-coverage { color: var(--muted); }
   padding: 0.45rem 0.65rem; border: 1px solid var(--line); border-radius: 8px;
   background: #0d141f; overflow: hidden; box-sizing: border-box;
 }
+/* Live count updates set hidden when a state reaches zero. The explicit
+   display rule above would otherwise paint an empty box. */
+.atlas-stat[hidden] { display: none; }
 .atlas-stat-top {
   display: flex; align-items: baseline; gap: 0.35rem; max-width: 100%; min-width: 0;
 }
@@ -1451,33 +1622,7 @@ a.atlas-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .atlas-logs > div { margin-bottom: 0.2rem; }
 .atlas-treemap { height: 60vh; min-height: 420px; }
 
-.corridor-history { display: grid; gap: 0.75rem; margin-top: 1.25rem; }
-.corridor-history-row {
-  padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px;
-  background: #0b1119;
-}
-.corridor-history-row header {
-  display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; align-items: baseline;
-}
-.corridor-history-row header strong { font-size: 0.95rem; }
 .loss-bar { color: var(--muted); letter-spacing: 0.05em; }
-.corridor-graph { display: grid; gap: 0.25rem; margin-top: 0.6rem; }
-.corridor-bars {
-  display: flex; align-items: flex-end; gap: 2px; height: 5rem;
-  border-bottom: 1px solid var(--line);
-}
-.corridor-bar {
-  flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0;
-  background: linear-gradient(180deg, #4ea1ff, #1c4a78);
-}
-.corridor-bar:hover { filter: brightness(1.35); }
-.corridor-band { display: flex; gap: 2px; font: 10px/1.2 ui-monospace, monospace; color: var(--muted); }
-.corridor-band span { flex: 1 1 0; min-width: 2px; text-align: center; }
-.corridor-band .above { color: var(--down); }
-.corridor-band .below { color: var(--unknown); }
-
-.atlas-embedded-board { margin-top: 1.5rem; }
-.atlas-embedded-board .board { margin-top: 0.5rem; }
 
 .atlas-detail {
   width: min(960px, 94vw); max-height: 88vh; padding: 0;
@@ -1729,3 +1874,688 @@ body:has(main[data-testid="atlas"]) { overflow-x: clip; max-width: 100%; }
     transition: none;
   }
 }
+
+/* --- Atlas landing redesign (2026-12) ------------------------------------ */
+/* The signed-in landing page answers "is the internet OK, what is broken, and
+   where" first. Every section is a panel with one stable id, one status palette,
+   and one type/spacing scale. */
+
+main[data-testid="atlas"] {
+  max-width: 1400px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+
+.atlas-eyebrow {
+  margin: 0 0 var(--space-3);
+  font-size: 0.72rem;
+}
+
+.atlas-bar {
+  flex-wrap: nowrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.atlas-bar .controls { margin-left: 0; }
+
+.atlas-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.85rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.atlas-nav a {
+  color: var(--muted);
+  font-size: var(--font-small);
+  text-decoration: none;
+}
+
+.atlas-nav a:hover,
+.atlas-nav a:focus-visible { color: var(--text); }
+
+.status-pill {
+  flex: 0 0 auto;
+  font: 600 10px/1 ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  padding: 0.34rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status-pill[data-state="ok"],
+.status-pill[data-state="live"] { color: var(--up-text); border-color: var(--up); }
+.status-pill[data-state="incident"],
+.status-pill[data-state="stale"] { color: var(--down-text); border-color: var(--down); }
+.status-pill[data-state="local"],
+.status-pill[data-state="regional"],
+.status-pill[data-state="degraded"] { color: var(--degraded-text); border-color: var(--degraded); }
+.status-pill[data-state="tamper"] { color: #ff7ad9; border-color: #ff7ad9; }
+.status-pill[data-state="starting"],
+.status-pill[data-state="learning"],
+.status-pill[data-state="connecting"],
+.status-pill[data-state="retrying"] { color: var(--muted); border-color: var(--line); }
+
+.atlas-section {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.atlas-section > h2,
+.atlas-disclosure-title h2,
+.atlas-summary h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-h2);
+  line-height: 1.25;
+}
+
+.atlas-section h3 { font-size: var(--font-h3); margin: var(--space-3) 0 var(--space-2); }
+
+.atlas-section p { max-width: 100%; }
+.atlas-section svg,
+.atlas-section img { max-width: 100%; }
+
+.atlas-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.atlas-summary-copy { flex: 1 1 24rem; min-width: 0; }
+.atlas-summary h2 { margin-bottom: var(--space-2); }
+
+.atlas-verdict-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 var(--space-2);
+}
+
+.atlas-sentence {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: 1.05rem;
+  line-height: 1.45;
+}
+
+.atlas-summary .atlas-stat-rail {
+  justify-content: flex-start;
+  flex: 1 1 24rem;
+}
+
+.atlas-stat { background: var(--bg); }
+
+.attention-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.attention-worst,
+.attention-incidents { min-width: 0; }
+
+.attention-incidents {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--line);
+}
+
+.incident-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.incident-list li { min-width: 0; }
+.incident-list a { font-weight: 600; overflow-wrap: anywhere; }
+
+.incident-meta {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+
+.incident-feeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-small);
+}
+.incident-feeds a { color: var(--muted); text-decoration: underline; }
+.incident-feeds a:hover { color: var(--text); }
+
+.js-local-time { font-variant-numeric: tabular-nums; }
+
+.atlas-disclosure { padding: 0; }
+.atlas-disclosure > summary.atlas-disclosure-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+.atlas-disclosure > summary::-webkit-details-marker { display: none; }
+.atlas-disclosure > summary::after {
+  content: "▸";
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.atlas-disclosure[open] > summary::after { content: "▾"; }
+.atlas-disclosure-title h2 { margin: 0; }
+.atlas-disclosure[open] > summary { border-bottom: 1px solid var(--line); }
+.atlas-disclosure-body { padding: var(--space-4); }
+.section-link {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-small);
+  text-decoration: underline;
+}
+.section-link:hover { color: var(--text); }
+
+.section-foot { margin: var(--space-3) 0 0; font-size: var(--font-small); }
+.section-foot a { color: var(--muted); }
+
+.atlas-treemap-details { margin-top: var(--space-4); }
+.atlas-treemap-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.atlas-treemap-details[open] > summary { margin-bottom: var(--space-2); }
+.atlas-treemap { height: 38vh; min-height: 260px; max-height: 420px; }
+
+.status-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: var(--space-2) 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.status-key { display: inline-flex; align-items: center; gap: 0.3rem; }
+.status-key::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  background: var(--status-unknown);
+}
+.status-key.state-down::before { background: var(--status-down); }
+.status-key.state-degraded::before { background: var(--status-degraded); }
+.status-key.state-blocked::before { background: var(--status-blocked); }
+.status-key.state-config_error::before { background: var(--status-config); }
+.status-key.state-up::before { background: var(--status-up); }
+
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3);
+}
+
+.hub-card {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--status-unknown);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.hub-card.state-up { border-left-color: var(--status-up); }
+.hub-card.state-up_reachability { border-left-color: var(--status-up); }
+.hub-card.state-degraded { border-left-color: var(--status-degraded); }
+.hub-card.state-down { border-left-color: var(--status-down); }
+.hub-card.state-blocked,
+.hub-card.state-unmeasurable { border-left-color: var(--status-blocked); }
+.hub-card.state-config_error { border-left-color: var(--status-config); }
+
+.hub-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
+}
+.hub-city { font-weight: 700; overflow-wrap: anywhere; }
+.hub-status { font-size: var(--font-small); color: var(--muted); }
+.hub-status.state-down { color: var(--down-text); }
+.hub-status.state-degraded { color: var(--degraded-text); }
+.hub-status.state-up { color: var(--up-text); }
+.hub-status.state-config_error { color: var(--config-text); }
+.hub-count { margin: 0.25rem 0 0; }
+.hub-note { margin: 0.2rem 0 0; }
+
+.hub-endpoints {
+  display: grid;
+  gap: 0.3rem;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.hub-endpoint {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--font-small);
+  text-decoration: none;
+}
+.hub-endpoint:hover .hub-endpoint-name { text-decoration: underline; }
+.hub-endpoint-name { min-width: 0; overflow-wrap: anywhere; }
+.hub-endpoint-state { flex: none; color: var(--muted); text-align: right; }
+.hub-endpoint.state-down .hub-endpoint-state { color: var(--down-text); }
+.hub-endpoint.state-degraded .hub-endpoint-state { color: var(--degraded-text); }
+.hub-endpoint.state-config_error .hub-endpoint-state { color: var(--config-text); }
+.hub-endpoint.state-up .hub-endpoint-state { color: var(--up-text); }
+
+/* The healthy hub tail is one details so a phone can fold it away. Without
+   scripting on a wide screen it still reads as a full-width second grid of the
+   same cards. The desktop helper moves those cards back into the outer grid so
+   the page keeps the exact flat treemap it had before. */
+.hub-healthy { grid-column: 1 / -1; }
+.hub-healthy > summary { display: none; }
+.hub-healthy .hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3);
+}
+.hub-healthy[hidden] { display: none; }
+
+.corridor-spark-cell { min-width: 7.5rem; }
+.corridor-spark {
+  display: block;
+  width: 120px;
+  max-width: 100%;
+  height: 24px;
+  color: var(--accent);
+}
+.corridor-spark[data-state="state-up"] { color: var(--up-text); }
+.corridor-spark[data-state="state-degraded"] { color: var(--degraded-text); }
+.corridor-spark[data-state="state-down"] { color: var(--down-text); }
+.corridor-spark[data-state="state-blocked"],
+.corridor-spark[data-state="state-unknown"] { color: var(--muted); }
+.corridor-spark[data-state="state-config_error"] { color: var(--config-text); }
+.spark-line { stroke: currentColor; }
+
+.coverage-trend { margin: var(--space-3) 0 0; }
+.trend-svg {
+  display: none;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--accent);
+}
+.coverage-trend.trend-ready .trend-svg { display: block; }
+.coverage-trend.trend-ready .trend-values { display: none; }
+.trend-labels text { fill: var(--muted); font-size: 8px; }
+.trend-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.7rem;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  list-style: none;
+}
+.trend-day { color: var(--text); }
+
+/* Status colours used by tiles, chips, pills, and the treemap legend. */
+.chip.state-up b,
+.tile.state-up .state,
+.detail-state.state-up b { color: var(--up-text); }
+.chip.state-down b,
+.detail-state.state-down b { color: var(--down-text); }
+.detail-state.state-degraded b { color: var(--degraded-text); }
+.verdict-OK { color: var(--up-text); border-color: rgba(47, 143, 91, 0.55); }
+.verdict-INCIDENT,
+.verdict-STALE { color: var(--down-text); border-color: rgba(218, 54, 51, 0.55); }
+.verdict-LOCAL,
+.verdict-REGIONAL { color: var(--degraded-text); border-color: rgba(210, 153, 34, 0.55); }
+.verdict-TAMPER { color: #ff7ad9; border-color: rgba(255, 122, 217, 0.55); }
+.worst-pill.state-up,
+.worst-pill.state-up_reachability { background: var(--up); }
+.worst-pill.state-down { background: var(--down); }
+.worst-pill.state-degraded { background: var(--degraded); }
+.worst-pill.state-blocked { background: var(--blocked); }
+.worst-pill.state-config_error { background: var(--config); }
+
+@media (max-width: 800px) {
+  .attention-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .attention-incidents {
+    padding-left: 0;
+    padding-top: var(--space-4);
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 600px) {
+  /* Two rows, not a squeezed one: brand, the single status pill, and Sign out
+     stay on row one; the section links get a full-width scrolling strip on row
+     two. The version is hidden at this width so it can never collide with the
+     strip. Nothing is clipped mid-word and the page gains no horizontal scroll. */
+  .atlas-bar {
+    flex-wrap: wrap;
+    gap: 0.25rem var(--space-3);
+    overflow: visible;
+  }
+  .atlas-bar > .brand {
+    order: 1; flex: 0 0 auto; min-height: 40px;
+    display: inline-flex; align-items: center;
+  }
+  .atlas-brand-tag { display: none; }
+  .atlas-bar > .status-pill { order: 2; margin-left: 0; flex: 0 0 auto; }
+  .atlas-bar > .controls {
+    order: 3; margin-left: auto; flex: 0 0 auto;
+    min-height: 40px; display: flex; align-items: center;
+  }
+  .atlas-bar .controls button.link {
+    min-height: 40px; display: inline-flex; align-items: center;
+  }
+  .atlas-nav {
+    order: 4;
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    gap: 0 0.9rem;
+    padding: 0;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .atlas-nav::-webkit-scrollbar { display: none; }
+  .atlas-nav a {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .atlas-bar > .muted { display: none; } /* version */
+
+  .atlas-section {
+    margin-top: var(--space-1);
+    padding: 0.65rem;
+    overflow-x: visible;
+  }
+  .atlas-section > h2,
+  .atlas-disclosure-title h2,
+  .atlas-summary h2 { margin-bottom: var(--space-2); }
+
+  /* The summary is a compact column: sentence, then the count grid directly
+     below. The old column flex basis of 24rem applied to the vertical axis and
+     opened a large empty row. */
+  .atlas-summary-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+  .atlas-summary-copy,
+  .atlas-summary .atlas-stat-rail {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .atlas-verdict-line { margin-bottom: var(--space-1); }
+  .atlas-sentence {
+    margin: var(--space-2) 0 0;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+  .atlas-summary .atlas-stat-rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: var(--space-2);
+  }
+  .atlas-summary .atlas-stat-rail .atlas-stat { width: auto; }
+
+  .atlas-section table.probes,
+  .atlas-section table.probes tbody,
+  .atlas-section table.probes tr,
+  .atlas-section table.probes td { display: block; width: 100%; }
+  .atlas-section table.probes thead { display: none; }
+  .atlas-section table.probes tr {
+    margin: 0 0 var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .atlas-section table.probes td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.1rem 0.75rem;
+    padding: 0.08rem 0;
+    border: 0;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .atlas-section table.probes td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-weight: 600;
+    text-align: left;
+  }
+  .atlas-section table.probes td.detail,
+  .atlas-section .corridor-path { max-width: none; }
+
+  /* Corridors keep every field in a compact stack: one label/value line per
+     field, a small card margin, and a sparkline that shrinks into the row. */
+  #atlas-corridors table.probes tr {
+    margin: 0 0 var(--space-2);
+    padding: 0.4rem 0.5rem;
+  }
+  #atlas-corridors table.probes td {
+    padding: 0;
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+  #atlas-corridors table.probes td.detail,
+  #atlas-corridors table.probes td.corridor-path { max-width: none; }
+
+  /* The Sectors table is a short label/value grid on phones: three compact
+     rows per sector instead of seven stacked lines. */
+  #atlas-board table.probes tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      "group group group group link link"
+      "targets targets health health down down"
+      "blocked blocked worst worst worst worst";
+    gap: 0.1rem 0.6rem;
+  }
+  #atlas-board table.probes td { padding: 0; }
+  #atlas-board table.probes td:nth-child(1) { grid-area: group; }
+  #atlas-board table.probes td:nth-child(2) { grid-area: targets; }
+  #atlas-board table.probes td:nth-child(3) { grid-area: health; }
+  #atlas-board table.probes td:nth-child(4) { grid-area: down; }
+  #atlas-board table.probes td:nth-child(5) { grid-area: blocked; }
+  #atlas-board table.probes td:nth-child(6) { grid-area: worst; }
+  #atlas-board table.probes td:nth-child(7) { grid-area: link; }
+
+  .board { gap: var(--space-3); }
+  .sector-title {
+    min-height: 40px;
+    margin-bottom: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .tiles {
+    gap: 0.4rem;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  }
+  .board.density-comfortable .tiles {
+    gap: 0.4rem;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  }
+  .tile {
+    min-height: 4.5rem;
+    padding: 0.4rem 0.5rem;
+    gap: 0;
+  }
+  .tile .favicon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .board.density-comfortable .tile { padding: 0.6rem; }
+  .up-collapse > summary {
+    min-height: 40px;
+    align-items: center;
+    margin-bottom: var(--space-2);
+  }
+
+  .world-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .tile.country {
+    min-height: 0;
+    padding: 0.45rem 0.55rem;
+    gap: 0.1rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "flag code"
+      "count state";
+    align-items: center;
+    column-gap: 0.4rem;
+  }
+  .tile.country .flag { grid-area: flag; }
+  .tile.country .country-code { grid-area: code; font-size: 1rem; }
+  .tile.country .country-count { grid-area: count; }
+  .tile.country .state { grid-area: state; text-align: right; }
+
+  .hub-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .hub-card {
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+  .hub-card-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .hub-city {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hub-status {
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .hub-count { display: none; }
+  .hub-note { margin: 0.1rem 0 0; }
+  .hub-endpoints {
+    gap: 0;
+    margin-top: var(--space-1);
+    padding-top: 0;
+  }
+  .hub-endpoints li + li { border-top: 1px solid var(--line); }
+  .hub-endpoint {
+    min-height: 40px;
+    align-items: center;
+    padding: 0.1rem 0;
+  }
+
+  .hub-healthy {
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+  .hub-healthy > summary {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    color: var(--muted);
+    font-size: var(--font-small);
+    cursor: pointer;
+    list-style: none;
+  }
+  .hub-healthy > summary::-webkit-details-marker { display: none; }
+  .hub-healthy > summary::after { content: "▸"; margin-left: auto; }
+  .hub-healthy[open] > summary::after { content: "▾"; }
+  .hub-healthy[open] > summary {
+    border-bottom: 1px solid var(--line);
+    margin-bottom: var(--space-2);
+  }
+  .hub-healthy .hub-grid {
+    display: grid;
+    gap: var(--space-2);
+    padding: 0 var(--space-2) var(--space-2);
+  }
+
+  .corridor-spark-cell { min-width: 0; }
+  .corridor-spark-cell .corridor-spark {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: 24px;
+  }
+
+  .atlas-disclosure > summary.atlas-disclosure-title {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .atlas-disclosure-body { padding: var(--space-3); }
+}
+
+/* A problem box that is too small for a server-rendered label still has to be
+   identifiable. The name comes from the same data-tip-name attribute the hover
+   card uses, so no repeated text is sent for every small tile. */
+.map-tile:not([data-tip-state="UP"]):not(:has(.map-tile-name))::after {
+  content: attr(data-tip-name);
+  display: block;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.map-tile:not([data-tip-state="UP"]):not(:has(.map-tile-name)) .map-tile-ticker { display: none; }
+
+/* The treemap tiles carry a server-computed inline colour for area/severity.
+   On the landing page the label state is the source of truth, so map the tile
+   back onto the same status palette as the chips, pills, and legend. */
+.map-tile[data-tip-state="UP"] { background: var(--status-up) !important; }
+.map-tile[data-tip-state="DEGRADED"] { background: var(--status-degraded) !important; color: #0b0f14; }
+.map-tile[data-tip-state="DOWN"] { background: var(--status-down) !important; }
+.map-tile[data-tip-state="BLOCKED"],
+.map-tile[data-tip-state="BOT CHALLENGE"],
+.map-tile[data-tip-state="UNMEASURABLE"] { background: var(--status-blocked) !important; }
+.map-tile[data-tip-state="CONFIG ERROR"] { background: var(--status-config) !important; color: #0b0f14; }
+.map-tile[data-tip-state="NO DATA"] { background: var(--status-unknown) !important; }

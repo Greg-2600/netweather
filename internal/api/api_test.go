@@ -15,12 +15,14 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Greg-2600/netweather/internal/api"
 	"github.com/Greg-2600/netweather/internal/baseline"
 	"github.com/Greg-2600/netweather/internal/board"
+	"github.com/Greg-2600/netweather/internal/corridor"
 	"github.com/Greg-2600/netweather/internal/ihi"
 	"github.com/Greg-2600/netweather/internal/logging"
 	"github.com/Greg-2600/netweather/internal/probe"
@@ -1162,6 +1164,63 @@ func TestIncidentsList(t *testing.T) {
 		t.Error("open=true was not passed through")
 	}
 
+	// Test absent open parameter (defaults to false)
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("absent open status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if reader.lastOpen {
+		t.Error("absent open should pass open=false")
+	}
+
+	// Test explicit open=false
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=false", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open=false status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if reader.lastOpen {
+		t.Error("open=false should pass open=false")
+	}
+
+	// Test rejected spellings / values
+	rejected := []string{"1", "TRUE", "FALSE", "yes", "no", "t", "f", "true ", " typo"}
+	for _, val := range rejected {
+		rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open="+url.QueryEscape(val), testToken)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("open=%q status = %d, want 400 invalid_argument", val, rec.Code)
+		}
+	}
+
+	// Test unconfigured reader
+	unconfiguredRec := do(newIncidentsHandler(t, nil), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if unconfiguredRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured status = %d, want 503", unconfiguredRec.Code)
+	}
+
+	// Test failed reader
+	failedReader := &fakeIncidents{err: errors.New("db down")}
+	failedRec := do(newIncidentsHandler(t, failedReader), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if failedRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("failed reader status = %d, want 503", failedRec.Code)
+	}
+
+	// Test unchanged HEAD and auth behavior
+	headRec := do(newIncidentsHandler(t, reader), http.MethodHead, "/api/v1/incidents?open=true", testToken)
+	if headRec.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", headRec.Code)
+	}
+
+	unauthRec := do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=true", "")
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d, want 401", unauthRec.Code)
+	}
+
+	// Re-run the main GET request to unmarshal and check items
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents?open=true", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+
 	var env dataEnvelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
 		t.Fatal(err)
@@ -1234,6 +1293,107 @@ func TestIncidentByIDMissing(t *testing.T) {
 	rec := do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, "/api/v1/incidents/nope", testToken)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestIncidentTimelineAPI(t *testing.T) {
+	t.Parallel()
+
+	opened := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	closed := time.Date(2026, 11, 17, 14, 30, 0, 0, time.FixedZone("CET", 2*60*60))
+	annotated := time.Date(2026, 11, 17, 13, 0, 0, 0, time.UTC)
+	reader := &fakeIncidents{items: []store.Incident{{
+		ID: "inc-1", OpenedAt: opened, ClosedAt: closed, ClosedReason: "cluster cleared",
+		AnnotatedAt: annotated, Annotation: "AWS us-east-1, confirmed",
+	}}}
+	rec := do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+
+	var env dataEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	var items []struct {
+		Time  string `json:"time"`
+		State string `json:"state"`
+		Text  string `json:"text"`
+	}
+	if err := json.Unmarshal(env.Data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || env.Meta.Count != 3 {
+		t.Fatalf("timeline = %+v, meta.count = %d", items, env.Meta.Count)
+	}
+	want := []struct{ time, state, text string }{
+		{"2026-11-17T12:00:00Z", "open", "Incident opened"},
+		{"2026-11-17T12:30:00Z", "closed", "Incident closed"},
+		{"2026-11-17T13:00:00Z", "annotation", "Operator annotation recorded"},
+	}
+	for i, w := range want {
+		if items[i].Time != w.time || items[i].State != w.state || items[i].Text != w.text {
+			t.Errorf("milestone %d = %+v, want %+v", i, items[i], w)
+		}
+	}
+	if strings.Contains(rec.Body.String(), "AWS us-east-1") {
+		t.Fatal("timeline leaked annotation text; it belongs on the incident object")
+	}
+
+	openReader := &fakeIncidents{items: []store.Incident{{ID: "inc-open", OpenedAt: opened}}}
+	rec = do(newIncidentsHandler(t, openReader), http.MethodGet, "/api/v1/incidents/inc-open/timeline", testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("open-only status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(env.Data, &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].State != "open" || env.Meta.Count != 1 {
+		t.Fatalf("open-only timeline = %+v, meta.count = %d", items, env.Meta.Count)
+	}
+}
+
+func TestIncidentTimelineErrorsAndMethod(t *testing.T) {
+	t.Parallel()
+
+	rec := do(newIncidentsHandler(t, nil), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured status = %d, want 503", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, "/api/v1/incidents/nope/timeline", testToken)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown id status = %d, want 404", rec.Code)
+	}
+
+	for _, path := range []string{"/api/v1/incidents/a/b/timeline", "/api/v1/incidents/timeline"} {
+		rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, path, testToken)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", path, rec.Code)
+		}
+	}
+
+	reader := incidentFixture()
+	reader.err = errors.New("db down")
+	rec = do(newIncidentsHandler(t, reader), http.MethodGet, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("reader failure status = %d, want 503", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodGet, "/api/v1/incidents/inc-1/timeline", "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
+	}
+
+	rec = do(newIncidentsHandler(t, incidentFixture()), http.MethodPost, "/api/v1/incidents/inc-1/timeline", testToken)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", rec.Code)
+	}
+	if got := rec.Header().Get("Allow"); got != "GET, HEAD" {
+		t.Fatalf("Allow = %q, want GET, HEAD", got)
 	}
 }
 
@@ -1360,6 +1520,48 @@ func TestMetricsMountsOnlyWhenConfigured(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "netweather_targets") {
 		t.Fatalf("body = %q", rec.Body.String())
+	}
+}
+
+func TestMetricsIsNeverCompressed(t *testing.T) {
+	t.Parallel()
+
+	// /metrics is a machine scrape, not an application response, and it sits
+	// outside the compression middleware even though text/plain is otherwise
+	// compressible. A scraper must see the bytes it asked for.
+	body := strings.Repeat("netweather_targets{state=\"down\"} 1\n", 200)
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(body))
+	})
+	h, err := api.New(
+		api.Config{Listen: "127.0.0.1:2600", Token: testToken},
+		api.Deps{
+			Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Metrics:   metrics,
+			Version:   "test",
+			Commit:    "deadbeef",
+			StartedAt: time.Now(),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("/metrics was compressed: %q", got)
+	}
+	if rec.Body.String() != body {
+		t.Fatalf("/metrics body length = %d, want %d", rec.Body.Len(), len(body))
 	}
 }
 
@@ -2577,6 +2779,83 @@ func TestEventsSendsSnapshotThenDeltas(t *testing.T) {
 	}
 }
 
+// countingStateSource is a Source that also offers the narrow StateSource read.
+// The event tracker runs whether or not a client is connected, so the test can
+// observe which read it chose without opening a stream.
+type countingStateSource struct {
+	narrow atomic.Int64
+	full   atomic.Int64
+}
+
+func (s *countingStateSource) Snapshot(context.Context) ([]board.Target, error) {
+	s.full.Add(1)
+	return []board.Target{{ID: "1", Host: "chase.com", State: board.StateUp}}, nil
+}
+
+func (s *countingStateSource) StateSnapshot(context.Context) ([]board.StateTarget, error) {
+	s.narrow.Add(1)
+	return []board.StateTarget{{ID: "1", Host: "chase.com", Name: "Chase", State: board.StateUp}}, nil
+}
+
+// fullOnlySource offers only the full snapshot, the shape an older or custom
+// Source has. The tracker must keep working through it.
+type fullOnlySource struct {
+	calls atomic.Int64
+}
+
+func (s *fullOnlySource) Snapshot(context.Context) ([]board.Target, error) {
+	s.calls.Add(1)
+	return []board.Target{{ID: "1", Host: "chase.com", State: board.StateUp}}, nil
+}
+
+func TestEventTrackerPrefersNarrowStateSnapshot(t *testing.T) {
+	t.Parallel()
+
+	src := &countingStateSource{}
+	changes := board.NewBroadcast()
+	_ = newEventsHandler(t, src, changes) // starts the tracker and its baseline
+
+	if got := src.narrow.Load(); got != 1 {
+		t.Fatalf("baseline narrow reads = %d, want 1", got)
+	}
+	if got := src.full.Load(); got != 0 {
+		t.Fatalf("baseline full reads = %d, want 0", got)
+	}
+
+	changes.Notify()
+	deadline := time.Now().Add(5 * time.Second)
+	for src.narrow.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := src.narrow.Load(); got < 2 {
+		t.Fatalf("narrow reads after wake = %d, want at least 2", got)
+	}
+	if got := src.full.Load(); got != 0 {
+		t.Fatalf("full reads after wake = %d, want 0", got)
+	}
+}
+
+func TestEventTrackerFallsBackToFullSnapshot(t *testing.T) {
+	t.Parallel()
+
+	src := &fullOnlySource{}
+	changes := board.NewBroadcast()
+	_ = newEventsHandler(t, src, changes)
+
+	if got := src.calls.Load(); got != 1 {
+		t.Fatalf("baseline full reads = %d, want 1", got)
+	}
+
+	changes.Notify()
+	deadline := time.Now().Add(5 * time.Second)
+	for src.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := src.calls.Load(); got < 2 {
+		t.Fatalf("full reads after wake = %d, want at least 2", got)
+	}
+}
+
 func TestEventsRequiresAuthAndSource(t *testing.T) {
 	t.Parallel()
 
@@ -3362,6 +3641,85 @@ func TestTraceRateLimit(t *testing.T) {
 	}
 }
 
+func TestTracePreflightFailuresDoNotSpendBudget(t *testing.T) {
+	t.Parallel()
+
+	tracer := &fakeTracer{result: probe.TraceResult{
+		Destination: netip.MustParseAddr("203.0.113.10"),
+		Reached:     true,
+	}}
+	resolver := &fakeResolver{addrs: []netip.Addr{netip.MustParseAddr("203.0.113.10")}}
+	targets := traceTargets()
+	h := newTraceHandler(t, targets, tracer, resolver)
+
+	// Method and auth refusals keep their existing behaviour and spend nothing.
+	if rec := do(h, http.MethodGet, "/api/v1/targets/t1/trace", testToken); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d, want 405", rec.Code)
+	}
+	if rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want int
+	}{
+		{"bad target id", "/api/v1/targets/a/b/trace", http.StatusNotFound},
+		{"unknown target", "/api/v1/targets/nope/trace", http.StatusNotFound},
+	} {
+		rec := do(h, http.MethodPost, tc.path, testToken)
+		if rec.Code != tc.want {
+			t.Fatalf("%s: status = %d, want %d", tc.name, rec.Code, tc.want)
+		}
+	}
+
+	targets.err = errors.New("database is locked")
+	rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("target lookup failure status = %d, want 503", rec.Code)
+	}
+	targets.err = nil
+
+	resolver.err = errors.New("nxdomain")
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("resolve error status = %d, want 503", rec.Code)
+	}
+	resolver.err = nil
+	resolver.addrs = nil
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("empty resolve status = %d, want 503", rec.Code)
+	}
+	resolver.addrs = []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+
+	if tracer.calls != 0 {
+		t.Fatalf("tracer ran %d times during preflight failures, want 0", tracer.calls)
+	}
+
+	for i := 0; i < 10; i++ {
+		rec := do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("run %d after preflight failures: status = %d, body=%s", i+1, rec.Code, rec.Body)
+		}
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
+	}
+
+	rec = do(h, http.MethodPost, "/api/v1/targets/t1/trace", testToken)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429 after the ten real runs", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("429 without a Retry-After hint")
+	}
+	if tracer.calls != 10 {
+		t.Fatalf("tracer ran %d times, want 10", tracer.calls)
+	}
+}
+
 func TestTraceRejectsBadRequests(t *testing.T) {
 	t.Parallel()
 
@@ -3675,22 +4033,34 @@ type fakeCorridors struct {
 	err      error
 }
 
-func (f *fakeCorridors) CorridorStatus(context.Context) ([]store.CorridorStatus, error) {
+func (f *fakeCorridors) CorridorStatus(context.Context, ...map[string]string) ([]store.CorridorStatus, error) {
 	return f.statuses, f.err
 }
 
-func newCorridorsHandler(t *testing.T, reader api.CorridorReader) http.Handler {
+func (f *fakeCorridors) CorridorSeries(context.Context, time.Time, ...map[string]string) (map[string][]store.CorridorSample, error) {
+	return nil, f.err
+}
+
+type fakeCorridorPlans map[string]corridor.Plan
+
+func (f fakeCorridorPlans) CorridorPlans(context.Context) map[string]corridor.Plan { return f }
+
+func newCorridorsHandler(t *testing.T, reader api.CorridorReader, plans ...api.CorridorPlanReader) http.Handler {
 	t.Helper()
 
+	deps := api.Deps{
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Corridors: reader,
+		Version:   "test",
+		Commit:    "deadbeef",
+		StartedAt: time.Now(),
+	}
+	if len(plans) > 0 {
+		deps.CorridorPlans = plans[0]
+	}
 	h, err := api.New(
 		api.Config{Listen: "127.0.0.1:2600", Token: testToken},
-		api.Deps{
-			Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-			Corridors: reader,
-			Version:   "test",
-			Commit:    "deadbeef",
-			StartedAt: time.Now(),
-		},
+		deps,
 	)
 	if err != nil {
 		t.Fatalf("api.New: %v", err)
@@ -3705,6 +4075,8 @@ func TestCorridorsAPI(t *testing.T) {
 	latest := store.CorridorSample{
 		CorridorID: "nyc-lon", TS: started.Add(time.Hour),
 		RTTMS: 82.5, Loss: 0, OK: true,
+		Vantage: "tor:US", Series: "tor:US|us-nyc.example:443,uk-lon.example:443",
+		NearMS: 20.5, FarMS: 103,
 	}
 	open := store.CorridorEvent{
 		ID: "ce-1", CorridorID: "nyc-lon", Kind: "rtt_step",
@@ -3716,7 +4088,13 @@ func TestCorridorsAPI(t *testing.T) {
 		{Corridor: store.Corridor{ID: "lon-sin", From: "LON", To: "SIN"}},
 	}}
 
-	rec := do(newCorridorsHandler(t, reader), http.MethodGet, "/api/v1/corridors", testToken)
+	plans := fakeCorridorPlans{
+		"nyc-lon": {
+			Endpoints: []string{"us-nyc.example:443", "uk-lon.example:443"}, Vantage: "tor:US",
+			Series: "tor:US|us-nyc.example:443,uk-lon.example:443",
+		},
+	}
+	rec := do(newCorridorsHandler(t, reader, plans), http.MethodGet, "/api/v1/corridors", testToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
 	}
@@ -3726,14 +4104,20 @@ func TestCorridorsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var items []struct {
-		ID     string `json:"id"`
-		From   string `json:"from"`
-		To     string `json:"to"`
-		Latest *struct {
-			TS    string  `json:"ts"`
-			RTTMS float64 `json:"rtt_ms"`
-			Loss  float64 `json:"loss"`
-			OK    bool    `json:"ok"`
+		ID      string  `json:"id"`
+		From    string  `json:"from"`
+		To      string  `json:"to"`
+		Vantage string  `json:"vantage"`
+		Near    string  `json:"near"`
+		Far     string  `json:"far"`
+		NearMS  float64 `json:"near_ms"`
+		FarMS   float64 `json:"far_ms"`
+		Latest  *struct {
+			TS     string  `json:"ts"`
+			RTTMS  float64 `json:"rtt_ms"`
+			Loss   float64 `json:"loss"`
+			OK     bool    `json:"ok"`
+			Series string  `json:"series"`
 		} `json:"latest"`
 		OpenEvent *struct {
 			Kind      string `json:"kind"`
@@ -3754,6 +4138,12 @@ func TestCorridorsAPI(t *testing.T) {
 	}
 	if first.Latest == nil || first.Latest.RTTMS != 82.5 || first.Latest.TS != "2026-11-17T11:00:00Z" {
 		t.Fatalf("latest = %+v", first.Latest)
+	}
+	if first.Vantage != "tor:US" || first.Near != "us-nyc.example:443" || first.Far != "uk-lon.example:443" {
+		t.Fatalf("vantage/near/far = %+v", first)
+	}
+	if first.NearMS != 20.5 || first.FarMS != 103 {
+		t.Fatalf("near/far ms = %v/%v", first.NearMS, first.FarMS)
 	}
 	if first.OpenEvent == nil || first.OpenEvent.Kind != "rtt_step" || first.OpenEvent.Detail == "" {
 		t.Fatalf("open_event = %+v", first.OpenEvent)

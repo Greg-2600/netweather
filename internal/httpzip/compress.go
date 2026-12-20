@@ -1,4 +1,14 @@
-package api
+// Package httpzip provides a small gzip response middleware for text bodies.
+//
+// It is deliberately conservative about what it will compress. The browser
+// surface renders a CSRF token into every application page and the login page
+// also carries the access token, so HTML is never eligible: compressing a body
+// that mixes attacker-influenced text with a secret is the BREACH attack. Only
+// content types where netweather never places a token are allowed: JSON, plain
+// text, CSS, JavaScript, and SVG/XML assets. Callers still decide where to
+// mount the middleware; the API mounts it on /api/ and the browser surface
+// mounts it around routes whose bodies it knows are non-secret (static files).
+package httpzip
 
 import (
 	"bytes"
@@ -9,13 +19,13 @@ import (
 	"sync"
 )
 
-// compressionThreshold is the documented cut-off: JSON under 1 KiB is not worth
-// the header and CPU, and a small response compressed is usually larger.
+// compressionThreshold is the documented cut-off: bodies under 1 KiB are not
+// worth the header and CPU, and a small response compressed is usually larger.
 const compressionThreshold = 1024
 
 // gzipWriterPool reuses compressors between responses. A default gzip.Writer
-// allocates the flate hash tables, about 1 MiB, so paying that per API response
-// is the largest allocation in the HTTP path. Reset makes a used writer safe to
+// allocates the flate hash tables, about 1 MiB, so paying that per response is
+// the largest allocation in the HTTP path. Reset makes a used writer safe to
 // hand to the next request; the pool is bounded by the number of Ps and the
 // garbage collector, so a burst cannot pin an unbounded amount.
 var gzipWriterPool = sync.Pool{
@@ -37,14 +47,26 @@ func putGzipWriter(zw *gzip.Writer) {
 	gzipWriterPool.Put(zw)
 }
 
-// compressibleType limits compression to bodies where gzip reliably helps and
-// the client expects it. SSE is explicitly excluded: compression buffers, and a
-// stream that buffers is not a stream.
+// compressibleType limits compression to bodies where gzip reliably helps, the
+// client expects it, and netweather never embeds a secret. SSE is explicitly
+// excluded: compression buffers, and a stream that buffers is not a stream.
+// HTML is explicitly excluded for BREACH: every rendered application page and
+// the login page carry a CSRF token (login also carries the access token).
+// CSV is excluded because the export endpoint is already a streaming download.
 func compressibleType(contentType string) bool {
 	ct := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
 	switch ct {
-	case "application/json", "text/plain":
+	case "application/json",
+		"text/plain",
+		"text/css",
+		"text/javascript",
+		"application/javascript",
+		"image/svg+xml",
+		"application/xml",
+		"text/xml":
 		return true
+	case "text/html", "application/xhtml+xml", "text/event-stream", "text/csv":
+		return false
 	}
 	return strings.HasSuffix(ct, "+json")
 }
@@ -59,16 +81,24 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-// withCompression gzips JSON bodies above the threshold. It buffers until the
-// threshold is crossed, so a small response keeps its exact bytes and length.
-func withCompression(next http.Handler) http.Handler {
+// WithCompression gzips eligible bodies above the threshold. It buffers until
+// the threshold is crossed, so a small response keeps its exact bytes and
+// length. A response that is already encoded, a partial (Range) response, a
+// stream, or HTML passes through untouched.
+func WithCompression(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !acceptsGzip(r) || r.Method == http.MethodHead {
+		// The representation depends on Accept-Encoding even when this request
+		// does not get gzip, so state that on every response the middleware
+		// sees.
+		w.Header().Add("Vary", "Accept-Encoding")
+
+		// Range responses must keep their exact byte ranges; gzip would make
+		// Content-Range describe the wrong bytes. Serve those as identity.
+		if !acceptsGzip(r) || r.Method == http.MethodHead || r.Header.Get("Range") != "" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		w.Header().Add("Vary", "Accept-Encoding")
 		cw := &compressWriter{ResponseWriter: w}
 		defer func() { _ = cw.Close() }()
 		next.ServeHTTP(cw, r)
@@ -97,11 +127,20 @@ func (w *compressWriter) WriteHeader(status int) {
 	w.headerSet = true
 	w.status = status
 
-	// Streaming and already-encoded responses pass through untouched.
+	// Streaming, already-encoded, and partial responses pass through
+	// untouched. HTML and other secret-bearing content types are refused by
+	// compressibleType.
 	if ct := w.Header().Get("Content-Type"); !compressibleType(ct) {
 		w.disabled = true
 	}
 	if w.Header().Get("Content-Encoding") != "" {
+		w.disabled = true
+	}
+	if status == http.StatusPartialContent || w.Header().Get("Content-Range") != "" {
+		w.disabled = true
+	}
+	switch status {
+	case http.StatusNoContent, http.StatusNotModified:
 		w.disabled = true
 	}
 	if !w.disabled {
@@ -136,7 +175,7 @@ func (w *compressWriter) Write(p []byte) (int, error) {
 
 	// Buffer only enough to make the threshold decision. Keeping the rest out
 	// of the buffer bounds it at compressionThreshold even when a handler
-	// writes a whole multi-megabyte JSON body in one call.
+	// writes a whole multi-megabyte body in one call.
 	room := compressionThreshold - w.buf.Len()
 	if len(p) < room {
 		w.buf.Write(p)

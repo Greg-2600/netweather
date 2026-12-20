@@ -151,9 +151,14 @@ func (s *Store) Record(ctx context.Context, probes []Probe) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	stmts, err := prepareBatchStatements(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	var transitions []Transition
 	for _, p := range probes {
-		transition, err := recordOne(ctx, tx, p)
+		transition, err := recordOne(ctx, tx, stmts, p)
 		if err != nil {
 			return err
 		}
@@ -176,32 +181,37 @@ func (s *Store) Record(ctx context.Context, probes []Probe) error {
 	return nil
 }
 
-func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
-	ts := p.TS.UnixMilli()
-	detail := sanitizeDetail(p.Detail)
+// batchStatements are the two INSERTs every probe in a batch runs. Preparing
+// them once per transaction instead of once per probe removes the SQL parse and
+// query-plan cost from all but the first row: a scheduler step normally records
+// several due targets, and each row is otherwise re-planned from the same text.
+type batchStatements struct {
+	probe  *sql.Stmt
+	rollup *sql.Stmt
+}
 
-	res, err := tx.ExecContext(ctx, `
+func prepareBatchStatements(ctx context.Context, tx *sql.Tx) (*batchStatements, error) {
+	probe, err := tx.PrepareContext(ctx, insertProbeSQL)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepare probe: %w", err)
+	}
+	rollup, err := tx.PrepareContext(ctx, insertRollupSQL)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepare rollup: %w", err)
+	}
+	return &batchStatements{probe: probe, rollup: rollup}, nil
+}
+
+const insertProbeSQL = `
 		INSERT INTO probe (
 			target_id, vantage_id, ts, bucket_30s, state, stage, error_class,
 			http_status, latency_ms, family, cdn, asn, confidence, detail,
 			cert_issuer, cert_not_after
 		) VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0),
 		          NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, 0), ?, NULLIF(?, ''),
-		          NULLIF(?, ''), NULLIF(?, 0))`,
-		p.TargetID, p.VantageID, ts, ts/30000, string(p.State), p.Stage,
-		p.ErrorClass, p.HTTPStatus, p.LatencyMS, p.Family, p.CDN, p.ASN,
-		confidenceOrDefault(p.Confidence), detail,
-		p.CertIssuer, certExpiry(p.CertNotAfter))
-	if err != nil {
-		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
-	}
-	probeID, err := res.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
-	}
+		          NULLIF(?, ''), NULLIF(?, 0))`
 
-	up, degraded, down, blocked, unknown := counters(p.State)
-	if _, err := tx.ExecContext(ctx, `
+const insertRollupSQL = `
 		INSERT INTO rollup_5m (
 			target_id, vantage_id, bucket, n, up, degraded, down, blocked, unknown, ewma50_ms, ewma95_ms
 		) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
@@ -224,7 +234,27 @@ func recordOne(ctx context.Context, tx *sql.Tx, p Probe) (*Transition, error) {
 				WHEN excluded.ewma95_ms IS NULL THEN ewma95_ms
 				WHEN ewma95_ms IS NULL THEN excluded.ewma95_ms
 				ELSE CAST(0.3*excluded.ewma95_ms + 0.7*ewma95_ms AS INTEGER)
-			END`,
+			END`
+
+func recordOne(ctx context.Context, tx *sql.Tx, stmts *batchStatements, p Probe) (*Transition, error) {
+	ts := p.TS.UnixMilli()
+	detail := sanitizeDetail(p.Detail)
+
+	res, err := stmts.probe.ExecContext(ctx,
+		p.TargetID, p.VantageID, ts, ts/30000, string(p.State), p.Stage,
+		p.ErrorClass, p.HTTPStatus, p.LatencyMS, p.Family, p.CDN, p.ASN,
+		confidenceOrDefault(p.Confidence), detail,
+		p.CertIssuer, certExpiry(p.CertNotAfter))
+	if err != nil {
+		return nil, fmt.Errorf("store: probe %s: %w", p.TargetID, err)
+	}
+	probeID, err := res.LastInsertId()
+	if err != nil {
+		return nil, fmt.Errorf("store: probe id %s: %w", p.TargetID, err)
+	}
+
+	up, degraded, down, blocked, unknown := counters(p.State)
+	if _, err := stmts.rollup.ExecContext(ctx,
 		p.TargetID, p.VantageID, ts/300000,
 		up, degraded, down, blocked, unknown,
 		nullInt(p.LatencyMS), nullInt(p.LatencyMS)); err != nil {
@@ -310,32 +340,38 @@ func recordState(ctx context.Context, tx *sql.Tx, p Probe, ts int64, detail stri
 		p.TargetID, p.VantageID).
 		Scan(&class, &host, &tier, &prevState, &prevSince, &failStreak, &okStreak, &prevLastErr)
 
-	// The confirmation rules need the last three observations: the reference
-	// class confirms DOWN on two failures out of three, and BLOCKED needs the
-	// same challenge signature twice (DESIGN.md §7.4). The current probe was
-	// inserted just above, so it is the newest row.
+	// The confirmation rules need the newest observations only in two cases:
+	// a reference target's DOWN candidate reads the last three, and a BLOCKED
+	// candidate walks the same-signature streak (DESIGN.md §7.4). Every other
+	// decision is made from target_state alone, so an UP probe on the bulk of
+	// the fleet skips the read entirely. The current probe was inserted just
+	// above, so when the read is needed it is the newest row.
 	recentFails := 0
 	blockedStreak := 0
-	recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
-	if recentErr != nil {
-		return nil, recentErr
-	}
-	for i, row := range recent {
-		if row.state == state.Down {
-			if i < 3 {
-				recentFails++
+	needHistory := err == nil && (p.State == state.Blocked ||
+		(p.State == state.Down && confirm.ClassFor(class) == confirm.Reference))
+	if needHistory {
+		recent, recentErr := recentObservations(ctx, tx, p.TargetID, p.VantageID)
+		if recentErr != nil {
+			return nil, recentErr
+		}
+		for i, row := range recent {
+			if row.state == state.Down {
+				if i < 3 {
+					recentFails++
+				}
 			}
 		}
-	}
-	if p.State == state.Blocked && len(recent) > 0 {
-		sig := recent[0].signature
-		blockedStreak = 1
-		for _, row := range recent[1:] {
-			if row.state == state.Blocked && row.signature == sig {
-				blockedStreak++
-				continue
+		if p.State == state.Blocked && len(recent) > 0 {
+			sig := recent[0].signature
+			blockedStreak = 1
+			for _, row := range recent[1:] {
+				if row.state == state.Blocked && row.signature == sig {
+					blockedStreak++
+					continue
+				}
+				break
 			}
-			break
 		}
 	}
 

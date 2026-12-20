@@ -499,6 +499,7 @@ func TestStoreErrorsAfterClose(t *testing.T) {
 			return err
 		}},
 		{"CompleteMaintenanceWindow", func() error { return s.CompleteMaintenanceWindow(ctx, 1, now) }},
+		{"MaintenanceCalendar", func() error { _, err := s.MaintenanceCalendar(ctx, now, 10); return err }},
 		{"MaintenanceWindows", func() error { _, err := s.MaintenanceWindows(ctx, 10); return err }},
 		{"MarkAtypicalDay", func() error {
 			_, err := s.MarkAtypicalDay(ctx, "2026-11-17", "", "", "calendar", now)
@@ -586,11 +587,13 @@ func TestStoreErrorsAfterClose(t *testing.T) {
 		{"TargetExists", func() error { _, err := s.TargetExists(ctx, "t1"); return err }},
 		{"TargetIDs", func() error { _, err := s.TargetIDs(ctx); return err }},
 		{"TargetSources", func() error { _, err := s.TargetSources(ctx, "t1"); return err }},
+		{"TargetStates", func() error { _, err := s.TargetStates(ctx, "local"); return err }},
 		{"TargetVantages", func() error { _, err := s.TargetVantages(ctx, "t1"); return err }},
 		{"TargetsNeedingEnrichment", func() error { _, err := s.TargetsNeedingEnrichment(ctx, 10); return err }},
 		{"TargetsNeedingRefresh", func() error { _, err := s.TargetsNeedingRefresh(ctx, now, 10); return err }},
 		{"TargetsWithState", func() error { _, err := s.TargetsWithState(ctx, "local"); return err }},
 		{"TouchEnrichment", func() error { return s.TouchEnrichment(ctx, "t1") }},
+		{"UnmeasurableTargets", func() error { _, err := s.UnmeasurableTargets(ctx, "local"); return err }},
 		{"UpdateEnrichment", func() error { return s.UpdateEnrichment(ctx, "t1", store.Enrichment{ASN: 64500}) }},
 		{"UpsertCorridors", func() error {
 			return s.UpsertCorridors(ctx, []store.Corridor{{ID: "c1", From: "a", To: "b"}})

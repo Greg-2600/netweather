@@ -44,6 +44,31 @@ func (s *StoreSource) LookupTarget(ctx context.Context, id string) (Target, bool
 	}
 }
 
+// StateSnapshot implements StateSource: it reads only the fields a live state
+// delta carries. The SSE handler takes a fresh snapshot on every agent batch,
+// so this path must not pay for the board's certificate, logo, DNS and detail
+// joins once per connected client.
+func (s *StoreSource) StateSnapshot(ctx context.Context) ([]StateTarget, error) {
+	rows, err := s.Store.TargetStates(ctx, s.Vantage)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]StateTarget, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, StateTarget{
+			ID:     r.ID,
+			Host:   r.Host,
+			Name:   r.Name,
+			State:  r.State,
+			Since:  r.Since,
+			LastUp: r.LastUp,
+			Probed: r.Probed,
+		})
+	}
+	return out, nil
+}
+
 func targetFromRow(r store.TargetRow) Target {
 	return Target{
 		ID:                   r.ID,

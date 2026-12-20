@@ -61,6 +61,9 @@ func (s *server) handleMaintenanceList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "maintenance windows are not configured")
 		return
 	}
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())
@@ -92,9 +95,7 @@ func (s *server) handleMaintenanceCreate(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "maintenance windows are not configured")
 		return
 	}
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		writeError(w, r, http.StatusUnsupportedMediaType, CodeInvalidArgument,
-			"Content-Type must be application/json")
+	if !requireJSONContentType(w, r) {
 		return
 	}
 	var req maintenanceRequest

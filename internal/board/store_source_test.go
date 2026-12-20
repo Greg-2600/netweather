@@ -78,6 +78,11 @@ func TestStoreSourceReadsTheBoard(t *testing.T) {
 	if !ok || one.State != state.Up || one.Sector != "financial/banking" {
 		t.Fatalf("LookupTarget(t1) = (%+v, %v), want the probed target", one, ok)
 	}
+	// A point lookup must carry the same last-up instant the board snapshot
+	// does, because detail and incident pages no longer read the whole fleet.
+	if one.LastUp.IsZero() || !one.LastUp.Equal(byID["t1"].LastUp) {
+		t.Fatalf("LookupTarget last up = %v, snapshot = %v", one.LastUp, byID["t1"].LastUp)
+	}
 	if _, ok, err := src.LookupTarget(ctx, "nope"); err != nil || ok {
 		t.Fatalf("LookupTarget(nope) = (_, %v, %v), want (false, nil)", ok, err)
 	}
@@ -142,6 +147,78 @@ func TestStoreSourceReadsMeasurabilityFromItsVantage(t *testing.T) {
 	}
 }
 
+func TestStoreSourceStateSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "board-state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.EnsureVantage(ctx, "local", "direct", "primary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "t1", Host: "chase.com", Port: 443, Probe: "http",
+		Name: "Chase", Class: "service", Sector: "financial/banking", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertTarget(ctx, store.Target{
+		ID: "t2", Host: "united.com", Port: 443, Probe: "http",
+		Name: "United", Class: "service", Tier: 2, IntervalS: 300,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	if err := st.Record(ctx, []store.Probe{{
+		TargetID: "t1", VantageID: "local", TS: now,
+		State: state.Up, Stage: "http", Confidence: "high",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := (&board.StoreSource{Store: st, Vantage: "local"}).StateSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]board.StateTarget, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	if len(byID) != 2 {
+		t.Fatalf("state rows = %d, want 2", len(byID))
+	}
+	if got := byID["t1"]; got.State != state.Up || !got.Probed || got.LastUp.IsZero() || got.Since.IsZero() {
+		t.Errorf("t1 = %+v, want the probed up state", got)
+	}
+	// A target that has never been probed stays visible as UNKNOWN, so the live
+	// stream still announces it when its first observation lands.
+	if got := byID["t2"]; got.State != state.Unknown || got.Probed {
+		t.Errorf("t2 = %+v, want unknown and unprobed", got)
+	}
+}
+
+func TestStateTargetQuarantined(t *testing.T) {
+	t.Parallel()
+
+	if !(board.StateTarget{State: state.Down, Probed: true}).Quarantined() {
+		t.Error("a probed DOWN target with no up observation should be quarantined")
+	}
+	if (board.StateTarget{State: state.Down, Probed: true, LastUp: time.Now()}).Quarantined() {
+		t.Error("a target observed up should not be quarantined")
+	}
+	if (board.StateTarget{State: state.Down}).Quarantined() {
+		t.Error("an unprobed target should not be quarantined")
+	}
+	if (board.StateTarget{State: state.Up, Probed: true}).Quarantined() {
+		t.Error("an UP target should not be quarantined")
+	}
+}
+
 func TestStoreSourceClosedReturnsError(t *testing.T) {
 	t.Parallel()
 
@@ -161,6 +238,9 @@ func TestStoreSourceClosedReturnsError(t *testing.T) {
 	if _, _, err := src.LookupTarget(ctx, "t1"); err == nil {
 		t.Fatal("a closed store should surface an error, not a missing target")
 	}
+	if _, err := src.StateSnapshot(ctx); err == nil {
+		t.Fatal("a closed store should surface an error, not an empty state list")
+	}
 }
 
 func TestStoreSourceWithoutBroadcastStillSubscribes(t *testing.T) {
@@ -175,6 +255,32 @@ func TestStoreSourceWithoutBroadcastStillSubscribes(t *testing.T) {
 	if _, ok := <-ch; ok {
 		t.Fatal("channel should be closed by cancel")
 	}
+}
+
+func TestStoreSourceSubscribeDelegatesToBroadcast(t *testing.T) {
+	t.Parallel()
+
+	b := board.NewBroadcast()
+	src := &board.StoreSource{Changes: b}
+
+	ch, cancel := src.Subscribe()
+	if ch == nil {
+		t.Fatal("Subscribe returned a nil channel")
+	}
+
+	b.Notify()
+	select {
+	case <-ch:
+	case <-time.After(time.Second):
+		t.Fatal("StoreSource did not forward the broadcast notification")
+	}
+
+	cancel()
+	if _, ok := <-ch; ok {
+		t.Fatal("channel should be closed after cancel")
+	}
+	b.Notify() // must not panic on a closed subscriber
+	cancel()   // idempotent
 }
 
 func TestBroadcastCoalescesAndCancels(t *testing.T) {

@@ -65,9 +65,10 @@ func TestGroupByLongestDownUsesIndexedMembers(t *testing.T) {
 
 // TestBoardGroupByAllocationBudget guards the copy regression. Grouping a
 // thousand targets into twelve sectors cost about 3.0 MB/op while every member
-// was copied as a board.Target; indexes bring it to about 1.1 MB/op, which is
-// mostly the tile views the template renders. The budget leaves room for Go
-// runtime changes but rejects returning to full struct copies.
+// was copied as a board.Target; indexes brought that to about 1.1 MB/op. The
+// tile view then still carried certificate, DNS, ASN and probe fields that no
+// template read, so removing them takes grouping to about 0.75 MB/op. The
+// budget leaves room for Go runtime changes but rejects either regression.
 func TestBoardGroupByAllocationBudget(t *testing.T) {
 	targets := atlasBenchTargets(1000)
 	result := testing.Benchmark(func(b *testing.B) {
@@ -79,7 +80,7 @@ func TestBoardGroupByAllocationBudget(t *testing.T) {
 			}
 		}
 	})
-	const budget = 2 << 20
+	const budget = 1 << 20
 	if got := result.AllocedBytesPerOp(); got > budget {
 		t.Fatalf("groupBy allocated %d B/op for 1000 targets, want at most %d", got, budget)
 	}

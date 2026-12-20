@@ -117,14 +117,14 @@ func TestDevtoolErrorBranchesOffline(t *testing.T) {
 		}
 	})
 
-	t.Run("taskCover stale profile removal failure", func(t *testing.T) {
+	t.Run("taskCover temp dir creation failure", func(t *testing.T) {
 		notADir := filepath.Join(t.TempDir(), "not-a-dir")
 		if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv("TMPDIR", notADir)
-		if err := taskCover(); err == nil || !strings.Contains(err.Error(), "remove stale coverage profile") {
-			t.Fatalf("taskCover with an unremovable profile = %v", err)
+		if err := taskCover(); err == nil || !strings.Contains(err.Error(), "create coverage temp dir") {
+			t.Fatalf("taskCover with an unusable temp dir = %v", err)
 		}
 	})
 
