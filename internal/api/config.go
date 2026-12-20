@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -32,26 +33,35 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if v := strings.TrimSpace(getenv("NETWEATHER_UI_LISTEN")); v != "" {
 		c.Listen = v
 	}
-	c.AllowPublic = strings.EqualFold(getenv("NETWEATHER_UI_ALLOW_PUBLIC"), "true")
+	allowPublic := strings.TrimSpace(getenv("NETWEATHER_UI_ALLOW_PUBLIC"))
+	switch {
+	case allowPublic == "":
+	case strings.EqualFold(allowPublic, "true"):
+		c.AllowPublic = true
+	case strings.EqualFold(allowPublic, "false"):
+		c.AllowPublic = false
+	default:
+		return c, fmt.Errorf("NETWEATHER_UI_ALLOW_PUBLIC %q is not a boolean (want true or false)", allowPublic)
+	}
 
 	if path := strings.TrimSpace(getenv("NETWEATHER_UI_TOKEN_FILE")); path != "" {
 		info, statErr := os.Stat(path)
 		if statErr != nil {
-			return c, fmt.Errorf("token file: %w", statErr)
+			return c, fmt.Errorf("NETWEATHER_UI_TOKEN_FILE %q: %w", path, statErr)
 		}
 		// A token the whole host can read is not a secret. Windows has no POSIX
 		// modes, so the check applies where it means something.
 		if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-			return c, fmt.Errorf("token file %q is group/world readable (%04o); chmod 600 it", path, info.Mode().Perm())
+			return c, fmt.Errorf("NETWEATHER_UI_TOKEN_FILE %q is group/world readable (%04o); chmod 600 it", path, info.Mode().Perm())
 		}
 		// #nosec G304 -- operator-supplied config path, by design.
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return c, fmt.Errorf("read token file: %w", err)
+			return c, fmt.Errorf("read NETWEATHER_UI_TOKEN_FILE %q: %w", path, err)
 		}
 		c.Token = strings.TrimSpace(string(b))
 		if c.Token == "" {
-			return c, fmt.Errorf("token file %q is empty", path)
+			return c, fmt.Errorf("NETWEATHER_UI_TOKEN_FILE %q is empty", path)
 		}
 	} else {
 		c.Token = strings.TrimSpace(getenv("NETWEATHER_UI_TOKEN"))
@@ -64,18 +74,24 @@ func FromEnv(getenv func(string) string) (Config, error) {
 // Validate enforces the exposure guardrail: a reachable listener without a token
 // is a configuration error, not a warning.
 func (c Config) Validate() error {
-	host, _, err := net.SplitHostPort(c.Listen)
+	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil {
-		return fmt.Errorf("ui.listen %q: %w", c.Listen, err)
+		return fmt.Errorf("NETWEATHER_UI_LISTEN %q: %w", c.Listen, err)
+	}
+	if n, portErr := strconv.Atoi(port); portErr != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("NETWEATHER_UI_LISTEN %q has invalid listen port %q; want 0-65535", c.Listen, port)
 	}
 
 	if c.Token != "" && len(c.Token) < MinTokenLen {
-		return fmt.Errorf("ui token is %d characters; minimum is %d", len(c.Token), MinTokenLen)
+		return fmt.Errorf(
+			"UI token from NETWEATHER_UI_TOKEN or NETWEATHER_UI_TOKEN_FILE is %d characters; minimum is %d",
+			len(c.Token), MinTokenLen,
+		)
 	}
 
 	if c.Token == "" && !c.AllowPublic && !isLoopbackHost(host) {
 		return fmt.Errorf(
-			"refusing to listen on %q without auth: set NETWEATHER_UI_TOKEN_FILE, or bind loopback, or set NETWEATHER_UI_ALLOW_PUBLIC=true to accept the risk",
+			"refusing to listen on NETWEATHER_UI_LISTEN %q without auth: set NETWEATHER_UI_TOKEN_FILE or NETWEATHER_UI_TOKEN, bind loopback, or set NETWEATHER_UI_ALLOW_PUBLIC=true to accept the risk",
 			c.Listen,
 		)
 	}

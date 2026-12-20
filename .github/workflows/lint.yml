@@ -15,8 +15,11 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -29,8 +32,11 @@ jobs:
 
   shell:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: install shellcheck
         run: |
           curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz -o /tmp/shellcheck.tar.xz
@@ -41,8 +47,11 @@ jobs:
 
   yaml:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -51,10 +60,164 @@ jobs:
       - name: yamllint
         run: yamllint -c .yamllint.yml .
 
-  actions:
+  json:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: validate JSON and JSONC
+        run: |
+          set -euo pipefail
+          mapfile -t json_files < <(git ls-files '*.json')
+          for file in "${json_files[@]}"; do
+            jq empty "$file"
+          done
+          mapfile -t jsonc_files < <(git ls-files '*.jsonc')
+          python3 - "${jsonc_files[@]}" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+
+          def strip_comments(text):
+              out = []
+              i = 0
+              in_string = False
+              escape = False
+              while i < len(text):
+                  ch = text[i]
+                  if in_string:
+                      out.append(ch)
+                      if escape:
+                          escape = False
+                      elif ch == "\\":
+                          escape = True
+                      elif ch == '"':
+                          in_string = False
+                      i += 1
+                  elif ch == '"':
+                      in_string = True
+                      out.append(ch)
+                      i += 1
+                  elif ch == "/" and i + 1 < len(text) and text[i + 1] == "/":
+                      i += 2
+                      while i < len(text) and text[i] not in "\r\n":
+                          i += 1
+                  elif ch == "/" and i + 1 < len(text) and text[i + 1] == "*":
+                      i += 2
+                      while i + 1 < len(text) and not (text[i] == "*" and text[i + 1] == "/"):
+                          i += 1
+                      i += 2
+                  else:
+                      out.append(ch)
+                      i += 1
+              return "".join(out)
+
+
+          def strip_trailing_commas(text):
+              out = []
+              i = 0
+              in_string = False
+              escape = False
+              while i < len(text):
+                  ch = text[i]
+                  if in_string:
+                      out.append(ch)
+                      if escape:
+                          escape = False
+                      elif ch == "\\":
+                          escape = True
+                      elif ch == '"':
+                          in_string = False
+                      i += 1
+                  elif ch == '"':
+                      in_string = True
+                      out.append(ch)
+                      i += 1
+                  elif ch == ",":
+                      j = i + 1
+                      while j < len(text) and text[j] in " \t\r\n":
+                          j += 1
+                      if j < len(text) and text[j] in "}]":
+                          i += 1
+                      else:
+                          out.append(ch)
+                          i += 1
+                  else:
+                      out.append(ch)
+                      i += 1
+              return "".join(out)
+
+
+          for name in sys.argv[1:]:
+              try:
+                  raw = Path(name).read_text(encoding="utf-8")
+                  json.loads(strip_trailing_commas(strip_comments(raw)))
+              except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                  print(f"{name}: {exc}", file=sys.stderr)
+                  sys.exit(1)
+          PY
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy/azure/terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: format
+        run: terraform fmt -check -recursive
+
+      - name: init
+        run: terraform init -backend=false -input=false
+
+      - name: validate
+        run: terraform validate
+
+      - name: install tflint
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip -o "$RUNNER_TEMP/tflint.zip"
+          echo "22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e  $RUNNER_TEMP/tflint.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tflint.zip" -d "$RUNNER_TEMP/tflint"
+          sudo install -m 0755 "$RUNNER_TEMP/tflint/tflint" /usr/local/bin/tflint
+          tflint --version
+
+      - name: tflint
+        run: |
+          tflint --init
+          tflint
+
+      - name: install trivy
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$RUNNER_TEMP/trivy.tar.gz"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+          sudo install -m 0755 "$RUNNER_TEMP/trivy" /usr/local/bin/trivy
+          trivy --version
+
+      - name: trivy config
+        run: trivy config --exit-code 1 --disable-telemetry --skip-version-check .
+
+  actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -64,15 +227,21 @@ jobs:
 
   markdown:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: markdownlint
         run: npx --yes markdownlint-cli2@0.18.1 "**/*.md"
 
   powershell:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: install PSScriptAnalyzer
         shell: pwsh
         run: |

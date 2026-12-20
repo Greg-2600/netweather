@@ -839,6 +839,25 @@ changed between two images without it.
 
 ### Changed
 
+- The Azure Terraform module now validates variable formats, such as CIDR
+  blocks, ports, the SSH public key, the image tag, and the auto shutdown time,
+  without changing any default. `deploy/azure/REVIEW.md` records the review of
+  the live module for issue #10, and `deploy/azure/README.md` adds the review
+  outcome, a review checklist, a link to `docs/SECRETS.md`, and a warning that
+  `terraform destroy` would delete the production VM `netweather-agent-1`.
+
+- Startup UI configuration errors now name the `NETWEATHER_UI_*` setting that
+  was rejected, never echo a token value, and fail early on a malformed
+  `NETWEATHER_UI_ALLOW_PUBLIC` boolean or out-of-range listener port. Offline
+  table-driven tests pin the messages and offline helper tests check the Tor
+  limit errors name their settings.
+- API endpoints with recognized query parameters now reject repeated values
+  (`limit`, `cursor`, `open`, `format`, `from`, `to`, `days`, `value`, and the
+  other documented filters and selectors) with `400 invalid_argument` before a
+  reader or exporter runs, instead of `url.Values.Get` quietly picking the first
+  value. Unknown query parameters are still ignored, including when repeated.
+  Offline table-driven tests cover every recognized endpoint parameter and pin
+  unknown-parameter compatibility.
 - The UI event stream's watcher-less heartbeat interval is injectable and still
   defaults to 15 seconds, so a deployment that leaves it unset keeps the same
   proxy keepalive. With no board watcher, `GET /events` sends `retry: 3000`
@@ -1039,6 +1058,14 @@ changed between two images without it.
   request cannot produce a misleading file. Boundary contract tests also pin
   the format allowlist, RFC 3339 parsing, `from < to`, the exact 31-day cap,
   default bounds, and that invalid requests never call the exporter.
+- Interrupted `GET /api/v1/export` streams no longer look like complete files.
+  CSV and JSONL exports stop producing rows on a reader error, writer error, or
+  client disconnect, log `event=export_failed` with the request's `request_id`,
+  and end with the HTTP trailer `X-Netweather-Export-Status` set to `complete`
+  or `incomplete`; a missing trailer also means the stream was cut off. The
+  trailer is declared before the body and sent after it, so the export is still
+  streamed without buffering. Offline tests cover failures before and after the
+  first row, client disconnects, writer errors, and the trailer on the wire.
 - On-demand traceroute no longer spends one of the instance's ten hourly runs
   when the request fails before a walk starts. A bad target id, a missing
   target, a target-lookup error, or a host that does not resolve leaves the

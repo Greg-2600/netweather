@@ -61,6 +61,9 @@ func (s *server) handleMaintenanceList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusServiceUnavailable, CodeUnavailable, "maintenance windows are not configured")
 		return
 	}
+	if !rejectRepeatedQuery(w, r, "limit") {
+		return
+	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 50, 200)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidArgument, err.Error())

@@ -113,6 +113,7 @@ Honesty first, because a spec that implies more than the binary does is worse th
 | Null handling | Absent means "not applicable"; `null` means "known to be unset" |
 | Trailing slashes | Not accepted |
 | Unknown query parameters | Ignored (forward compatibility) |
+| Repeated recognized query parameters | Rejected before reads with `400 invalid_argument` |
 | Unknown body fields | Rejected on writes (`invalid_argument`) |
 
 ### Versioning
@@ -168,21 +169,20 @@ Success:
 }
 ```
 
-Lists add pagination fields:
+List responses include the applicable metadata fields. For example, `GET /api/v1/targets/{id}/probes` reports its count and effective limit:
 
 ```json
 {
   "data": [ { "...": "..." } ],
   "meta": {
     "request_id": "9f2c1a7b4e8d0356",
-    "count": 42,
-    "limit": 100,
-    "next_cursor": "eyJ0cyI6MTc2MzI2..."
+    "count": 2,
+    "limit": 20
   }
 }
 ```
 
-Failure:
+An invalid limit on `GET /api/v1/logs` returns `invalid_argument`:
 
 ```json
 {
@@ -227,14 +227,18 @@ Health probes should not have to unwrap an envelope, and orchestrators parse raw
 
 ## 5. Pagination, filtering, and limits
 
-- **Cursors, not offsets.** `?limit=100&cursor=<opaque>`; the cursor encodes the last key seen, so inserts do not shift pages.
-- `limit` defaults to 100 for lists, 500 maximum. Out-of-range is `invalid_argument`, never a silent clamp.
-- `next_cursor` is absent on the last page. An empty page is legitimate.
-- Cursors are opaque. Clients must not parse or construct them.
-- Time filters use `from` / `to`, inclusive of `from`, exclusive of `to`, RFC 3339.
-- Filtering by target accepts a registrable hostname, not a URL and not a wildcard.
-- Unknown `sort` values are rejected; `sort` is a closed enum per endpoint.
-- `GET /api/v1/logs` is the exception: it returns the newest N after filtering and does not paginate. Incidents (`GET /api/v1/incidents`) is the first cursor-paginated list; the other list endpoints still return the newest N, and their cursors land with the same key-based rule.
+The `limit` parameter is endpoint-specific. Values must be between 1 and the endpoint's maximum; invalid values return `400 invalid_argument` rather than being silently clamped.
+
+| Endpoint | Default `limit` | Maximum `limit` | Pagination behavior |
+|---|---:|---:|---|
+| `GET /api/v1/targets/{id}/probes` | 20 | 200 | Returns the newest N; no cursor pagination |
+| `GET /api/v1/incidents` | 50 | 200 | Cursor-paginated; accepts `cursor` from the previous response's `next_cursor` |
+| `GET /api/v1/anomalies` | 50 | 200 | Returns the newest N; no cursor pagination |
+| `GET /api/v1/feeds` | 50 | 200 | Limits the returned event list; no cursor pagination |
+| `GET /api/v1/maintenance` | 50 | 200 | Returns the newest N; no cursor pagination |
+| `GET /api/v1/logs` | 100 | 500 | Returns the newest N after filtering; no cursor pagination |
+
+Only `GET /api/v1/incidents` supports `cursor` and returns `next_cursor`. The cursor is opaque; pass it back unchanged, and do not parse or construct it. `next_cursor` is absent when there is no next page. There is no generic `offset` or `sort` parameter; ordering and any other filters are endpoint-specific and described with the endpoint.
 
 ---
 
@@ -1857,7 +1861,7 @@ Auth: bearer. Streams observations for a time range. Nothing is buffered: the st
 - A repeated `format` parameter is `400` rather than taking the first value.
 - CSV columns are stable: `target_id, host, vantage, ts, state, stage, error_class, http_status, latency_ms, confidence, detail`.
 - The JSONL form carries the same fields with those names as object keys, one object per line.
-- If the stream fails mid-way the status is already `200`; the failure is logged with `event=export_failed`. A client must treat a truncated file as truncated, not as complete.
+- If the stream fails mid-way the status is already `200`, so completion is reported in the HTTP trailer `X-Netweather-Export-Status`: `complete` when every row was produced and flushed, or `incomplete` when the exporter, writer, or request fails or is canceled. A reader failure, writer error, or client disconnect stops further row production immediately. The failure is logged with `event=export_failed` and the request's `request_id`. A client must treat `incomplete`, and a missing trailer (a stream cut off before the handler finished), as a truncated file rather than a complete export. The trailer is declared before the body and sent after it, so the export is still streamed without buffering; clients that read to EOF see it in `resp.Trailer`.
 - Raw probes are retained for 72h, so a longer window returns what exists, not an error.
 
 ### 6.17 `GET /api/v1/events` — stable
