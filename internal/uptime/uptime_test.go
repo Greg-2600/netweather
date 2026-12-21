@@ -132,3 +132,58 @@ func TestRetentionAndDayIDsAlignToUTCMidnight(t *testing.T) {
 		t.Fatalf("an hour before retention was not older: %d >= %d", got, uptime.DayID(start))
 	}
 }
+
+func TestClassifyAroundHalfHealthyBoundary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		up, down   int
+		state      string
+		percentage string
+	}{
+		{name: "just below half", up: 49, down: 51, state: uptime.DayDown, percentage: "49.0%"},
+		{name: "exactly half", up: 50, down: 50, state: uptime.DayDegraded, percentage: "50.0%"},
+		{name: "just above half", up: 51, down: 49, state: uptime.DayDegraded, percentage: "51.0%"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := uptime.Classify(tc.up, 0, tc.down, true)
+			if got.State != tc.state || got.Percent != tc.percentage {
+				t.Fatalf("Classify(%d,0,%d,true) = %+v, want state=%q percent=%q",
+					tc.up, tc.down, got, tc.state, tc.percentage)
+			}
+		})
+	}
+}
+
+func TestDayBoundsAtZeroTime(t *testing.T) {
+	t.Parallel()
+
+	start, n := uptime.DayBounds(time.Time{})
+	wantStart := time.Date(0, time.December, 2, 0, 0, 0, 0, time.UTC)
+	if !start.Equal(wantStart) {
+		t.Fatalf("start = %s, want %s", start, wantStart)
+	}
+	if n != uptime.DayCount {
+		t.Fatalf("days = %d, want %d", n, uptime.DayCount)
+	}
+}
+
+func TestDaysDoesNotRetainPreviousCallSamples(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	withSamples := uptime.Days(now, []store.Rollup{{Bucket: now.AddDate(0, 0, -1), Up: 3}})
+	withoutSamples := uptime.Days(now, nil)
+
+	lastWithSamples := withSamples[len(withSamples)-1]
+	if lastWithSamples.State != uptime.DayUp || lastWithSamples.Up != 3 || lastWithSamples.Judged != 3 {
+		t.Fatalf("last day with samples = %+v", lastWithSamples)
+	}
+	lastWithoutSamples := withoutSamples[len(withoutSamples)-1]
+	if lastWithoutSamples.State != uptime.DayNoData || lastWithoutSamples.Up != 0 || lastWithoutSamples.Judged != 0 {
+		t.Fatalf("last day without samples = %+v", lastWithoutSamples)
+	}
+}
