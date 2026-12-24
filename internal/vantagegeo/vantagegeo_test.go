@@ -87,3 +87,44 @@ func TestCountryOnlyReportsVerifiedTorCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestEdgeCasesAndMalformations(t *testing.T) {
+	t.Parallel()
+
+	// Additional boundary values, extreme malformations, whitespace padding,
+	// unicode/non-ASCII inputs, length boundaries, and unusual formatting.
+	fromVantageCases := map[string]string{
+		"\t\n":             vantagegeo.Unknown,
+		"tor-de\n":         vantagegeo.Europe,  // TrimSpace handles newline on id
+		"tor-d e":          vantagegeo.Unknown, // Space inside cc
+		"tor-12":           vantagegeo.Unknown, // Digits
+		"tor-🇺🇸":           vantagegeo.Unknown, // Unicode flag emojis
+		"tor-abcdef":       vantagegeo.Unknown, // Long suffix
+		"TOR-US-WEST-EAST": vantagegeo.Unknown, // Multiple components
+		"-de":              vantagegeo.Unknown, // Missing prefix
+		"tor--de":          vantagegeo.Unknown, // Double hyphen
+		"tOr-fR":           vantagegeo.Europe,  // Mixed case prefix
+	}
+	for id, want := range fromVantageCases {
+		if got := vantagegeo.FromVantage(id); got != want {
+			t.Errorf("FromVantage(%q) = %q, want %q", id, got, want)
+		}
+	}
+
+	countryCases := map[string]string{
+		"\t\n":       "",
+		"tor-de\n":   "DE",
+		"tor-d e":    "",
+		"tor-12":     "",
+		"tor-🇺🇸":     "",
+		"tor-abcdef": "",
+		"-de":        "",
+		"tor--de":    "",
+		"tOr-fR":     "FR",
+	}
+	for id, want := range countryCases {
+		if got := vantagegeo.Country(id); got != want {
+			t.Errorf("Country(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
