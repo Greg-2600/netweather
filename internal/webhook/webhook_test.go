@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,4 +194,80 @@ func TestSendFailureAndRejectionBranches(t *testing.T) {
 	}))
 	defer srv.Close()
 	New(srv.URL, "", nil).send(t.Context(), "incident_opened", store.Incident{ID: "inc-1"})
+}
+
+func TestSendEmptyPayloadValues(t *testing.T) {
+	bodyCh := make(chan []byte, 1)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+		}
+		select {
+		case bodyCh <- body:
+		default:
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	New(srv.URL, "", nil).send(t.Context(), "", store.Incident{})
+
+	body := <-bodyCh
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("request attempts = %d; want 1", got)
+	}
+	if len(body) == 0 {
+		t.Fatal("empty event and incident must still produce a JSON payload")
+	}
+	var got payload
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if got.Event != "" || got.Incident != (store.Incident{}) {
+		t.Fatalf("payload = %+v; want empty event and incident", got)
+	}
+	if _, err := time.Parse(time.RFC3339, got.Timestamp); err != nil {
+		t.Fatalf("timestamp %q is not RFC3339: %v", got.Timestamp, err)
+	}
+}
+
+func TestSendInvalidURLsDoNotReachTransport(t *testing.T) {
+	for _, rawURL := range []string{"://bad-url", "http://%zz"} {
+		t.Run(rawURL, func(t *testing.T) {
+			var calls atomic.Int32
+			n := New(rawURL, "", nil)
+			n.Client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls.Add(1)
+				return nil, errors.New("unexpected transport call")
+			})}
+
+			n.send(t.Context(), "incident_opened", store.Incident{ID: "inc-1"})
+			if got := calls.Load(); got != 0 {
+				t.Fatalf("transport calls = %d; want 0 for invalid URL", got)
+			}
+		})
+	}
+}
+
+func TestSendRejectedResponseIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	New(srv.URL, "", nil).send(t.Context(), "incident_opened", store.Incident{ID: "inc-1"})
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("request attempts = %d; want 1", got)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }
