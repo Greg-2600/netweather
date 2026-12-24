@@ -226,8 +226,8 @@ func TestEdgeCasesAndBoundaryValues(t *testing.T) {
 
 		// Answer with empty delegations but matching address when baseline has delegations
 		ans := dnsdiv.Answer{
-			Resolver:  "a",
-			Addresses: []string{"192.0.2.1"},
+			Resolver:    "a",
+			Addresses:   []string{"192.0.2.1"},
 			Delegations: nil,
 		}
 		sig := dnsdiv.Compare(ans, b)
@@ -260,7 +260,6 @@ func TestEdgeCasesAndBoundaryValues(t *testing.T) {
 		}
 	})
 }
-
 
 func TestCompareUsesTheLearnedHostingLabels(t *testing.T) {
 	t.Parallel()
