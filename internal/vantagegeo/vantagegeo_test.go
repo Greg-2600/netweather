@@ -98,7 +98,7 @@ func TestEdgeCasesAndMalformations(t *testing.T) {
 		"tor-de\n":         vantagegeo.Europe,  // TrimSpace handles newline on id
 		"tor-d e":          vantagegeo.Unknown, // Space inside cc
 		"tor-12":           vantagegeo.Unknown, // Digits
-		"tor-🇺🇸":          vantagegeo.Unknown, // Unicode flag emojis
+		"tor-🇺🇸":           vantagegeo.Unknown, // Unicode flag emojis
 		"tor-abcdef":       vantagegeo.Unknown, // Long suffix
 		"TOR-US-WEST-EAST": vantagegeo.Unknown, // Multiple components
 		"-de":              vantagegeo.Unknown, // Missing prefix
@@ -116,7 +116,7 @@ func TestEdgeCasesAndMalformations(t *testing.T) {
 		"tor-de\n":   "DE",
 		"tor-d e":    "",
 		"tor-12":     "",
-		"tor-🇺🇸":    "",
+		"tor-🇺🇸":     "",
 		"tor-abcdef": "",
 		"-de":        "",
 		"tor--de":    "",
