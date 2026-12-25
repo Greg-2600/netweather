@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +27,15 @@ func (s *shortConn) Read(p []byte) (int, error) {
 
 func (s *shortConn) Write(p []byte) (int, error) {
 	return len(p) / 2, s.err
+}
+
+type streamConn struct {
+	net.Conn
+	reader io.Reader
+}
+
+func (s *streamConn) Read(p []byte) (int, error) {
+	return s.reader.Read(p)
 }
 
 func TestBudgetOverBudgetCountsPastTheLimit(t *testing.T) {
@@ -269,5 +279,75 @@ func TestWrapCountsPartialReadsAndFailedWrites(t *testing.T) {
 
 	if got := budget.Used(); got != 8 {
 		t.Fatalf("used = %d, want 8", got)
+	}
+}
+
+func TestWrapCountsBoundaryAndChunkedReads(t *testing.T) {
+	t.Parallel()
+
+	const limit = int64(5)
+	cases := []struct {
+		name          string
+		limit         int64
+		payload       string
+		wantUsed      int64
+		wantExhausted bool
+		wantReads     int
+	}{
+		{name: "zero cap is disabled", limit: 0, payload: "abcde", wantUsed: 5, wantReads: 3},
+		{name: "negative cap is disabled", limit: -1, payload: "abcde", wantUsed: 5, wantReads: 3},
+		{name: "empty reader", limit: limit, wantExhausted: false},
+		{name: "exact limit", limit: limit, payload: "abcde", wantUsed: limit, wantExhausted: true, wantReads: 3},
+		{name: "one byte over limit", limit: limit, payload: "abcdef", wantUsed: limit + 1, wantExhausted: true, wantReads: 3},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			budget := bytecap.New(tc.limit)
+			budget.Now = fixedClock(time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC))
+			conn := &streamConn{reader: strings.NewReader(tc.payload)}
+			dial := budget.Wrap(func(context.Context, string, string) (net.Conn, error) {
+				return conn, nil
+			})
+			wrapped, err := dial(context.Background(), "tcp", "example.com:443")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got strings.Builder
+			reads := 0
+			for {
+				buf := make([]byte, 2)
+				n, readErr := wrapped.Read(buf)
+				if n > 0 {
+					reads++
+					got.Write(buf[:n])
+				}
+				if errors.Is(readErr, io.EOF) {
+					break
+				}
+				if readErr != nil {
+					t.Fatalf("Read() error = %v, want EOF", readErr)
+				}
+				if n == 0 {
+					t.Fatal("Read() returned no bytes and no error")
+				}
+			}
+
+			if got.String() != tc.payload {
+				t.Fatalf("read payload = %q, want %q", got.String(), tc.payload)
+			}
+			if reads != tc.wantReads {
+				t.Fatalf("positive reads = %d, want %d", reads, tc.wantReads)
+			}
+			if got := budget.Used(); got != tc.wantUsed {
+				t.Fatalf("used = %d, want %d", got, tc.wantUsed)
+			}
+			if got := budget.Exhausted(); got != tc.wantExhausted {
+				t.Fatalf("exhausted = %t, want %t", got, tc.wantExhausted)
+			}
+		})
 	}
 }
