@@ -93,6 +93,55 @@ func TestCompressionEmptyWriteKeepsIdentity(t *testing.T) {
 	}
 }
 
+// TestCompressionPassesMalformedGzipPayloadsThrough checks that the
+// compression middleware treats application/gzip bytes as opaque, even when
+// the gzip header, trailer, or checksum is malformed.
+func TestCompressionPassesMalformedGzipPayloadsThrough(t *testing.T) {
+	t.Parallel()
+
+	plain := bytes.Repeat([]byte("x"), 2*compressionThreshold)
+	var valid bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&valid, gzip.NoCompression)
+	if err != nil {
+		t.Fatalf("create gzip writer: %v", err)
+	}
+	if _, err := zw.Write(plain); err != nil {
+		t.Fatalf("write gzip payload: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close gzip payload: %v", err)
+	}
+	if valid.Len() <= compressionThreshold {
+		t.Fatalf("test gzip payload is %d bytes, want more than %d", valid.Len(), compressionThreshold)
+	}
+
+	truncated := bytes.Clone(valid.Bytes())
+	truncated = truncated[:len(truncated)-1]
+	corruptChecksum := bytes.Clone(valid.Bytes())
+	corruptChecksum[len(corruptChecksum)-8] ^= 0xff
+
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+	}{
+		{name: "truncated header", payload: []byte{0x1f, 0x8b, 0x08}},
+		{name: "truncated trailer", payload: truncated},
+		{name: "corrupt checksum", payload: corruptChecksum},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := serveCompressed(t, "application/gzip", string(tc.payload), "gzip")
+			if got := rec.Header().Get("Content-Encoding"); got != "" {
+				t.Fatalf("malformed gzip payload was compressed: %q", got)
+			}
+			if !bytes.Equal(rec.Body.Bytes(), tc.payload) {
+				t.Fatalf("malformed gzip payload changed: got %d bytes, want %d", rec.Body.Len(), len(tc.payload))
+			}
+		})
+	}
+}
+
 // TestCompressionHandlerThatWritesNothing covers a compressible response
 // whose handler writes no body at all: the middleware must not invent an
 // encoding or a body for it.
