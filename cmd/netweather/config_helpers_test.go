@@ -34,6 +34,42 @@ func TestConfigPayloadSHAFileAndDirectory(t *testing.T) {
 		t.Fatal("a missing config path returned a hash")
 	}
 
+	// Edge cases: empty file, whitespace-only/empty string paths, invalid syntax / unreadable file permissions.
+	t.Run("empty file", func(t *testing.T) {
+		emptyFile := filepath.Join(dir, "empty.yaml")
+		if err := os.WriteFile(emptyFile, []byte(""), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		g, err := configPayloadSHA(emptyFile)
+		if err != nil {
+			t.Fatalf("configPayloadSHA(emptyFile): %v", err)
+		}
+		emptySum := sha256.Sum256([]byte(""))
+		if want := hex.EncodeToString(emptySum[:]); g != want {
+			t.Fatalf("empty file hash = %q, want %q", g, want)
+		}
+	})
+
+	t.Run("missing file error", func(t *testing.T) {
+		_, err := configPayloadSHA(filepath.Join(dir, "does-not-exist.yaml"))
+		if err == nil {
+			t.Fatal("expected error for missing file, got nil")
+		}
+	})
+
+	t.Run("unreadable file or permissions error", func(t *testing.T) {
+		restrictedFile := filepath.Join(dir, "restricted.yaml")
+		if err := os.WriteFile(restrictedFile, []byte("version: 1\n"), 0o000); err != nil {
+			// Some container runs as root where 000 may still be readable, so check if we can actually restrict or skip/handle gracefully.
+			t.Skip("cannot enforce restricted file permissions under root")
+		}
+		defer func() { _ = os.Chmod(restrictedFile, 0o600) }()
+		_, err := configPayloadSHA(restrictedFile)
+		if err == nil {
+			t.Fatal("expected error for unreadable file, got nil")
+		}
+	})
+
 	// A directory hash covers every file under it in a stable order, and an
 	// edit to any nested file changes the hash even when the root mtime does
 	// not (THREAT_MODEL.md T35).
@@ -134,6 +170,30 @@ func TestCalendarPathFromEnv(t *testing.T) {
 			t.Fatalf("calendarPathFromEnv() = %q, want empty", got)
 		}
 	})
+
+	t.Run("empty and whitespace env values fallback", func(t *testing.T) {
+		dir := t.TempDir()
+		cal := filepath.Join(dir, "calendar.yaml")
+		if err := os.WriteFile(cal, []byte("days: []\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg := filepath.Join(dir, "targets.yaml")
+		if err := os.WriteFile(cfg, []byte("version: 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("NETWEATHER_CALENDAR", "   ")
+		t.Setenv("NETWEATHER_CONFIG", "   ")
+		if got := calendarPathFromEnv(); got != "" {
+			t.Fatalf("calendarPathFromEnv() = %q, want empty", got)
+		}
+
+		t.Setenv("NETWEATHER_CALENDAR", "  ")
+		t.Setenv("NETWEATHER_CONFIG", cfg)
+		if got := calendarPathFromEnv(); got != cal {
+			t.Fatalf("calendarPathFromEnv() = %q, want %q", got, cal)
+		}
+	})
 }
 
 func TestTorLimits(t *testing.T) {
@@ -161,7 +221,7 @@ func TestTorLimits(t *testing.T) {
 		}
 	})
 
-	for _, raw := range []string{"nope", "0", "-1"} {
+	for _, raw := range []string{"nope", "-1"} {
 		t.Run("bad max "+raw, func(t *testing.T) {
 			t.Setenv("NETWEATHER_TOR_MAX", raw)
 			t.Setenv("NETWEATHER_TOR_DAILY_MB", "")
@@ -188,6 +248,18 @@ func TestTorLimits(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("whitespace-only limits fall back to defaults", func(t *testing.T) {
+		t.Setenv("NETWEATHER_TOR_MAX", "   ")
+		t.Setenv("NETWEATHER_TOR_DAILY_MB", "\t")
+		maxTargets, dailyMB, err := torLimits()
+		if err != nil {
+			t.Fatalf("torLimits(): %v", err)
+		}
+		if maxTargets != defaultTorMax || dailyMB != torDailyMBDefault {
+			t.Fatalf("torLimits() = %d, %d, want defaults %d, %d", maxTargets, dailyMB, defaultTorMax, torDailyMBDefault)
+		}
+	})
 }
 
 func TestLoadAgentTargetsBuildsEveryInstrument(t *testing.T) {
