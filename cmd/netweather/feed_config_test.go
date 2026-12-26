@@ -36,6 +36,10 @@ func clearFeedEnv(t *testing.T) {
 		"NETWEATHER_ATLAS_URL",
 		"NETWEATHER_RIS_ASNS",
 		"NETWEATHER_RIS_URL",
+		"NETWEATHER_RIS_STREAM",
+		"NETWEATHER_RIS_WS_URL",
+		"NETWEATHER_IODA_SUMMARY_URL",
+		"NETWEATHER_IODA_LEVEL_LIMIT",
 		"NETWEATHER_FEED_INTERVALS",
 		"NETWEATHER_FEED_TIMEOUTS",
 	} {
@@ -523,6 +527,421 @@ func TestIODALookbackOverrideAppliesToBothFeeds(t *testing.T) {
 			}
 			if got := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA).Lookback; got != feeds.DefaultIODALookback {
 				t.Errorf("level lookback = %v, want default %v", got, feeds.DefaultIODALookback)
+			}
+		})
+	}
+}
+
+// TestBuildFeedPollersEmptyAndSeparatorOnlyLists pins that a feed list of
+// nothing but separators and whitespace enables no feed: ",," is a typo, not
+// an opt-in, and must behave like the "no external calls" default. Blank list
+// entries around a real feed are dropped, and the level feed name is not a
+// poller feed so buildFeedPollers ignores it.
+func TestBuildFeedPollersEmptyAndSeparatorOnlyLists(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	for _, raw := range []string{"", "   ", ",,", " , , ", ",,,", " ,"} {
+		t.Run(raw, func(t *testing.T) {
+			clearFeedEnv(t)
+			t.Setenv("NETWEATHER_FEEDS", raw)
+			if got := buildFeedPollers(st, lg); len(got) != 0 {
+				t.Fatalf("NETWEATHER_FEEDS=%q produced %+v", raw, got)
+			}
+		})
+	}
+
+	// Blank entries around a real feed are dropped, not treated as feeds.
+	t.Run("blank entries around a feed", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", ",ioda,")
+		got := buildFeedPollers(st, lg)
+		if len(got) != 1 || got[0].Feed != "ioda" {
+			t.Fatalf("NETWEATHER_FEEDS=%q produced %+v, want one ioda poller", ",ioda,", got)
+		}
+	})
+
+	// "ioda-level" is a level feed, not a poller feed: buildFeedPollers has no
+	// case for it, so it must produce no evidence pollers even though
+	// buildLevelPollers would pick it up.
+	t.Run("level feed name is not a poller", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda-level")
+		if got := buildFeedPollers(st, lg); len(got) != 0 {
+			t.Fatalf("NETWEATHER_FEEDS=ioda-level produced %+v", got)
+		}
+		if got := buildLevelPollers(st, lg); len(got) != 1 {
+			t.Fatalf("buildLevelPollers = %+v, want the one level poller", got)
+		}
+	})
+}
+
+// TestBuildFeedPollersDuplicateEntries pins the current behaviour for repeated
+// entries: the poller list is not de-duplicated, so naming a feed twice builds
+// it twice, and duplicate values inside one feed's list are all kept. Feed
+// names are case-insensitive, so "ioda" and "IODA" are the same feed. Override
+// maps keep the last valid entry for a repeated feed name.
+func TestBuildFeedPollersDuplicateEntries(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Run("repeated feed names build one poller per occurrence", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda,ioda")
+		got := buildFeedPollers(st, lg)
+		if len(got) != 2 {
+			t.Fatalf("NETWEATHER_FEEDS=ioda,ioda produced %d pollers, want 2 (no de-duplication)", len(got))
+		}
+		for _, p := range got {
+			if p.Feed != "ioda" || p.Source == nil || p.Sink != st || p.Every != 5*time.Minute {
+				t.Errorf("poller = %+v, want an ioda poller on the test store", p)
+			}
+		}
+	})
+
+	t.Run("case variants are the same feed", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda, IODA ,Ioda")
+		if got := buildFeedPollers(st, lg); len(got) != 3 {
+			t.Fatalf("case-variant duplicates produced %d pollers, want 3", len(got))
+		}
+	})
+
+	t.Run("repeated configured feed builds it twice", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "radar,radar")
+		t.Setenv("NETWEATHER_RADAR_TOKEN", "radar-token")
+		got := buildFeedPollers(st, lg)
+		if len(got) != 2 {
+			t.Fatalf("NETWEATHER_FEEDS=radar,radar produced %d pollers, want 2", len(got))
+		}
+		for _, p := range got {
+			if p.Feed != "radar" {
+				t.Errorf("poller feed = %q, want radar", p.Feed)
+			}
+		}
+	})
+
+	t.Run("duplicate list values are all kept", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "statuspage,ris-live")
+		t.Setenv("NETWEATHER_STATUSPAGE_URLS",
+			"https://ok.example,https://ok.example, https://ok.example")
+		t.Setenv("NETWEATHER_RIS_ASNS", "15169,15169")
+
+		got := buildFeedPollers(st, lg)
+		if len(got) != 2 {
+			t.Fatalf("pollers = %d, want 2: %+v", len(got), got)
+		}
+		if urls := got[0].Source.(*feeds.Statuspage).URLs; len(urls) != 3 {
+			t.Errorf("statuspage URLs = %v, want all three entries kept", urls)
+		}
+		if asns := got[1].Source.(*feeds.RISLive).ASNs; len(asns) != 2 || asns[0] != 15169 || asns[1] != 15169 {
+			t.Errorf("ris ASNs = %v, want both duplicate entries kept", asns)
+		}
+	})
+
+	t.Run("repeated overrides keep the last valid entry", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda")
+		// The last valid entry wins, and a trailing invalid entry does not
+		// clobber the valid one that came before it.
+		t.Setenv("NETWEATHER_FEED_INTERVALS", "ioda=15m,ioda=20m,ioda=soon")
+		t.Setenv("NETWEATHER_FEED_TIMEOUTS", "ioda=90s,ioda=100s")
+
+		got := buildFeedPollers(st, lg)
+		if len(got) != 1 {
+			t.Fatalf("pollers = %d, want 1: %+v", len(got), got)
+		}
+		if got[0].Every != 20*time.Minute {
+			t.Errorf("interval = %v, want the last valid override 20m", got[0].Every)
+		}
+		if timeout := feedSourceClient(t, got[0].Source).Timeout; timeout != 100*time.Second {
+			t.Errorf("timeout = %v, want the last override 100s", timeout)
+		}
+	})
+}
+
+// TestBuildFeedPollersMalformedURLOverrides pins that an override which is not
+// a usable HTTPS URL never replaces the compiled endpoint: the value is
+// ignored with a warning and the feed keeps working. A status page list drops
+// only the malformed entries and skips the feed when none survive.
+func TestBuildFeedPollersMalformedURLOverrides(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	malformed := []string{
+		"not a url",
+		"https://",
+		"ftp://example.com/feed",
+		"://broken",
+	}
+
+	for _, raw := range malformed {
+		t.Run(raw, func(t *testing.T) {
+			clearFeedEnv(t)
+			t.Setenv("NETWEATHER_FEEDS",
+				"ioda,radar,statuspage,aws-status,gcp-status,azure-status,atlas,ris-live")
+			t.Setenv("NETWEATHER_RADAR_TOKEN", "radar-token")
+			t.Setenv("NETWEATHER_STATUSPAGE_URLS", "https://status.example")
+			t.Setenv("NETWEATHER_ATLAS_MEASUREMENTS", "1001")
+			t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+			t.Setenv("NETWEATHER_IODA_URL", raw)
+			t.Setenv("NETWEATHER_RADAR_URL", raw)
+			t.Setenv("NETWEATHER_AWS_STATUS_URL", raw)
+			t.Setenv("NETWEATHER_GCP_STATUS_URL", raw)
+			t.Setenv("NETWEATHER_AZURE_STATUS_URL", raw)
+			t.Setenv("NETWEATHER_ATLAS_URL", raw)
+			t.Setenv("NETWEATHER_RIS_URL", raw)
+
+			got := buildFeedPollers(st, lg)
+			if len(got) != 8 {
+				t.Fatalf("pollers = %d, want 8: %+v", len(got), got)
+			}
+			checks := []struct {
+				feed string
+				got  string
+				want string
+			}{
+				{"ioda", got[0].Source.(*feeds.IODA).Endpoint, feeds.DefaultIODAEndpoint},
+				{"radar", got[1].Source.(*feeds.Radar).BaseURL, feeds.DefaultRadarBase},
+				{"statuspage", got[2].Source.(*feeds.Statuspage).URLs[0], "https://status.example"},
+				{"aws-status", got[3].Source.(*feeds.RSSStatus).URL, feeds.DefaultAWSStatusURL},
+				{"gcp-status", got[4].Source.(*feeds.GCPStatus).URL, feeds.DefaultGCPStatusURL},
+				{"azure-status", got[5].Source.(*feeds.RSSStatus).URL, feeds.DefaultAzureStatusURL},
+				{"atlas", got[6].Source.(*feeds.Atlas).Endpoint, feeds.DefaultAtlasEndpoint},
+				{"ris-live", got[7].Source.(*feeds.RISLive).Endpoint, feeds.DefaultRISLiveEndpoint},
+			}
+			for _, c := range checks {
+				if c.got != c.want {
+					t.Errorf("%s URL = %q, want the compiled default %q", c.feed, c.got, c.want)
+				}
+			}
+		})
+	}
+
+	t.Run("statuspage drops malformed entries and keeps valid ones", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "statuspage")
+		t.Setenv("NETWEATHER_STATUSPAGE_URLS",
+			"https://ok.example, not a url, https://, ,https://second.example")
+
+		got := buildFeedPollers(st, lg)
+		if len(got) != 1 {
+			t.Fatalf("pollers = %d, want 1: %+v", len(got), got)
+		}
+		urls := got[0].Source.(*feeds.Statuspage).URLs
+		if len(urls) != 2 || urls[0] != "https://ok.example" || urls[1] != "https://second.example" {
+			t.Errorf("statuspage URLs = %v, want only the two valid entries", urls)
+		}
+	})
+
+	t.Run("statuspage with only malformed URLs is skipped", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "statuspage")
+		t.Setenv("NETWEATHER_STATUSPAGE_URLS", "not a url, https://, ftp://example.com")
+
+		if got := buildFeedPollers(st, lg); len(got) != 0 {
+			t.Fatalf("pollers = %+v, want none", got)
+		}
+	})
+}
+
+// TestBuildFeedPollersMalformedOverrideEntries pins the interval and timeout
+// override parser at the buildFeedPollers level: an entry that is not
+// feed=duration, has no feed name, has no value, names a duration out of
+// range, or is unparseable is ignored, and the affected feed keeps its
+// compiled default. Valid entries on both bounds are honoured.
+func TestBuildFeedPollersMalformedOverrideEntries(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Setenv("NETWEATHER_FEEDS",
+		"ioda,radar,statuspage,aws-status,gcp-status,azure-status,atlas,ris-live")
+	t.Setenv("NETWEATHER_RADAR_TOKEN", "radar-token")
+	t.Setenv("NETWEATHER_STATUSPAGE_URLS", "https://status.example")
+	t.Setenv("NETWEATHER_ATLAS_MEASUREMENTS", "1001")
+	t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+
+	// ioda: no "=" at all. radar: empty feed name. statuspage: empty value.
+	// aws-status: unparseable duration, then two valid duplicates (last wins),
+	// then an invalid entry that must not clobber the valid ones.
+	// gcp-status: below the one-minute floor. azure-status: above the 24h cap.
+	// atlas and ris-live: valid, including both bounds of the range.
+	t.Setenv("NETWEATHER_FEED_INTERVALS",
+		"ioda, =15m, statuspage=, aws-status=soon, aws-status=7m, "+
+			"aws-status=9m, aws-status=25h, gcp-status=30s, azure-status=25h, "+
+			"atlas=2h, ris-live=45m")
+	t.Setenv("NETWEATHER_FEED_TIMEOUTS",
+		"ioda=90s, radar, statuspage=, aws-status=1s, gcp-status=10m, "+
+			"azure-status=2m, atlas=5s, ris-live=5m")
+
+	got := buildFeedPollers(st, lg)
+	if len(got) != 8 {
+		t.Fatalf("pollers = %d, want 8: %+v", len(got), got)
+	}
+
+	wantEvery := []time.Duration{
+		5 * time.Minute,  // ioda: no "=" entry ignored, default holds
+		10 * time.Minute, // radar: empty name ignored, default holds
+		5 * time.Minute,  // statuspage: empty value ignored, default holds
+		9 * time.Minute,  // aws-status: last valid duplicate wins
+		5 * time.Minute,  // gcp-status: 30s below the floor, default holds
+		5 * time.Minute,  // azure-status: 25h above the cap, default holds
+		2 * time.Hour,    // atlas: valid
+		45 * time.Minute, // ris-live: valid
+	}
+	wantTimeout := []time.Duration{
+		90 * time.Second,   // ioda: valid
+		feedRequestTimeout, // radar: no "=" entry ignored, default holds
+		feedRequestTimeout, // statuspage: empty value ignored, default holds
+		feedRequestTimeout, // aws-status: 1s below the floor, default holds
+		feedRequestTimeout, // gcp-status: 10m above the cap, default holds
+		2 * time.Minute,    // azure-status: valid
+		5 * time.Second,    // atlas: the minimum bound, inclusive
+		5 * time.Minute,    // ris-live: the maximum bound, inclusive
+	}
+	for i, p := range got {
+		if p.Every != wantEvery[i] {
+			t.Errorf("%s interval = %v, want %v", p.Feed, p.Every, wantEvery[i])
+		}
+		if timeout := feedSourceClient(t, p.Source).Timeout; timeout != wantTimeout[i] {
+			t.Errorf("%s timeout = %v, want %v", p.Feed, timeout, wantTimeout[i])
+		}
+	}
+}
+
+// TestBuildLevelPollersDuplicateAndLimitEdges pins the level feed's edge
+// cases: the opt-in is a substring check, so a duplicated name still builds
+// exactly one poller; an out-of-range or unparseable limit falls back to the
+// bounded default; and the summary endpoint override must be HTTPS.
+func TestBuildLevelPollersDuplicateAndLimitEdges(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Run("duplicated opt-in builds one poller", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda-level,ioda-level")
+		got := buildLevelPollers(st, lg)
+		if len(got) != 1 || got[0].Feed != "ioda-level" {
+			t.Fatalf("duplicated opt-in produced %+v, want exactly one level poller", got)
+		}
+		if got[0].Every != 5*time.Minute {
+			t.Errorf("interval = %v, want the default 5m", got[0].Every)
+		}
+		if source := got[0].Source.(*feeds.IODA); source.LevelLimit != feeds.DefaultIODALevelLimit {
+			t.Errorf("level limit = %d, want the default %d",
+				source.LevelLimit, feeds.DefaultIODALevelLimit)
+		}
+	})
+
+	for _, raw := range []string{"abc", "-3", "0", "101", "1000000"} {
+		t.Run("invalid limit "+raw, func(t *testing.T) {
+			clearFeedEnv(t)
+			t.Setenv("NETWEATHER_FEEDS", "ioda-level")
+			t.Setenv("NETWEATHER_IODA_LEVEL_LIMIT", raw)
+			source := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA)
+			if source.LevelLimit != feeds.DefaultIODALevelLimit {
+				t.Errorf("limit = %d, want the bounded default %d",
+					source.LevelLimit, feeds.DefaultIODALevelLimit)
+			}
+		})
+	}
+
+	t.Run("inclusive upper bound is honoured", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda-level")
+		t.Setenv("NETWEATHER_IODA_LEVEL_LIMIT", "100")
+		source := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA)
+		if source.LevelLimit != 100 {
+			t.Errorf("limit = %d, want 100", source.LevelLimit)
+		}
+	})
+
+	t.Run("summary endpoint override must be https", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda-level")
+		t.Setenv("NETWEATHER_IODA_SUMMARY_URL", "http://insecure.example/summary")
+		source := buildLevelPollers(st, lg)[0].Source.(*feeds.IODA)
+		if source.SummaryEndpoint != feeds.DefaultIODASummaryEndpoint {
+			t.Errorf("summary endpoint = %q, want the compiled default", source.SummaryEndpoint)
+		}
+
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ioda-level")
+		t.Setenv("NETWEATHER_IODA_SUMMARY_URL", " https://summary.example/v2/summary ")
+		source = buildLevelPollers(st, lg)[0].Source.(*feeds.IODA)
+		if source.SummaryEndpoint != "https://summary.example/v2/summary" {
+			t.Errorf("summary endpoint = %q, want the trimmed override", source.SummaryEndpoint)
+		}
+	})
+}
+
+// TestBuildRISStreamsDuplicateAndURLEdges pins the real-time stream's edge
+// cases: the feed-list opt-in is a substring check, so duplicates still build
+// one stream; duplicate ASNs are all kept; a valid WSS override is applied
+// while a malformed or plaintext one keeps the compiled endpoint.
+func TestBuildRISStreamsDuplicateAndURLEdges(t *testing.T) {
+	// No t.Parallel: this test sets environment variables.
+	clearFeedEnv(t)
+	st, lg := feedTestStore(t)
+
+	t.Run("feed-list opt-in with duplicates builds one stream", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ris-live-ws,ris-live-ws")
+		t.Setenv("NETWEATHER_RIS_STREAM", "")
+		t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+		got := buildRISStreams(st, lg)
+		if len(got) != 1 {
+			t.Fatalf("streams = %d, want exactly one", len(got))
+		}
+		if got[0].URL != feeds.DefaultRISLiveWSURL {
+			t.Errorf("stream URL = %q, want the compiled default", got[0].URL)
+		}
+	})
+
+	t.Run("duplicate ASNs are all kept", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ris-live-ws")
+		t.Setenv("NETWEATHER_RIS_STREAM", "")
+		t.Setenv("NETWEATHER_RIS_ASNS", "15169,15169, bad, -5")
+		got := buildRISStreams(st, lg)
+		if len(got) != 1 {
+			t.Fatalf("streams = %d, want one", len(got))
+		}
+		asns := got[0].ASNs
+		if len(asns) != 2 || asns[0] != 15169 || asns[1] != 15169 {
+			t.Errorf("ASNs = %v, want both duplicates kept and the invalid entries dropped", asns)
+		}
+	})
+
+	t.Run("valid wss override is applied", func(t *testing.T) {
+		clearFeedEnv(t)
+		t.Setenv("NETWEATHER_FEEDS", "ris-live-ws")
+		t.Setenv("NETWEATHER_RIS_STREAM", "")
+		t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+		t.Setenv("NETWEATHER_RIS_WS_URL", "wss://ws.example/v1/stream")
+		got := buildRISStreams(st, lg)
+		if len(got) != 1 || got[0].URL != "wss://ws.example/v1/stream" {
+			t.Fatalf("stream = %+v, want the wss override", got)
+		}
+	})
+
+	for _, raw := range []string{"not a url", "https://", "ws://insecure.example/ws", "://broken"} {
+		t.Run("malformed override "+raw, func(t *testing.T) {
+			clearFeedEnv(t)
+			t.Setenv("NETWEATHER_FEEDS", "ris-live-ws")
+			t.Setenv("NETWEATHER_RIS_STREAM", "")
+			t.Setenv("NETWEATHER_RIS_ASNS", "15169")
+			t.Setenv("NETWEATHER_RIS_WS_URL", raw)
+			got := buildRISStreams(st, lg)
+			if len(got) != 1 || got[0].URL != feeds.DefaultRISLiveWSURL {
+				t.Fatalf("stream = %+v, want the compiled default endpoint", got)
 			}
 		})
 	}
