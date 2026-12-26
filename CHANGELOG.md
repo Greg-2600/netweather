@@ -10,6 +10,7 @@ changed between two images without it.
 
 ### Added
 
+- Added `docs/ARCHITECTURE.md` and `docs/RUNBOOK.md` covering the production Compose layout, the k3s rollback layout, images, the deploy workflow, health, metrics, uptime, and first-response procedures, and linked them from `docs/README.md` and the README deployment section.
 - Direct-vantage probing can now spread instrument calls across up to `NETWEATHER_WORKERS` goroutines (default `4`, capped by `GOMAXPROCS`) so CPU-heavy DNS steps use more cores without changing what leaves the container. Due order, per-host serialization, the global rate ceiling, and recorded result order are unchanged; malformed or out-of-range worker counts refuse startup. Tests cover parallel execution, out-of-order completion, and ordered recording.
 - An incident's affected targets can now be read as JSON at
   `GET /api/v1/incidents/{id}/targets`. It returns the same targets behind the

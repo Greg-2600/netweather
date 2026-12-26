@@ -5,6 +5,8 @@ Project name: **netweather** (decided — see `DESIGN.md` §16).
 | Doc | Status | Covers |
 |---|---|---|
 | [`DESIGN.md`](DESIGN.md) | ✅ | Architecture, target classes, scheduler, state model, correlation/attribution, external feeds, sectors/ASN/country, UI, storage, deployment, guardrails, roadmap |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | ✅ | Production Compose and k3s rollback runtime overview: images, Azure resources, request and deploy paths, health, metrics, uptime |
+| [`RUNBOOK.md`](RUNBOOK.md) | ✅ | First response, health checks, rollout and rollback, certificate renewal, disk pressure, metrics scrape, uptime check, token handling |
 | [`CLASSIFIER.md`](CLASSIFIER.md) | ✅ | The rule table that turns a response into a state. Error classes, challenge signatures, precedence, confidence, hard-target recipes, golden fixtures |
 | [`IMAGE.md`](IMAGE.md) | ✅ | Base image decision (Chainguard/Wolfi), two-image strategy, hardening, capabilities, supply chain, Tor sidecar |
 | [`NETWORKING.md`](NETWORKING.md) | ✅ | Docker network topology, MTU/PMTU, embedded DNS, SSRF reachability, Tailscale and proxy access, Tor sidecar wiring, platform matrix |
@@ -30,6 +32,9 @@ Project name: **netweather** (decided — see `DESIGN.md` §16).
 9. `QUALITY.md` — if you are going to change it
 10. `SECRETS.md` — before you enable the Azure deploy workflow
 11. `MONITORING.md` — before you enable metrics, scraping, or alerts
+12. `ARCHITECTURE.md` — the production and rollback runtime before changing
+    deployment
+13. `RUNBOOK.md` — first response and routine operations
 
 ## Core position
 
