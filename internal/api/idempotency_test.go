@@ -245,7 +245,7 @@ func TestWithIdempotencyEdgeCases(t *testing.T) {
 			t.Fatalf("first request failed: status=%d body=%q", rec1.Code, rec1.Body.String())
 		}
 		if rec1.Header().Get("Idempotent-Replayed") == "true" {
-      t.Fatal("first request marked replayed")
+			t.Fatal("first request marked replayed")
 		}
 
 		// Repeated request with same key, same method, same path
