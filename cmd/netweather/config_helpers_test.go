@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	shipped "github.com/Greg-2600/netweather/config"
+	"github.com/Greg-2600/netweather/internal/config"
 	"github.com/Greg-2600/netweather/internal/netx"
 	"github.com/Greg-2600/netweather/internal/probe"
 )
@@ -388,5 +390,251 @@ func TestConfigureDNSRetryBoundsAndInstruments(t *testing.T) {
 	}
 	if instruments.DNS.Retries != 1 || instruments.DNS.RetryDelay != 25*time.Millisecond {
 		t.Fatalf("dns retry = %d/%s", instruments.DNS.Retries, instruments.DNS.RetryDelay)
+	}
+}
+
+func TestConfigPayloadSHAEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("empty file hashes as sha256 of no bytes", func(t *testing.T) {
+		file := filepath.Join(dir, "empty.yaml")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := configPayloadSHA(file)
+		if err != nil {
+			t.Fatalf("configPayloadSHA(empty file): %v", err)
+		}
+		want := sha256.Sum256(nil)
+		if got != hex.EncodeToString(want[:]) {
+			t.Fatalf("configPayloadSHA(empty) = %q, want the hash of no bytes", got)
+		}
+	})
+
+	t.Run("missing file is an error", func(t *testing.T) {
+		if _, err := configPayloadSHA(filepath.Join(dir, "nope.yaml")); err == nil {
+			t.Fatal("configPayloadSHA(missing file) returned no error")
+		}
+	})
+
+	t.Run("missing directory is an error", func(t *testing.T) {
+		if _, err := configPayloadSHA(filepath.Join(dir, "no-such-dir")); err == nil {
+			t.Fatal("configPayloadSHA(missing dir) returned no error")
+		}
+	})
+
+	t.Run("whitespace path is an error", func(t *testing.T) {
+		if _, err := configPayloadSHA("   "); err == nil {
+			t.Fatal("configPayloadSHA(whitespace path) returned no error")
+		}
+	})
+}
+
+func TestCalendarPathFromEnvWhitespaceFallbacks(t *testing.T) {
+	t.Run("whitespace calendar falls back to a sibling calendar", func(t *testing.T) {
+		dir := t.TempDir()
+		cfg := filepath.Join(dir, "targets.yaml")
+		cal := filepath.Join(dir, "calendar.yaml")
+		if err := os.WriteFile(cfg, []byte("version: 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cal, []byte("days: []\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NETWEATHER_CALENDAR", "   \t  ")
+		t.Setenv("NETWEATHER_CONFIG", cfg)
+		if got := calendarPathFromEnv(); got != cal {
+			t.Fatalf("calendarPathFromEnv() = %q, want the sibling %q", got, cal)
+		}
+	})
+
+	t.Run("whitespace calendar falls back inside a config directory", func(t *testing.T) {
+		dir := t.TempDir()
+		cal := filepath.Join(dir, "calendar.yaml")
+		if err := os.WriteFile(cal, []byte("days: []\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NETWEATHER_CALENDAR", "  ")
+		t.Setenv("NETWEATHER_CONFIG", dir)
+		if got := calendarPathFromEnv(); got != cal {
+			t.Fatalf("calendarPathFromEnv() = %q, want %q", got, cal)
+		}
+	})
+
+	t.Run("whitespace config disables the calendar", func(t *testing.T) {
+		t.Setenv("NETWEATHER_CALENDAR", "")
+		t.Setenv("NETWEATHER_CONFIG", "   ")
+		if got := calendarPathFromEnv(); got != "" {
+			t.Fatalf("calendarPathFromEnv() = %q, want empty for a whitespace config", got)
+		}
+	})
+
+	t.Run("explicit calendar is returned trimmed without checking it exists", func(t *testing.T) {
+		t.Setenv("NETWEATHER_CALENDAR", "  /tmp/maybe-missing-calendar.yaml  ")
+		t.Setenv("NETWEATHER_CONFIG", "")
+		if got := calendarPathFromEnv(); got != "/tmp/maybe-missing-calendar.yaml" {
+			t.Fatalf("calendarPathFromEnv() = %q, want the trimmed explicit path", got)
+		}
+	})
+}
+
+func TestTorLimitsWhitespaceAndPadding(t *testing.T) {
+	t.Run("whitespace-only values keep the defaults", func(t *testing.T) {
+		t.Setenv("NETWEATHER_TOR_MAX", "   ")
+		t.Setenv("NETWEATHER_TOR_DAILY_MB", "\t ")
+		maxTargets, dailyMB, err := torLimits()
+		if err != nil {
+			t.Fatalf("torLimits(): %v", err)
+		}
+		if maxTargets != defaultTorMax || dailyMB != torDailyMBDefault {
+			t.Fatalf("torLimits() = %d, %d, want %d, %d", maxTargets, dailyMB, defaultTorMax, torDailyMBDefault)
+		}
+	})
+
+	t.Run("padded values are trimmed and accepted", func(t *testing.T) {
+		t.Setenv("NETWEATHER_TOR_MAX", " 7 ")
+		t.Setenv("NETWEATHER_TOR_DAILY_MB", "\t12\n")
+		maxTargets, dailyMB, err := torLimits()
+		if err != nil {
+			t.Fatalf("torLimits(): %v", err)
+		}
+		if maxTargets != 7 || dailyMB != 12 {
+			t.Fatalf("torLimits() = %d, %d, want 7, 12", maxTargets, dailyMB)
+		}
+	})
+
+	t.Run("padded bad value still errors with the setting name", func(t *testing.T) {
+		t.Setenv("NETWEATHER_TOR_MAX", "")
+		t.Setenv("NETWEATHER_TOR_DAILY_MB", " lots ")
+		_, _, err := torLimits()
+		if err == nil {
+			t.Fatal("NETWEATHER_TOR_DAILY_MB=\" lots \" was accepted")
+		}
+		if !strings.Contains(err.Error(), "NETWEATHER_TOR_DAILY_MB") {
+			t.Fatalf("torLimits() error = %q, want the setting name", err)
+		}
+	})
+}
+
+func TestConfiguredTargetFileEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("missing config file is an error", func(t *testing.T) {
+		missing := filepath.Join(dir, "missing.yaml")
+		t.Setenv("NETWEATHER_CONFIG", missing)
+		t.Setenv("NETWEATHER_SEED", "")
+		if _, _, _, err := configuredTargetFile(); err == nil {
+			t.Fatal("configuredTargetFile(missing file) returned no error")
+		}
+	})
+
+	t.Run("empty config file is an error", func(t *testing.T) {
+		empty := filepath.Join(dir, "empty.yaml")
+		if err := os.WriteFile(empty, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NETWEATHER_CONFIG", empty)
+		if _, _, _, err := configuredTargetFile(); err == nil ||
+			!strings.Contains(err.Error(), "empty") {
+			t.Fatalf("configuredTargetFile(empty file) error = %v, want an empty-file error", err)
+		}
+	})
+
+	t.Run("invalid config path is an error", func(t *testing.T) {
+		invalid := filepath.Join(dir, "invalid.yaml")
+		if err := os.WriteFile(invalid, []byte("version: 1\ntargets:\n  - host: EXAMPLE\n    probe: http\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NETWEATHER_CONFIG", invalid)
+		if _, _, _, err := configuredTargetFile(); err == nil {
+			t.Fatal("configuredTargetFile(invalid config) returned no error")
+		}
+	})
+
+	t.Run("whitespace config falls back to the builtin fleet", func(t *testing.T) {
+		t.Setenv("NETWEATHER_CONFIG", "   ")
+		t.Setenv("NETWEATHER_SEED", "")
+		f, source, sha, err := configuredTargetFile()
+		if err != nil {
+			t.Fatalf("configuredTargetFile(): %v", err)
+		}
+		if f == nil || source != "builtin:fleet" {
+			t.Fatalf("configuredTargetFile() = %v, %q, want the builtin fleet", f, source)
+		}
+		if want := payloadSHA(string(shipped.FieldtrialTargets)); sha != want {
+			t.Fatalf("provenance = %q, want the builtin payload hash %q", sha, want)
+		}
+	})
+
+	t.Run("whitespace config with seed none disables seeding", func(t *testing.T) {
+		t.Setenv("NETWEATHER_CONFIG", "  ")
+		t.Setenv("NETWEATHER_SEED", "none")
+		f, source, sha, err := configuredTargetFile()
+		if err != nil {
+			t.Fatalf("configuredTargetFile(): %v", err)
+		}
+		if f != nil || source != "" || sha != "" {
+			t.Fatalf("configuredTargetFile() = %+v, %q, %q, want an empty result", f, source, sha)
+		}
+	})
+}
+
+func TestLoadAgentTargetsEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("missing file is an error", func(t *testing.T) {
+		if _, err := loadAgentTargets(filepath.Join(dir, "missing.yaml")); err == nil {
+			t.Fatal("loadAgentTargets(missing file) returned no error")
+		}
+	})
+
+	t.Run("empty file is an error", func(t *testing.T) {
+		empty := filepath.Join(dir, "empty.yaml")
+		if err := os.WriteFile(empty, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadAgentTargets(empty); err == nil ||
+			!strings.Contains(err.Error(), "empty") {
+			t.Fatalf("loadAgentTargets(empty) error = %v, want an empty-file error", err)
+		}
+	})
+
+	t.Run("whitespace-only file is an error", func(t *testing.T) {
+		blank := filepath.Join(dir, "blank.yaml")
+		if err := os.WriteFile(blank, []byte("  \n\t\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadAgentTargets(blank); err == nil {
+			t.Fatal("loadAgentTargets(whitespace-only file) returned no error")
+		}
+	})
+}
+
+// TestUnreadableConfigFileIsRejected covers a config path that exists but
+// cannot be read. chmod 000 does not deny reads for root, so the test is
+// skipped when running as root rather than passing vacuously.
+func TestUnreadableConfigFileIsRejected(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("chmod 000 does not block reads for root")
+	}
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "targets.yaml")
+	body := []byte("version: 1\ntargets: []\n")
+	if err := os.WriteFile(cfg, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cfg, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(cfg, 0o600) })
+
+	if _, err := config.Load(cfg); err == nil {
+		t.Error("config.Load read an unreadable file")
+	}
+	if _, err := configPayloadSHA(cfg); err == nil {
+		t.Error("configPayloadSHA hashed an unreadable file")
+	}
+	if _, err := loadAgentTargets(cfg); err == nil {
+		t.Error("loadAgentTargets read an unreadable file")
 	}
 }
