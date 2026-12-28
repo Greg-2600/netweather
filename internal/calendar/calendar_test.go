@@ -54,6 +54,14 @@ func TestParseRejects(t *testing.T) {
 		body string
 	}{
 		{"not a date", "dates:\n  - date: Christmas\n"},
+		{"empty input", ""},
+		{"blank input", "   \n  \t "},
+		{"invalid date format slash", "dates:\n  - date: 2026/12/25\n"},
+		{"invalid date format short year", "dates:\n  - date: 26-12-25\n"},
+		{"invalid month boundary", "dates:\n  - date: 2026-13-01\n"},
+		{"invalid day boundary", "dates:\n  - date: 2026-02-30\n"},
+		{"region too short", "dates:\n  - date: 2026-12-25\n    regions: [U]\n"},
+		{"region too long", "dates:\n  - date: 2026-12-25\n    regions: [USA]\n"},
 		{"date with a time", "dates:\n  - date: 2026-12-25T00:00:00Z\n"},
 		{"duplicate date", "dates:\n  - date: 2026-12-25\n  - date: 2026-12-25\n"},
 		{"region not two letters", "dates:\n  - date: 2026-12-25\n    regions: [USA]\n"},

@@ -328,3 +328,77 @@ func TestEvaluateFillsAMissingClockFromTheWallClock(t *testing.T) {
 		t.Fatalf("detail = %q, want the no-cycle wording", got.Detail)
 	}
 }
+
+func TestEvaluateTimeBoundaries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		mutate func(*verdict.Inputs)
+		want   verdict.Verdict
+	}{
+		{"probe exactly three intervals late", func(in *verdict.Inputs) {
+			in.LastProbe = in.Now.Add(-3 * verdict.DefaultReferenceInterval)
+		}, verdict.OK},
+		{"probe one nanosecond beyond three intervals", func(in *verdict.Inputs) {
+			in.LastProbe = in.Now.Add(-3*verdict.DefaultReferenceInterval - time.Nanosecond)
+		}, verdict.Stale},
+		{"tamper exactly at window boundary", func(in *verdict.Inputs) {
+			in.TamperAt = in.Now.Add(-verdict.DefaultTamperWindow)
+		}, verdict.Tamper},
+		{"tamper one nanosecond beyond window", func(in *verdict.Inputs) {
+			in.TamperAt = in.Now.Add(-verdict.DefaultTamperWindow - time.Nanosecond)
+		}, verdict.OK},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			in := healthy()
+			tc.mutate(&in)
+			if got := verdict.Evaluate(in); got.Verdict != tc.want {
+				t.Fatalf("verdict = %s (%s), want %s", got.Verdict, got.Detail, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvaluateBaselineSampleBoundary(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		samples int
+		want    verdict.Verdict
+	}{
+		{verdict.DefaultBaselineWindow - 1, verdict.Learning},
+		{verdict.DefaultBaselineWindow, verdict.OK},
+	} {
+		in := healthy()
+		in.BaselineSamples = tc.samples
+		if got := verdict.Evaluate(in); got.Verdict != tc.want {
+			t.Errorf("%d baseline samples: verdict = %s (%s), want %s",
+				tc.samples, got.Verdict, got.Detail, tc.want)
+		}
+	}
+}
+
+func TestBuildTreatsMissingOptionalFieldsAsUnknown(t *testing.T) {
+	t.Parallel()
+
+	now := base()
+	// Only probe freshness is available; nil maps and history represent fields
+	// that have no stored data, not evidence of an outage or an incident.
+	src := &fakeStore{last: now.Add(-10 * time.Second)}
+	got := (&verdict.Builder{
+		Store: src, Vantage: "local", StartedAt: now.Add(-time.Hour),
+		Now: func() time.Time { return now },
+	}).Build(context.Background())
+
+	if got.Verdict != verdict.Learning {
+		t.Fatalf("verdict = %s (%s), want LEARNING with no baseline history", got.Verdict, got.Detail)
+	}
+	if got.Detail != "learning 0/28 baseline samples" {
+		t.Fatalf("detail = %q, want the zero-history wording", got.Detail)
+	}
+}

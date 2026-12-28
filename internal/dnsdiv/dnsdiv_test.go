@@ -174,6 +174,93 @@ func TestEvaluateIsDeterministicAndNamesResolvers(t *testing.T) {
 	}
 }
 
+func TestEdgeCasesAndBoundaryValues(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty answers and baselines", func(t *testing.T) {
+		t.Parallel()
+		verdict := dnsdiv.Evaluate(nil, nil)
+		if verdict.Kind != "" {
+			t.Fatalf("Evaluate(nil, nil) kind = %q, want empty", verdict.Kind)
+		}
+		if verdict.Resolvers() != "" {
+			t.Fatalf("Resolvers() = %q, want empty", verdict.Resolvers())
+		}
+	})
+
+	t.Run("empty registrable suffix", func(t *testing.T) {
+		t.Parallel()
+		if got := dnsdiv.RegistrableSuffix(""); got != "" {
+			t.Fatalf("RegistrableSuffix(\"\") = %q, want \"\"", got)
+		}
+		if got := dnsdiv.RegistrableSuffix("   "); got != "" {
+			t.Fatalf("RegistrableSuffix(\"   \") = %q, want \"\"", got)
+		}
+		if got := dnsdiv.RegistrableSuffix("."); got != "" {
+			t.Fatalf("RegistrableSuffix(\".\") = %q, want \"\"", got)
+		}
+	})
+
+	t.Run("malformed and edge failure modes", func(t *testing.T) {
+		t.Parallel()
+		b := baseline("192.0.2.1")
+		// Unknown/malformed failure string should not trigger divergence signals
+		ans := answer("a", "unknown_failure_type", "192.0.2.1")
+		sig := dnsdiv.Compare(ans, b)
+		if sig.Strength != dnsdiv.None {
+			t.Fatalf("unexpected strength %v for unknown failure", sig.Strength)
+		}
+
+		// Empty failure string with empty addresses and unlearned baseline
+		ansEmpty := dnsdiv.Answer{Resolver: "a", Failure: "", Addresses: nil}
+		sigEmpty := dnsdiv.Compare(ansEmpty, dnsdiv.Baseline{})
+		if sigEmpty.Strength != dnsdiv.None {
+			t.Fatalf("unexpected strength %v for empty answered baseline", sigEmpty.Strength)
+		}
+	})
+
+	t.Run("delegation edge cases", func(t *testing.T) {
+		t.Parallel()
+		b := baseline("192.0.2.1")
+		b.Delegations = map[string]struct{}{"ns1.example.com": {}}
+
+		// Answer with empty delegations but matching address when baseline has delegations
+		ans := dnsdiv.Answer{
+			Resolver:    "a",
+			Addresses:   []string{"192.0.2.1"},
+			Delegations: nil,
+		}
+		sig := dnsdiv.Compare(ans, b)
+		// Should treat missing/empty delegations in answer as no delegation change (or quiet)
+		if sig.Strength != dnsdiv.None {
+			t.Fatalf("strength = %v, want None when answer has no delegations", sig.Strength)
+		}
+	})
+
+	t.Run("evaluate with mixed strengths and threshold boundaries", func(t *testing.T) {
+		t.Parallel()
+		good := baseline("192.0.2.1")
+		// 3 answers: one servfail (medium strength), two clean. Among 3 resolvers, one deviating medium gets upgraded to strong if deviating==1 and clean>=2. Wait, let's check dnsdiv.go:
+		// if signals[i].Strength == Medium { signals[i].Strength = Strong; signals[i].Reason += " (the only resolver that deviates)" }
+		ans := []dnsdiv.Answer{
+			answer("a", "servfail"),
+			answer("b", "", "192.0.2.1"),
+			answer("c", "", "192.0.2.1"),
+		}
+		baselines := map[string]dnsdiv.Baseline{
+			"a": good, "b": good, "c": good,
+		}
+		v := dnsdiv.Evaluate(ans, baselines)
+		// servfail gives Medium. With 3 resolvers, 1 deviating, clean=2, medium becomes strong, so strong=1 -> DNS_ANOMALY.
+		if v.Kind != "DNS_ANOMALY" {
+			t.Fatalf("kind = %q, want DNS_ANOMALY", v.Kind)
+		}
+		if !strings.Contains(v.Detail, "only resolver that deviates") {
+			t.Fatalf("detail = %q, want mention of 'only resolver that deviates'", v.Detail)
+		}
+	})
+}
+
 func TestCompareUsesTheLearnedHostingLabels(t *testing.T) {
 	t.Parallel()
 
