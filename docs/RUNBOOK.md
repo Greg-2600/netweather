@@ -2,19 +2,38 @@
 
 This page is the first-response and incident runbook for netweather in Azure.
 It covers the current production layout (Docker Compose on the Arm VM behind
-the Caddy edge on the main VM) and the k3s rollback path. `<public-host>` is
-the public host name of the site. Never paste tokens, keys, or the contents of
-environment files into logs, CI, issues, or chat.
+the Caddy edge on the main VM) and the k3s rollback path. The main VM is the
+k3s server VM, which keeps the public IP; the Arm VM is the agent VM, which has
+no public IP. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the components named
+here.
+
+`<public-host>` is the public host name of the site. To find it, read the host
+in `HEALTHZ_URL` in
+[`.github/workflows/uptime.yml`](../.github/workflows/uptime.yml), or the
+`netweather` A record described in
+[`../deploy/DOMAINS.md`](../deploy/DOMAINS.md). `<run-id>` is the ID of a
+workflow run, shown in the ID column of `gh run list`.
+
+Never paste tokens, keys, or the contents of environment files into logs, CI,
+issues, or chat.
 
 Cloud apply (`terraform apply` and `terraform destroy`), DNS changes, secret
 creation, and production deploys are maintainer actions. Every command below is
-read-only. Commands marked **maintainer step** run on a host, which a
+read-only except the `rollout undo` command under
+[Rollout and rollback](#rollout-and-rollback), which changes the cluster and is
+a maintainer action. Commands marked **maintainer step** run on a host, which a
 volunteer without host access cannot do; record the symptom and hand it to the
 maintainer instead.
 
+The Arm VM has no public IP, and its bootstrap closes inbound SSH, so a
+maintainer runs commands on it with `az vm run-command invoke` (or the Run
+command page in the Azure portal) after signing in with `az login`. The main
+VM, which is the k3s server, is reached over SSH from an address allowed by
+`ssh_allowed_cidr`; `terraform output -raw ssh_command` prints that command.
+
 Commands that use `gh` assume you are in a clone of this repository and are
-signed in with `gh auth login`. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for
-the components named here.
+signed in with `gh auth login`. The public checks use `curl` and `openssl`,
+and the DNS check uses `dig` (from the `dnsutils` or `bind-utils` package).
 
 ## First response
 
@@ -76,7 +95,8 @@ gh run list --workflow deploy-azure.yml --limit 5
 ```
 
 **Expected result:** the latest deploy run shows `success`. A successful
-deploy prints the exact line `deploy: OK` in the run-command output.
+deploy prints the exact line `deploy: OK` in the run-command output. To see
+that line, read the full log with `gh run view <run-id> --log`.
 
 **Escalation:** read the failed steps with `gh run view <run-id> --log-failed`.
 On the current `azure-arm` path,
@@ -86,7 +106,7 @@ still fails. If a bad release is still running, the maintainer dispatches
 **deploy azure** with the previous released version (**maintainer action**).
 On the `azure-k3s` path there is no automatic rollback on `main`; the
 maintainer inspects and undoes the rollout on the server (**maintainer
-action**):
+action**; `rollout undo` changes the cluster and is not read-only):
 
 ```sh
 sudo k3s kubectl -n netweather rollout history deployment/netweather
@@ -110,18 +130,24 @@ an uptime failure with a TLS error.
 echo | openssl s_client -connect <public-host>:443 -servername <public-host> 2>/dev/null | openssl x509 -noout -dates -issuer
 ```
 
-**Expected result:** `notAfter` is in the future, and the issuer is Let's
-Encrypt.
+**Expected result:** `notAfter` is in the future and not within the next few
+days, and the issuer is the certificate authority used by the Caddy edge,
+normally Let's Encrypt.
 
 **Escalation:** check that DNS still points at the edge with
-`dig +short <public-host>`. In production the Caddy edge on the main VM
-obtains and renews the certificate; its configuration is in the separate oobir
-repository. On the k3s rollback path, Traefik renews with the `letsencrypt`
-resolver and stores certificates in `/data/acme.json`
-([`../deploy/DOMAINS.md`](../deploy/DOMAINS.md)). If the certificate is
-expired or not renewed, tell the maintainer, who checks the edge or Traefik
-logs and confirms that ports 80 and 443 reach the edge. DNS changes are
-maintainer actions.
+`dig +short <public-host>`. The answer should be the public IP of the main
+VM, which the maintainer can confirm. In production the Caddy edge on the main
+VM obtains and renews the certificate; its configuration is in the separate
+oobir repository. If production is rolled back to k3s, the Caddy edge stays in
+front and is pointed back at the k3s Ingress
+([`MIGRATION_ARM.md`](MIGRATION_ARM.md) section 11), so the browser still sees
+the Caddy certificate. Traefik, which renews with the `letsencrypt` resolver
+and stores certificates in `/data/acme.json`
+([`../deploy/DOMAINS.md`](../deploy/DOMAINS.md)), serves the public
+certificate only if DNS points straight at the k3s server. If the certificate
+is expired, close to expiry, or not renewed, tell the maintainer, who checks
+the edge logs and confirms that ports 80 and 443 reach the edge. DNS changes
+are maintainer actions.
 
 ## Disk pressure
 
@@ -129,23 +155,26 @@ maintainer actions.
 report that a host disk is nearly full. The app's own `disk` self-check
 fails below 15% free space ([`DESIGN.md`](DESIGN.md) section 7.5).
 
-**First command (maintainer step, read-only):**
+**First command (maintainer step, read-only, on the Arm VM):**
 
 ```sh
-df -h
+df -h /opt/netweather/data /var/lib/docker
 ```
 
-**Expected result:** the filesystem that holds `/opt/netweather/data` and
-the container images has free space, and no filesystem is at or near 100%.
+**Expected result:** the filesystems that hold `/opt/netweather/data` and
+the container images have at least 15% free space, the level below which the
+app's `disk` self-check fails.
 
 **Escalation:** a volunteer without host access tells the maintainer. The
 maintainer can also check the size of the data directory with
 `sudo du -sh /opt/netweather/data` (**maintainer step**, read-only). On the
 k3s rollback path the data is on the `netweather-data` claim (1Gi), and the
 local-path volume is under `/var/lib/rancher/k3s/storage/` on the node that
-mounts it. Do not delete the database, its `-wal` or `-shm` files, or
-backups to free space. Pruning images, resizing a disk, or restoring from a
-backup are maintainer actions.
+mounts it; on that node the maintainer runs
+`df -h /var/lib/rancher/k3s/storage` instead. Do not delete the database, its
+SQLite write-ahead log (`-wal`) or shared-memory (`-shm`) files, or backups to
+free space. Pruning images, resizing a disk, or restoring from a backup are
+maintainer actions.
 
 ## Failed metrics scrape
 
@@ -184,7 +213,8 @@ gh run list --workflow uptime.yml --limit 5
 ```
 
 **Expected result:** the latest runs show `success`. A failed run logged
-`returned HTTP` with a status other than 200.
+`returned HTTP` with a status other than 200, or a `curl` error if the
+connection, TLS handshake, or request timed out.
 
 **Escalation:** read the failure with `gh run view <run-id> --log-failed`,
 then run the public check yourself:
@@ -205,8 +235,10 @@ after 60 days without repository activity. See
 **Symptom:** UI or API requests fail with 401, the Prometheus scrape fails
 with an authentication error, or the UI token is lost or may have leaked.
 
-**First command (maintainer step, read-only):** check the mode of the env
-file without printing its contents:
+**First command (maintainer step, read-only, production Compose path):**
+check the mode of the env file without printing its contents. This is a
+hygiene check; it does not show whether the token is correct or matches the
+copy Prometheus uses.
 
 ```sh
 stat -c '%a %U' /opt/netweather/.env
@@ -214,11 +246,12 @@ stat -c '%a %U' /opt/netweather/.env
 
 **Expected result:** the mode is `600`.
 
-**Escalation:** a volunteer cannot read or change the token; tell the
-maintainer. In production the token is `NETWEATHER_UI_TOKEN` in
-`/opt/netweather/.env` on the Arm VM, and Prometheus on the main VM keeps
-its own copy for the scrape. Creating or rotating the token, updating both
-copies, and restarting the containers are maintainer actions. Rotation signs
+**Escalation:** a volunteer cannot read or change the token and can only
+report the 401 or scrape failure; tell the maintainer. In production the token
+is `NETWEATHER_UI_TOKEN` in `/opt/netweather/.env` on the Arm VM, and
+Prometheus on the main VM keeps its own copy for the scrape. Creating or
+rotating the token, updating both copies, and restarting the containers are
+maintainer actions. Rotation signs
 out existing sessions. On the k3s rollback path the token is in the Secret
 `netweather-auth`; the read and rotation commands are in
 [`SECRETS.md`](SECRETS.md). If compromise is suspected, follow section 8 of

@@ -2,9 +2,11 @@
 
 This page is a short map of how netweather runs in Azure. Production runs
 netweather and one Tor sidecar in Docker Compose on the Arm VM, behind a Caddy
-edge on the main VM. The k3s manifests in `deploy/k8s` and the k3s server are
-kept as the rollback path. The deeper docs linked at the end cover each part in
-detail.
+edge on the main VM. The main VM is the k3s server VM created by Terraform,
+which keeps the public IP. The Arm VM is the agent VM created by the same
+module, which has no public IP. The k3s manifests in `deploy/k8s` and the k3s
+server are kept as the rollback path. The deeper docs linked at the end cover
+each part in detail.
 
 Cloud apply (`terraform apply` and `terraform destroy`), DNS changes, secret
 creation, and production deploys are maintainer actions.
@@ -35,18 +37,22 @@ k3s and the k3s server.
 
 ```mermaid
 flowchart LR
-  User[Browser or uptime check] -->|HTTPS 443| DNS[DNS A record for public host]
-  DNS --> Caddy[Caddy edge on main VM, TLS]
+  User[Browser or uptime check] -->|DNS lookup| DNS[DNS A record for public host]
+  DNS -.->|resolves to| Caddy[Caddy edge on main VM, TLS]
+  User -->|HTTPS 443| Caddy
   Caddy -->|plain HTTP over private VNet, port 2600| App[netweather container on Arm VM]
   App --- Tor[tor sidecar, shared network namespace]
   App --> Data[(SQLite in /opt/netweather/data)]
   Prom[Prometheus on main VM] -->|GET /metrics with bearer token| App
 ```
 
-On the k3s rollback path the request goes to the public IP of the k3s server,
-where Traefik terminates TLS on entrypoint `websecure`. The Ingress
+On the k3s rollback path, [`MIGRATION_ARM.md`](MIGRATION_ARM.md) section 11
+points the Caddy edge back at the k3s Ingress, so the browser still reaches
+Caddy on the main VM, and Caddy forwards to the k3s Ingress. The Ingress
 `netweather` routes the host to the Service `netweather` (ClusterIP, port
-80), which forwards to the named port `http` (2600) of the pod.
+80), which forwards to the named port `http` (2600) of the pod. Before the
+Caddy edge existed, DNS pointed straight at the public IP of the k3s server,
+where Traefik terminated TLS on entrypoint `websecure`.
 
 ## Image build and publish
 
@@ -89,7 +95,10 @@ certificates in `/data/acme.json`, and turns on persistence. The Ingress
 [`deploy/k8s/ingress.yaml`](../deploy/k8s/ingress.yaml) asks for that
 resolver on entrypoint `websecure`. DNS uses one A record per app; see
 [`../deploy/DOMAINS.md`](../deploy/DOMAINS.md). In production today, TLS is
-terminated by the Caddy edge instead.
+terminated by the Caddy edge instead. While the rollback window is open, a
+rollback to k3s keeps the Caddy edge in front and points it at the k3s Ingress
+([`MIGRATION_ARM.md`](MIGRATION_ARM.md) section 11), so Traefik then receives
+the request from Caddy rather than straight from the browser.
 
 ## Deployment, Service, PVC, Secret, and probes (rollback path)
 
@@ -104,7 +113,8 @@ All objects are in namespace `netweather`.
   specific version tag.
 - **Service** [`deploy/k8s/service.yaml`](../deploy/k8s/service.yaml):
   `ClusterIP`, port 80 to `targetPort: http`.
-- **PVC** [`deploy/k8s/pvc.yaml`](../deploy/k8s/pvc.yaml):
+- **PVC** (PersistentVolumeClaim)
+  [`deploy/k8s/pvc.yaml`](../deploy/k8s/pvc.yaml):
   `netweather-data`, 1Gi, `ReadWriteOnce`, mounted at `/data`. `/tmp`
   is an `emptyDir`.
 - **UI token Secret:** `netweather-auth`, key `token`, read by
@@ -120,7 +130,7 @@ reference renderer of the same objects. Cloud-init does not use it.
 ## Deploy workflow
 
 ```mermaid
-flowchart LR
+flowchart TD
   Tag[Push v* tag] --> Release[release.yml builds, signs, pushes to GHCR]
   Release -->|workflow_run on success| Deploy[deploy-azure.yml]
   Manual[workflow_dispatch with version] --> Deploy
@@ -141,7 +151,11 @@ uses the `azure-production` environment, so the maintainer approves it
 first. It uses concurrency group `deploy-azure-production`, permissions
 `contents: read` and `id-token: write`, and signs in to Azure with OIDC
 using the variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
-`AZURE_SUBSCRIPTION_ID`. It reads no secrets. `DEPLOY_TARGET` selects
+`AZURE_SUBSCRIPTION_ID`. It reads no secrets. The "Azure role scope" section
+of [`SECRETS.md`](SECRETS.md) describes that role as assigned only on the
+server VM; the current `azure-arm` path runs `az vm run-command` on the Arm
+VM, so a maintainer diagnosing an authorization failure checks which VM the
+role is assigned to. `DEPLOY_TARGET` selects
 `azure-k3s` (the workflow default when the variable is unset) or
 `azure-arm`.
 
@@ -175,9 +189,14 @@ shell; the binary provides subcommands such as `healthcheck` and `backup`.
 `/metrics` is served on port 2600, enabled by `NETWEATHER_METRICS=true`,
 and requires `Authorization: Bearer` with the UI token. In production,
 Prometheus in Compose on the main VM scrapes it. The alerts are
-`NetweatherDown`, `NetweatherHealthzFailing` (a blackbox probe of
-`/healthz` in the Compose layout), `NetweatherIncidentsOpenRising`, and
-`NetweatherFeedStale`.
+`NetweatherDown`, `NetweatherHealthzFailing` (a blackbox probe, an external
+HTTP check, of `/healthz` in the Compose layout),
+`NetweatherIncidentsOpenRising`, and `NetweatherFeedStale`.
+[`RUNBOOK.md`](RUNBOOK.md) covers a failed scrape and
+a failed uptime check. `NetweatherIncidentsOpenRising` and
+`NetweatherFeedStale` describe the data the app collects rather than whether
+it answers; their definitions are in [`MONITORING.md`](MONITORING.md), and
+investigating them is a maintainer task.
 [`deploy/k8s/monitoring/servicemonitor.yaml`](../deploy/k8s/monitoring/servicemonitor.yaml)
 and
 [`deploy/k8s/monitoring/prometheusrule.yaml`](../deploy/k8s/monitoring/prometheusrule.yaml) are
