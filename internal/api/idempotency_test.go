@@ -174,3 +174,136 @@ func TestWithIdempotencyDoesNotCacheServerErrors(t *testing.T) {
 		t.Fatalf("a 5xx was cached: handler ran %d times, want 2", calls)
 	}
 }
+
+func TestWithIdempotencyEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// Task requirements:
+	// - missing, blank, oversized, and repeated idempotency keys
+	// - key reuse with a different request body (or path/method scoping)
+	// - expiry boundaries, using a fake clock and httptest only.
+
+	store := newIdempotencyStore()
+	baseTime := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return baseTime }
+
+	innerHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("created-result"))
+	})
+
+	h := withIdempotency(store, innerHandler)
+
+	// 1. Missing Idempotency-Key
+	{
+		req := httptest.NewRequest(http.MethodPost, "/resource", bytes.NewReader([]byte("body1")))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("missing key status = %d, want %d", rec.Code, http.StatusCreated)
+		}
+		if rec.Header().Get("Idempotent-Replayed") == "true" {
+			t.Fatal("missing key should not be marked replayed")
+		}
+	}
+
+	// 2. Blank Idempotency-Key (whitespace only)
+	{
+		req := httptest.NewRequest(http.MethodPost, "/resource", bytes.NewReader([]byte("body1")))
+		req.Header.Set("Idempotency-Key", "   \t  ")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("blank key status = %d, want %d", rec.Code, http.StatusCreated)
+		}
+		if rec.Header().Get("Idempotent-Replayed") == "true" {
+			t.Fatal("blank key should not be marked replayed")
+		}
+	}
+
+	// 3. Oversized Idempotency-Key (> 128 chars)
+	{
+		longKey := strings.Repeat("a", 129)
+		req := httptest.NewRequest(http.MethodPost, "/resource", bytes.NewReader([]byte("body1")))
+		req.Header.Set("Idempotency-Key", longKey)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("oversized key status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	}
+
+	// 4. Valid key, first request and repeated request (replay)
+	{
+		key := "key-abc"
+		// First request
+		req1 := httptest.NewRequest(http.MethodPost, "/resource", bytes.NewReader([]byte("body1")))
+		req1.Header.Set("Idempotency-Key", key)
+		rec1 := httptest.NewRecorder()
+		h.ServeHTTP(rec1, req1)
+		if rec1.Code != http.StatusCreated || rec1.Body.String() != "created-result" {
+			t.Fatalf("first request failed: status=%d body=%q", rec1.Code, rec1.Body.String())
+		}
+		if rec1.Header().Get("Idempotent-Replayed") == "true" {
+			t.Fatal("first request marked replayed")
+		}
+
+		// Repeated request with same key, same method, same path
+		req2 := httptest.NewRequest(http.MethodPost, "/resource", bytes.NewReader([]byte("body2"))) // different body, but same scoped key
+		req2.Header.Set("Idempotency-Key", key)
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusCreated || rec2.Body.String() != "created-result" {
+			t.Fatalf("replayed request failed: status=%d body=%q", rec2.Code, rec2.Body.String())
+		}
+		if rec2.Header().Get("Idempotent-Replayed") != "true" {
+			t.Fatal("repeated request missing Idempotent-Replayed: true header")
+		}
+	}
+
+	// 5. Key reuse with a different path or method (scoping)
+	{
+		key := "key-abc"
+		// Same key, different path -> should execute inner handler again (not replay)
+		reqDiffPath := httptest.NewRequest(http.MethodPost, "/other-resource", bytes.NewReader([]byte("body1")))
+		reqDiffPath.Header.Set("Idempotency-Key", key)
+		recDiffPath := httptest.NewRecorder()
+		h.ServeHTTP(recDiffPath, reqDiffPath)
+		if recDiffPath.Header().Get("Idempotent-Replayed") == "true" {
+			t.Fatal("different path incorrectly replayed idempotency key")
+		}
+	}
+
+	// 6. Expiry boundaries
+	{
+		expKey := "key-expiry"
+		// Initial store put at baseTime
+		req := httptest.NewRequest(http.MethodPost, "/expiry-test", nil)
+		req.Header.Set("Idempotency-Key", expKey)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expiry setup request failed: status=%d", rec.Code)
+		}
+
+		// Advance time just before TTL boundary (TTL is 24 hours)
+		baseTime = baseTime.Add(idempotencyTTL - time.Second)
+		recBefore := httptest.NewRecorder()
+		reqBefore := httptest.NewRequest(http.MethodPost, "/expiry-test", nil)
+		reqBefore.Header.Set("Idempotency-Key", expKey)
+		h.ServeHTTP(recBefore, reqBefore)
+		if recBefore.Header().Get("Idempotent-Replayed") != "true" {
+			t.Fatal("entry expired prematurely before TTL boundary")
+		}
+
+		// Advance time exactly past TTL boundary (at or after expires)
+		baseTime = baseTime.Add(2 * time.Second) // now baseTime is baseTime + TTL + 1s
+		recAfter := httptest.NewRecorder()
+		reqAfter := httptest.NewRequest(http.MethodPost, "/expiry-test", nil)
+		reqAfter.Header.Set("Idempotency-Key", expKey)
+		h.ServeHTTP(recAfter, reqAfter)
+		if recAfter.Header().Get("Idempotent-Replayed") == "true" {
+			t.Fatal("expired entry was replayed after TTL boundary")
+		}
+	}
+}
