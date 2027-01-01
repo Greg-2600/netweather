@@ -19,7 +19,7 @@ import (
 // endpoints a script would, so there is one code path and no privileged local
 // back door.
 func debugCommand(args []string, out io.Writer) error {
-	if len(args) == 0 {
+	if len(args) < 1 {
 		return errors.New("debug: expected enable, status, or disable")
 	}
 
