@@ -1005,13 +1005,13 @@ func TestArmComposeFitsTheSmallHost(t *testing.T) {
 func TestAzureLoginPinIsTheReviewedTag(t *testing.T) {
 	t.Parallel()
 
-	const pin = "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906"
+	const pin = "dd104cccd42cbd608de2c6d3d0c5822097a29b4e"
 	raw := readRepoFile(t, ".github/workflows/deploy-azure.yml")
-	if !strings.Contains(raw, "azure/login@"+pin+" # v3.1.0") {
-		t.Fatalf("deploy-azure.yml does not pin azure/login to %s (# v3.1.0)", pin)
+	if !strings.Contains(raw, "azure/login@"+pin+" # v3.1.1") {
+		t.Fatalf("deploy-azure.yml does not pin azure/login to %s (# v3.1.1)", pin)
 	}
-	if strings.Contains(raw, "a641126d1b8aa4d1fa005f4f92df94c3a4c4c906") {
-		t.Fatal("deploy-azure.yml still has the mistyped azure/login pin")
+	if strings.Contains(raw, "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906") {
+		t.Fatal("deploy-azure.yml still has the old azure/login pin")
 	}
 }
 
