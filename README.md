@@ -360,6 +360,13 @@ docker compose exec netweather /netweather debug enable --target chase.com --lev
 
 ## 🚢 Deployment
 
+For the current production Compose layout on the Arm VM, the k3s rollback
+path, images, Azure resources, deploy workflow, and monitoring, see
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). For first response and routine
+operations, see [`docs/RUNBOOK.md`](docs/RUNBOOK.md). Cloud apply
+(`terraform apply`/`terraform destroy`), DNS changes, secret creation, and
+production deploys are maintainer actions.
+
 `compose.yaml` alone now deploys the production-sized target file and the six pinned Tor vantages (DE, JP, AU, SG, CL, MX — five continents). The field-trial wrappers layer `compose.fieldtrial.yaml` on top for an external secret volume at `0600`/uid `65532`, bounded evidence feeds, a `/healthz` gate, and image-tag rollback. Each Tor exit is a separate client-only sidecar with its own verified country, probe subset, and budget; a failed exit is skipped without stopping the others. Both wrappers seed the secret, tag a rollback image, recreate the stack, wait for health, and roll back if unhealthy.
 
 ```powershell
@@ -409,6 +416,8 @@ At the full 1002-target field-trial fleet this is ~586k probes/day and ~1.1 GB/d
 | Doc | Covers |
 |---|---|
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Architecture, target classes, scheduler, state model, correlation, attribution, feeds, vantages, sectors/ASN/country, UI, storage, deployment, guardrails |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Production Compose layout, k3s rollback path, image publishing, Azure resources, deploy workflow, health, metrics, uptime |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | First response, health checks, rollout and rollback, certificate renewal, disk pressure, metrics scrape, uptime check, token handling |
 | [`docs/CLASSIFIER.md`](docs/CLASSIFIER.md) | The rule table that turns a response into a state — error classes, WAF signatures, precedence, confidence, golden fixtures |
 | [`docs/IMAGE.md`](docs/IMAGE.md) | Container base image, two-image strategy, hardening, capabilities, supply chain |
 | [`docs/NETWORKING.md`](docs/NETWORKING.md) | Docker topology, MTU/PMTU, embedded DNS, SSRF reachability, Tailscale and proxy access, Tor wiring |
