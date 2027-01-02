@@ -90,6 +90,106 @@ func TestTargetHourlyReturnsTheBoundedBuckets(t *testing.T) {
 	if got := reader.to.Sub(reader.from); got != 24*time.Hour {
 		t.Errorf("window = %s, want 24 hours", got)
 	}
+
+	var shape []map[string]json.RawMessage
+	if err := json.Unmarshal(env.Data, &shape); err != nil {
+		t.Fatal(err)
+	}
+	wantFields := []string{
+		"time", "observations", "up", "degraded", "down", "blocked", "unknown",
+		"healthy", "ewma_50_ms", "ewma_95_ms",
+	}
+	if len(shape) == 0 || len(shape[0]) != len(wantFields) {
+		t.Fatalf("first hourly item fields = %v, want exactly %v", shape, wantFields)
+	}
+	for _, field := range wantFields {
+		if _, ok := shape[0][field]; !ok {
+			t.Errorf("first hourly item is missing JSON field %q", field)
+		}
+	}
+}
+
+func TestTargetHourlyBucketBoundariesAcrossMidnightAndDST(t *testing.T) {
+	t.Parallel()
+
+	edt := time.FixedZone("EDT", -4*60*60)
+	est := time.FixedZone("EST", -5*60*60)
+	tests := []struct {
+		name   string
+		points []store.Rollup
+		want   []string
+	}{
+		{
+			name: "UTC midnight",
+			points: []store.Rollup{
+				{Bucket: time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)},
+				{Bucket: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
+			},
+			want: []string{"2026-12-31T23:00:00Z", "2027-01-01T00:00:00Z"},
+		},
+		{
+			name: "repeated local hour at DST fall-back",
+			points: []store.Rollup{
+				{Bucket: time.Date(2026, 11, 1, 1, 0, 0, 0, edt)},
+				{Bucket: time.Date(2026, 11, 1, 1, 0, 0, 0, est)},
+			},
+			want: []string{"2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			reader := &historyProbes{exists: true, points: tc.points}
+			h := targetReadsHandler(t, api.Deps{Probes: reader})
+			rec := do(h, http.MethodGet, "/api/v1/targets/t1/hourly", testToken)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+			}
+			var env dataEnvelope
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatal(err)
+			}
+			var got []struct {
+				Time string `json:"time"`
+			}
+			if err := json.Unmarshal(env.Data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("bucket count = %d, want %d; data=%s", len(got), len(tc.want), env.Data)
+			}
+			for i, want := range tc.want {
+				if got[i].Time != want {
+					t.Errorf("bucket %d time = %q, want %q", i, got[i].Time, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTargetHourlyInvalidQueryParametersAreIgnored(t *testing.T) {
+	t.Parallel()
+
+	reader := &historyProbes{
+		exists: true,
+		points: []store.Rollup{{Bucket: time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC), N: 1, Up: 1}},
+	}
+	h := targetReadsHandler(t, api.Deps{Probes: reader})
+	rec := do(h, http.MethodGet,
+		"/api/v1/targets/t1/hourly?from=not-a-time&to=also-not-a-time&resolution=quarterly&limit=-1&limit=not-a-number",
+		testToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+	var env dataEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Meta.Count != 1 || reader.resolution != "1h" {
+		t.Fatalf("query changed hourly result: meta.count=%d resolution=%q", env.Meta.Count, reader.resolution)
+	}
 }
 
 func TestTargetHourlyEmptyIsAnEmptyList(t *testing.T) {
